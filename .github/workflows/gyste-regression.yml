@@ -55,3 +55,6 @@ jobs:
 
       - name: Verify authenticated push ownership
         run: node --test tests/push-registration-server.test.mjs
+
+      - name: Verify people search query construction
+        run: node --test tests/people-search.test.mjs
