@@ -3478,8 +3478,9 @@ async function search(append=false){
  const words=term.split(/\s+/).filter(Boolean).slice(0,8);
  let query=base();
  for(const word of words){
- const pattern=word.replace(/_/g,"\\_");
- query=query.or("display_name.ilike.%"+pattern+"%,username.ilike.%"+pattern+"%");
+ const variants=[...new Set([word,word.replace(/y/gi,"i"),word.replace(/i/gi,"y")])];
+ const filters=variants.flatMap(v=>{const pattern=v.replace(/_/g,"\\_");return ["display_name.ilike.%"+pattern+"%","username.ilike.%"+pattern+"%"];});
+ query=query.or(filters.join(","));
  }
  const {data,error}=await query.range(offset,offset+size-1);
  if(!valid()||n!==serial)return;if(error)throw error;
