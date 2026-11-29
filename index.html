@@ -3470,7 +3470,8 @@ async function search(append=false){
  if(!valid())return;
  if(!append){offset=0;box.replaceChildren();profiles=[];}
  more.hidden=true;
- if(input.value.trim()&&term.length<2){status.textContent="Escribe al menos dos letras o números.";return;}
+ if(!input.value.trim()){status.textContent="Busca personas por su nombre o usuario.";return;}
+ if(term.length<2){status.textContent="Escribe al menos dos letras o números.";return;}
  status.textContent="Buscando…";
  try{
  const base=()=>db.from("gyste_profiles").select("user_id,username,display_name,bio,avatar_url").neq("user_id",uid).order("display_name").order("user_id");
