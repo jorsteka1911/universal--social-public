@@ -1142,6 +1142,7 @@ function authView(){
  assistStop();document.querySelectorAll(".assist-dialog").forEach(d=>{if(d.open)d.close();else d.remove();});document.body.classList.remove("assist-large","assist-xl","assist-contrast","assist-motion");
 safetyFeedbackRequest=null;commercialInterest=null;reelVideoKey="";verticalVideoKey="";reelFilter="all";videoFilter="all";reelLimit=REEL_BATCH;videoLimit=60;
 resetUnreadBadges();
+stopNotificationRefresh();
 resetFeedPage();
 cubaNewsFilter={uid:null,query:"",topic:""};
 editorialCloud=null;
