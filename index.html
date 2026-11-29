@@ -3495,6 +3495,9 @@ async function search(append=false){
  const {data,error}=await query.range(offset,offset+size-1);
  if(!valid()||n!==serial)return;if(error)throw error;
  const batch=data||[];profiles=[...new Map([...profiles,...batch].map(p=>[p.user_id,p])).values()];offset+=batch.length;
+ const normalizeName=v=>String(v||"").toLowerCase().normalize("NFC").replace(/[áéíóúü]/g,c=>({"á":"a","é":"e","í":"i","ó":"o","ú":"u","ü":"u"})[c]);
+ const rank=p=>{const q=normalizeName(term),names=[p.display_name,p.username].map(normalizeName);if(!q)return 0;return Math.min(...names.map(v=>v===q?0:v.startsWith(q)?1:v.includes(q)?2:v.replace(/y/g,"i").includes(q.replace(/y/g,"i"))?3:4));};
+ profiles.sort((a,b)=>rank(a)-rank(b));
  box.innerHTML=peopleHTML(profiles);bindPeople();
  status.textContent=profiles.length?profiles.length+" personas encontradas":"No se encontraron personas.";
  more.hidden=batch.length<size;
