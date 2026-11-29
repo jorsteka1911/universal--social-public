@@ -3497,7 +3497,7 @@ async function search(append=false){
  if(!valid()||n!==serial)return;if(error)throw error;
  const batch=data||[];profiles=[...new Map([...profiles,...batch].map(p=>[p.user_id,p])).values()];offset+=batch.length;
  const normalizeName=v=>String(v||"").toLowerCase().normalize("NFC").replace(/[áéíóúü]/g,c=>({"á":"a","é":"e","í":"i","ó":"o","ú":"u","ü":"u"})[c]);
- const rank=p=>{const q=normalizeName(term),names=[p.display_name,p.username].map(normalizeName);if(!q)return 0;return Math.min(...names.map(v=>v===q?0:v.startsWith(q)?1:v.includes(q)?2:v.replace(/y/g,"i").includes(q.replace(/y/g,"i"))?3:4));};
+ const rank=p=>{const q=normalizeName(term),names=[p.display_name,p.username].map(normalizeName),fold=v=>v.replace(/y/g,"i");if(!q)return 0;return Math.min(...names.map(v=>v===q?0:v.startsWith(q)?1:fold(v)===fold(q)?2:fold(v).startsWith(fold(q))?3:v.includes(q)?4:fold(v).includes(fold(q))?5:6));};
  profiles.sort((a,b)=>rank(a)-rank(b));
  box.innerHTML=peopleHTML(profiles);bindPeople();
  status.textContent=profiles.length?profiles.length+" personas encontradas":"No se encontraron personas.";
