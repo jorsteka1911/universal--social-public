@@ -787,6 +787,7 @@ if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
 if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
+if(next!=="notifications")stopNotificationRefresh();
 if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter="all";const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
 if(next!=="messages")chatUser=null;
 tab=next;notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
@@ -3781,6 +3782,7 @@ function notificationMarkup(rows,busy){
  return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy">'+esc(n.message)+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
 }
 let notificationEpoch=0,notificationFilter="all",notificationRefreshTimer=null;
+function stopNotificationRefresh(){++notificationEpoch;if(notificationRefreshTimer!==null){clearInterval(notificationRefreshTimer);notificationRefreshTimer=null;}}
 const notificationLocks=new Set();
 function visibleNotifications(rows,filter){return filter==="unread"?rows.filter(n=>!n.is_read):rows;}
 async function markNotificationRows(uid,ids){
@@ -3793,8 +3795,8 @@ async function markNotificationRows(uid,ids){
  }finally{notificationLocks.delete(uid);}
 }
 async function notificationView(){
- if(notificationRefreshTimer!==null){clearInterval(notificationRefreshTimer);notificationRefreshTimer=null;}
- const uid=me?.id,epoch=++notificationEpoch;if(!uid)return;
+ stopNotificationRefresh();
+ const uid=me?.id,epoch=notificationEpoch;if(!uid)return;
  const valid=()=>tab==="notifications"&&me?.id===uid&&epoch===notificationEpoch;
  shell('<section class="panel"><h2>Notificaciones</h2><p role="status">Cargando avisos…</p></section>');
  try{
