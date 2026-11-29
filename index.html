@@ -2134,8 +2134,20 @@ function openPhotoViewer(image){
  const close=document.createElement("button"),zoom=document.createElement("button");close.type=zoom.type="button";close.className=zoom.className="secondary";close.textContent="✕ Cerrar";zoom.textContent="＋ Acercar";bar.append(close,zoom);
  const viewport=document.createElement("div");viewport.style.cssText="overflow:auto;max-height:calc(100dvh - 76px);width:100%;text-align:center";
  const big=document.createElement("img");big.alt=image.alt||"Fotografía ampliada";big.style.cssText="display:block;margin:auto;width:100%;height:calc(100dvh - 100px);object-fit:contain;cursor:zoom-in";big.src=image.currentSrc||image.src;viewport.append(big);d.append(bar,viewport);document.body.append(d);
- let enlarged=false;const toggle=()=>{enlarged=!enlarged;big.style.width=enlarged?"200%":"100%";big.style.maxWidth=enlarged?"none":"100%";big.style.height=enlarged?"auto":"calc(100dvh - 100px)";big.style.cursor=enlarged?"zoom-out":"zoom-in";zoom.textContent=enlarged?"− Alejar":"＋ Acercar";if(!enlarged){viewport.scrollTop=0;viewport.scrollLeft=0;}};
- close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;viewport.textContent="No se pudo cargar la fotografía ampliada. Cierra y vuelve a intentarlo.";};d.showModal();
+ const gallery=image.closest(".media-gallery");
+ const photos=gallery?Array.from(gallery.querySelectorAll(".media-frame img")).filter(img=>img===image||Boolean(img.dataset.photoSrc||img.getAttribute("src"))): [image];
+ let index=photos.indexOf(image);if(index<0){photos.push(image);index=photos.length-1;}
+ const nav=document.createElement("div");nav.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px";
+ const prev=document.createElement("button"),next=document.createElement("button"),count=document.createElement("span");
+ prev.type=next.type="button";prev.className=next.className="secondary";prev.textContent="‹ Anterior";next.textContent="Siguiente ›";count.setAttribute("aria-live","polite");nav.append(prev,count,next);if(photos.length>1)bar.after(nav);
+ const refresh=()=>{count.textContent=(index+1)+" de "+photos.length;prev.disabled=index===0;next.disabled=index===photos.length-1;};
+ let enlarged=false;const toggle=()=>{enlarged=!enlarged;big.style.width=enlarged?"200%":"100%";big.style.maxWidth=enlarged?"none":"100%";big.style.height=enlarged?"auto":(photos.length>1?"calc(100dvh - 150px)":"calc(100dvh - 100px)");big.style.cursor=enlarged?"zoom-out":"zoom-in";zoom.textContent=enlarged?"− Alejar":"＋ Acercar";if(!enlarged){viewport.scrollTop=0;viewport.scrollLeft=0;}};
+ const move=delta=>{const target=index+delta;if(target<0||target>=photos.length)return;if(enlarged)toggle();index=target;big.hidden=false;big.alt=photos[index].alt||"Fotografía ampliada";big.src=photos[index].dataset.photoSrc||photos[index].currentSrc||photos[index].src;refresh();};
+ prev.onclick=()=>move(-1);next.onclick=()=>move(1);refresh();
+ let touch=null;viewport.addEventListener("touchstart",e=>{touch=!enlarged&&e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});viewport.addEventListener("touchmove",e=>{if(e.touches.length!==1)touch=null;},{passive:true});viewport.addEventListener("touchcancel",()=>{touch=null;});viewport.addEventListener("touchend",e=>{const t=touch;touch=null;const q=e.changedTouches[0];if(!t||!q||enlarged)return;const dx=q.clientX-t.x,dy=q.clientY-t.y;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);},{passive:true});
+ d.addEventListener("keydown",e=>{if(!enlarged&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();move(e.key==="ArrowLeft"?-1:1);}});
+ if(photos.length>1){viewport.style.maxHeight="calc(100dvh - 135px)";big.style.height="calc(100dvh - 150px)";}
+ close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;say("No se pudo cargar la fotografía ampliada.",true);};d.showModal();
 }
 function historyView(){
  const cards=historicalImages.map(x=>{
