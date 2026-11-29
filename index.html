@@ -3826,8 +3826,9 @@ async function notificationView(){
  const refreshTimer=setInterval(async()=>{
  if(!valid()){clearInterval(refreshTimer);return;}
  if(busy||refreshing||document.hidden||navigator.onLine===false)return;
+ const snapshot=JSON.stringify(rows);
  refreshing=true;
- try{const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);if(!valid()||busy||error||!Array.isArray(data))return;if(JSON.stringify(rows)!==JSON.stringify(data)){rows.splice(0,rows.length,...data);draw();void refreshUnreadBadges(true);}}catch{}finally{refreshing=false;}
+ try{const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);if(!valid()||busy||error||!Array.isArray(data)||JSON.stringify(rows)!==snapshot)return;if(snapshot!==JSON.stringify(data)){rows.splice(0,rows.length,...data);draw();void refreshUnreadBadges(true);}}catch{}finally{refreshing=false;}
  },20000);
  }catch{if(valid()){shell('<section class="panel"><h2>Notificaciones</h2><p class="error">No se pudieron cargar los avisos.</p><button class="secondary" data-tab="notifications">Reintentar</button></section>');}}
 }
