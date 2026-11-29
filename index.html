@@ -4123,7 +4123,7 @@ async function checkSentMessage(uid,target,id,path=null,type=null){
 }
 async function sendMessage(e){
  e.preventDefault();const form=e.currentTarget,uid=me?.id,target=chatUser,key=uid+":"+target;
- if(!uid||!target||!form||voiceCapture||chatSendLocks.has(key))return;
+ if(!uid||session?.user?.id!==uid||!target||!form||voiceCapture||chatSendLocks.has(key))return;
  const input=document.getElementById("msg"),button=document.getElementById("sendmsgbtn"),fileInput=document.getElementById("chatfile"),status=document.getElementById("chatstatus");
  if(!input||!button||!fileInput||button.disabled)return;
  const content=input.value.trim(),file=voiceDraft||fileInput.files?.[0];let fileType=chatFileType(file);const compatibility=chatPhotoCompatibility(file),force=compatibility==="convert"||Boolean(file&&fileType==="image/jpeg"&&file.type!=="image/jpeg"),light=Boolean(document.getElementById("chat-light-photo")?.checked&&compatibility!=="none");
