@@ -3478,12 +3478,14 @@ async function search(append=false){
  const words=term.split(/\s+/).filter(Boolean).slice(0,8);
  let query=base();
  for(const word of words){
- const variants=[...new Set([word,word.replace(/y/gi,"i"),word.replace(/i/gi,"y")])];
- const accents={a:"aá",e:"eé",i:"iíy",o:"oó",u:"uúü",y:"yií"};
- const plain=word.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
- for(let j=0;j<plain.length&&variants.length<48;j++){
- for(const ch of accents[plain[j]]||""){
- const v=plain.slice(0,j)+ch+plain.slice(j+1);
+ const plain=word.toLowerCase().normalize("NFC");
+ const folded=plain.replace(/[áéíóúü]/g,c=>({"á":"a","é":"e","í":"i","ó":"o","ú":"u","ü":"u"})[c]);
+ const variants=[...new Set([plain,folded,folded.replace(/y/g,"i"),folded.replace(/i/g,"y")])];
+ const accents={a:"á",e:"é",i:"íy",o:"ó",u:"úü",y:"ií"};
+ for(let j=0;j<folded.length&&variants.length<16;j++){
+ for(const ch of accents[folded[j]]||""){
+ if(variants.length>=16)break;
+ const v=folded.slice(0,j)+ch+folded.slice(j+1);
  if(!variants.includes(v))variants.push(v);
  }
  }
