@@ -4130,7 +4130,7 @@ async function sendMessage(e){
  if(!content&&!file){if(status)status.textContent="Escribe un mensaje o selecciona una fotografía antes de enviar.";return;}
  if(navigator.onLine===false){if(status)status.textContent="No hay conexión. Conservamos tu texto y archivo en esta pantalla. Pulsa Enviar cuando vuelva Internet.";return;}
  if(content.length>5000||file&&(!chatFileSelection(file).ok)){if(status)status.textContent="Revisa el texto o el formato y tamaño del archivo (máximo 50 MB).";return;}
- const active=()=>me?.id===uid&&tab==="messages"&&chatUser===target&&form.isConnected&&document.getElementById("sendmsg")===form;
+ const active=()=>me?.id===uid&&session?.user?.id===uid&&tab==="messages"&&chatUser===target&&form.isConnected&&document.getElementById("sendmsg")===form;
  const controls=[input,button,fileInput,document.getElementById("send-chat-file"),document.getElementById("voice-record"),document.getElementById("voice-cancel"),document.getElementById("chat-light-photo")].filter(Boolean),previous=controls.map(c=>c.disabled);
  chatSendLocks.add(key);controls.forEach(c=>c.disabled=true);button.textContent=file?"Subiendo…":"Enviando…";if(status){status.removeAttribute("data-success");status.textContent="";}
  let draft=chatPendingSends.get(form);
