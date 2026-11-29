@@ -1,0 +1,49 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JORDAYKAT Studio</title><style>body{font:16px system-ui;background:#101b2c;color:#fff;max-width:680px;margin:auto;padding:24px}textarea,button{font:inherit;box-sizing:border-box;width:100%;padding:14px;margin:8px 0;border-radius:12px}button{background:#a6e4ed;color:#101b2c;border:0}pre{white-space:pre-wrap}a{color:#a6e4ed}</style><h1>JORDAYKAT Studio</h1><p>Crea escenas y subtítulos localmente. No genera vídeo ni envía tu guion a un servidor.</p><label for="script">Tu guion</label><textarea id="script" rows="5" maxlength="12000">Respira profundamente. Relaja tu cuerpo. Disfruta del momento.</textarea><button id="run">Crear escenas y subtítulos</button><button id="save" disabled>Guardar subtítulos</button><pre id="out" aria-live="polite"></pre><a href="/">Volver a GYSTE</a><script>// Planning only: no media generation or paid calls.
+function planVideo({script,seconds=30}={}) {
+ if(typeof script!=="string" || !script.trim() || script.length>12000) throw new Error("Guion inválido");
+ if(!Number.isInteger(seconds)||seconds<5||seconds>180) throw new Error("Duración inválida");
+ const phrases=script.trim().match(/[^.!?…]+[.!?…]*|[.!?…]+/gu).map(x=>x.trim()).filter(Boolean);
+ const count=Math.min(phrases.length,Math.max(1,Math.ceil(seconds/5)));
+ const scenes=Array.from({length:count},(_,i)=>({
+ id:i+1,start:Math.floor(i*seconds/count),end:Math.floor((i+1)*seconds/count),
+ narration:phrases.slice(Math.floor(i*phrases.length/count),Math.floor((i+1)*phrases.length/count)).join(" "),
+ assets:{image:null,audio:null,video:null}
+ }));
+ return {status:"planned",seconds,scenes,rendered:false};
+}
+function validatePlan(plan) {
+ return !!plan && Array.isArray(plan.scenes) && plan.scenes.length>0 && plan.scenes.every((s,i)=>s.start===(i?plan.scenes[i-1].end:0)&&s.end>s.start&&typeof s.narration==="string"&&s.narration.length>0) && plan.scenes.at(-1).end===plan.seconds;
+}
+
+function subtitlesSrt(plan) {
+ if(!validatePlan(plan)) throw new Error("Plan inválido");
+ const stamp=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,"0")).join(":")+",000";
+ return plan.scenes.map((s,i)=>(i+1)+"\n"+stamp(s.start)+" --> "+stamp(s.end)+"\n"+s.narration.replace(/\s+/g," ")).join("\n\n")+"\n";
+}
+
+// Portable creative project; no credentials or user identifiers.
+function createCreativeProject(plan) {
+ if(!plan||!Number.isInteger(plan.seconds)||plan.seconds<5||plan.seconds>180||!Array.isArray(plan.scenes)||!plan.scenes.length)throw Error("Plan inválido");
+ const scenes=plan.scenes.map((s,i)=>{if(s.id!==i+1||!Number.isInteger(s.start)||!Number.isInteger(s.end)||s.start!==(i?plan.scenes[i-1].end:0)||s.end<=s.start||typeof s.narration!=="string"||!s.narration.trim()||s.narration.length>12000)throw Error("Escena inválida");return {id:s.id,start:s.start,end:s.end,narration:s.narration,assets:{image:null,audio:null,video:null}}});
+ if(scenes.at(-1).end!==plan.seconds)throw Error("Duración inválida");
+ return {format:"jordaykat.creative",version:1,seconds:plan.seconds,scenes};
+}
+function importCreativeProject(json) {
+ if(typeof json!=="string"||json.length>100000)throw Error("Archivo inválido");
+ const p=JSON.parse(json);
+ if(p.format!=="jordaykat.creative"||p.version!==1)throw Error("Formato incompatible");
+ return createCreativeProject(p);
+}
+
+// Deterministic product concept builder, not a generative model.
+function designConcept({name,category,description,features,budget=null}={}) {
+ const clean=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.length>max)throw Error("Campo inválido");return v.trim()};
+ name=clean(name,100);category=clean(category,80);description=clean(description,4000);
+ if(!Array.isArray(features)||features.length<1||features.length>30)throw Error("Características inválidas");
+ features=[...new Set(features.map(v=>clean(v,250)))];
+ if(budget!==null&&(!Number.isFinite(budget)||budget<0))throw Error("Presupuesto inválido");
+ return {format:"jordaykat.design",version:1,name,category,description,features,budgetEUR:budget,status:"concept",checks:features.map(feature=>({feature,status:"unverified"})),imagePrompt:[name,category,description,...features,"Conceptual industrial design, front and rear views, realistic materials, not a manufactured product"].join(". ")};
+}
+
+
+let result="";const $=id=>document.getElementById(id);$("run").onclick=()=>{try{result=subtitlesSrt(planVideo({script:$("script").value,seconds:30}));$("out").textContent=result;$("save").disabled=false}catch{result="";$("save").disabled=true;$("out").textContent="Escribe un guion válido."}};$("script").oninput=()=>{$("save").disabled=true;result="";$("out").textContent=""};$("save").onclick=()=>{if(!result)return;const u=URL.createObjectURL(new Blob([result],{type:"text/plain"}));const a=document.createElement("a");a.href=u;a.download="jordaykat.srt";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)};</script></html>
