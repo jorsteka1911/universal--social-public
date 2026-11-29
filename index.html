@@ -3774,7 +3774,7 @@ async function refreshUnreadBadges(force=false){
  db.from("gyste_notifications").select("id",{count:"exact",head:true}).eq("user_id",uid).eq("is_read",false)
  ]);
  if(unreadState!==state||state.serial!==serial||me?.id!==uid||session?.user?.id!==uid)return;
- ["messages","notifications"].forEach((kind,i)=>{const r=results[i];state[kind]=r.status==="fulfilled"&&!r.value.error&&Number.isSafeInteger(r.value.count)&&r.value.count>=0?r.value.count:null;});
+ ["messages","notifications"].forEach((kind,i)=>{const r=results[i];if(r.status==="fulfilled"&&!r.value.error&&Number.isSafeInteger(r.value.count)&&r.value.count>=0)state[kind]=r.value.count;});
  paintUnreadBadges();
  }finally{if(unreadState===state&&state.serial===serial)state.loading=false;}
 }
