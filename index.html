@@ -2708,6 +2708,7 @@ function gysteMediaSavings(original,prepared){
  const a=original.reduce((n,f)=>n+f.size,0),b=prepared.reduce((n,f)=>n+f.size,0);
  return a>b?" · "+((a-b)/1048576).toFixed(1)+" MB ahorrados ("+Math.round((a-b)*100/a)+" %)":"";
 }
+function gystePhotoDeadline(task,ms){let timer;return Promise.race([Promise.resolve().then(task),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Preparación de foto agotada")),ms);})]).finally(()=>clearTimeout(timer));}
 async function gysteOptimizePhoto(file,mode,force=false){
  // PNG y WebP pueden tener transparencia o animación: no se alteran automáticamente.
  if(!force&&file.type!=="image/jpeg")return file;
@@ -2717,13 +2718,13 @@ async function gysteOptimizePhoto(file,mode,force=false){
  let url="",canvas;
  try{
   url=URL.createObjectURL(file);const img=new Image();img.src=url;
-  await img.decode();
+  await gystePhotoDeadline(()=>img.decode(),8000);
   const w=img.naturalWidth,h=img.naturalHeight;if(!w||!h||w*h>40000000)throw Error("Imagen demasiado grande");
   const p=plan||{maxSide:1920,quality:.88,target:.85},scale=Math.min(1,p.maxSide/Math.max(w,h));
   canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
   const ctx=canvas.getContext("2d");if(!ctx)throw Error("Sin canvas");
   ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-  const out=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",p.quality));
+  const out=await gystePhotoDeadline(()=>new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",p.quality)),8000);
   if(!out?.size||out.type!=="image/jpeg")throw Error("Sin imagen");
   if(!force&&!gysteCompressionWorth(file.size,out.size,p.target))return file;
   return new File([out],(file.name||"foto").replace(/\.[^.]+$/,"")+"-gyste.jpg",{type:"image/jpeg"});
