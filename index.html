@@ -546,9 +546,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
 </style>
 <script>
-(()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function record(kind){if(!allowed.has(kind))return;try{const old=JSON.parse(sessionStorage.getItem(key)||"[]");const rows=Array.isArray(old)?old:[];rows.push({kind,time:Date.now()});sessionStorage.setItem(key,JSON.stringify(rows.slice(-50)));}catch{}}
+(()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
 window.addEventListener("error",e=>record(e.target===window?"runtime":"resource"),true);
 window.addEventListener("unhandledrejection",()=>record("promise"));
+window.gysteGuardianReport=()=>{const counts={runtime:0,promise:0,resource:0};for(const r of read())counts[r.kind]++;return {version:1,counts,total:Object.values(counts).reduce((a,b)=>a+b,0),scope:"current-session",status:"not-a-functional-test"};};
 })();
 </script>
 </head>
