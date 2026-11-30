@@ -2143,7 +2143,17 @@ function openPhotoViewer(image){
  const viewport=document.createElement("div");viewport.style.cssText="overflow:auto;max-height:calc(100dvh - 76px);width:100%;text-align:center";
  const big=document.createElement("img");big.alt=image.alt||"Fotografía ampliada";big.style.cssText="display:block;margin:auto;width:100%;height:calc(100dvh - 100px);object-fit:contain;cursor:zoom-in";big.src=image.currentSrc||image.src;viewport.append(big);d.append(bar,viewport);document.body.append(d);
  let enlarged=false;const toggle=()=>{enlarged=!enlarged;big.style.width=enlarged?"200%":"100%";big.style.maxWidth=enlarged?"none":"100%";big.style.height=enlarged?"auto":"calc(100dvh - 100px)";big.style.cursor=enlarged?"zoom-out":"zoom-in";zoom.textContent=enlarged?"− Alejar":"＋ Acercar";if(!enlarged){viewport.scrollTop=0;viewport.scrollLeft=0;}};
- close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;viewport.textContent="No se pudo cargar la fotografía ampliada. Cierra y vuelve a intentarlo.";};d.showModal();
+ const gallery=image.closest(".media-gallery");
+ const photos=gallery?Array.from(gallery.querySelectorAll(".media-frame img")).filter(p=>p.dataset.photoSrc||p.getAttribute("src")):[image];
+ if(photos.length>1){
+ let index=photos.indexOf(image);const nav=document.createElement("div");nav.className="actions";nav.style.cssText="justify-content:space-between;align-items:center;padding:8px;position:sticky;bottom:0;background:#05090e";
+ const prev=document.createElement("button"),next=document.createElement("button"),count=document.createElement("span");prev.type=next.type="button";prev.textContent="← Anterior";next.textContent="Siguiente →";nav.append(prev,count,next);d.append(nav);
+ big.style.height="calc(100dvh - 160px)";viewport.style.maxHeight="calc(100dvh - 140px)";
+ const refresh=()=>{count.textContent="Foto "+(index+1)+" de "+photos.length;prev.disabled=index===0;next.disabled=index===photos.length-1;};
+ const move=step=>{const target=index+step;if(target<0||target>=photos.length)return;index=target;if(enlarged)toggle();big.hidden=false;big.style.height="calc(100dvh - 160px)";big.alt=photos[index].alt||"Fotografía ampliada";big.src=photos[index].dataset.photoSrc||photos[index].currentSrc||photos[index].src;refresh();};
+ prev.onclick=()=>move(-1);next.onclick=()=>move(1);d.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();move(e.key==="ArrowLeft"?-1:1);}});refresh();
+ }
+ close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;say("No se pudo cargar esta fotografía. Puedes pasar a otra o cerrar y reintentar.",true);};d.showModal();
 }
 function historyView(){
  const cards=historicalImages.map(x=>{
