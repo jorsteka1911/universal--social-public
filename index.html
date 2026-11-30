@@ -2781,11 +2781,13 @@ function postFileMode(f){
 function renderPostPreviews(files){
  clearPostPreviews();const host=document.getElementById("post-preview");if(!host)return;
  host.replaceChildren();
- for(const f of files.slice(0,MAX_POST_FILES)){
-  if(postFileMode(f)==="invalid")continue;
+ const clear=document.createElement("button");clear.type="button";clear.textContent="Quitar todos los archivos";clear.className="secondary";clear.hidden=!files.length;clear.onclick=()=>{const input=document.getElementById("media");if(input&&!input.disabled){input.value="";input.dispatchEvent(new Event("change"));}};host.append(clear);
+ for(const [index,f] of files.entries()){
+  const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar "+f.name;remove.onclick=()=>{const input=document.getElementById("media");if(!input||input.disabled)return;try{const dt=new DataTransfer();Array.from(input.files).forEach((item,i)=>{if(i!==index)dt.items.add(item);});input.files=dt.files;input.dispatchEvent(new Event("change"));}catch{say("No se pudo retirar este archivo. Usa Quitar todos los archivos.",true);}};
+  if(postFileMode(f)==="invalid"||index>=MAX_POST_FILES){host.append(remove);continue;}
   const tile=document.createElement("div"),media=document.createElement(f.type.startsWith("video/")?"video":"img"),url=URL.createObjectURL(f),name=document.createElement("small");
   postPreviewUrls.push(url);media.src=url;if(media.tagName==="VIDEO"){media.preload="metadata";media.muted=true;media.playsInline=true;}else {media.alt="Vista previa de "+f.name;media.style.cursor="zoom-in";media.tabIndex=0;media.setAttribute("role","button");media.setAttribute("aria-label","Ampliar "+f.name);media.onclick=()=>openPhotoViewer(media);media.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openPhotoViewer(media);}};}
-  name.textContent=f.name;name.style.userSelect="none";media.onerror=()=>{if(media.isConnected){const hint=media.tagName==="VIDEO"?videoErrorHint(media.error?.code):postFileMode(f)==="convert"?"Se intentará convertir a JPG":"Vista previa no disponible";media.remove();name.textContent=f.name+" · "+hint;name.title=hint;}};tile.append(media,name);host.append(tile);
+  name.textContent=f.name;name.style.userSelect="none";media.onerror=()=>{if(media.isConnected){const hint=media.tagName==="VIDEO"?videoErrorHint(media.error?.code):postFileMode(f)==="convert"?"Se intentará convertir a JPG":"Vista previa no disponible";media.remove();name.textContent=f.name+" · "+hint;name.title=hint;}};tile.append(media,name,remove);host.append(tile);
  }
 }
 function homeFollowedPagesHTML(){
@@ -2892,7 +2894,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  bindPostDraft();
  document.getElementById("media").onchange=e=>{
  const files=Array.from(e.target.files||[]),bytes=files.reduce((n,f)=>n+f.size,0);
- renderPostPreviews(bytes<=MAX_POST_BYTES&&files.length<=MAX_POST_FILES?files:[]);if(files.length)document.getElementById("publish")?.scrollIntoView({block:"center",behavior:"auto"});
+ renderPostPreviews(files);if(files.length)document.getElementById("publish")?.scrollIntoView({block:"center",behavior:"auto"});
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
