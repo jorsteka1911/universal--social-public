@@ -2930,7 +2930,7 @@ function postCard(p,author,mediaOverride=null){
  <div class="bodytext">${esc(original?.content||(!original?"Publicación original no disponible.":""))}</div>
  ${assistHTML(original?.content,original?.user_id!==me.id)}
  ${original?(mediaOverride!==null?mediaOverride:postMediaHTML(original)):""}
- <div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}</button>`).join("")}</div>
+ <div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div>
  <div class="post-interactions"><button type="button" class="action reaction-count" data-reactors="${esc(target)}">Ver reacciones · ${Number(p.likes||0)}</button><div class="actions post-actions"><button type="button" class="action" data-comments="${esc(target)}">${gysteIcon("messages")}Comentar</button>${isPublic?`<button type="button" class="action" data-repost="${esc(source)}">${gysteIcon("repost")}Republicar</button><button type="button" class="action" data-sendpost="${esc(source)}">${gysteIcon("send")}Enviar</button>`:""}<button type="button" class="action" data-savepost="${esc(target)}" data-quick-save aria-pressed="${savedIds.has(target)}">${gysteIcon("bookmark")}<span>${savedIds.has(target)?"Guardado":"Guardar"}</span></button></div></div>
  <div class="reactors-list hidden" id="reactors-${esc(target)}"></div>
  <div id="comments-${esc(target)}" class="hidden"><div id="list-${esc(target)}"></div><form class="commentform" data-comment-form="${esc(target)}"><input class="field" maxlength="2000" placeholder="Escribe un comentario…" required><button class="primary">Enviar</button><p class="muted" role="status" data-comment-status></p></form></div>
@@ -3273,7 +3273,7 @@ const reactingPostIds=new Set();
 function reactionButtons(id){return Array.from(app.querySelectorAll("[data-react]")).filter(n=>n.dataset.target===id);}
 function paintPostReaction(id,kind,total){
  if(kind)reactionMine.set(id,kind);else reactionMine.delete(id);
- reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));});
+ reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));const label=n.querySelector("[data-reaction-label]");if(label)label.textContent=selected?" "+(REACTION_TYPES.find(t=>t[0]===kind)?.[2]||"Reacción")+" ✓":n.dataset.react==="like"?" Me gusta":"";});
  const p=posts.find(x=>x.id===id)||originals.get(id);if(p&&total!==null)p.likes=total;
  Array.from(app.querySelectorAll("[data-reactors]")).filter(n=>n.dataset.reactors===id).forEach(n=>{n.textContent=total===null?"Ver reacciones":"Ver reacciones · "+total;});
  const box=document.getElementById("reactors-"+id);if(box){box.classList.add("hidden");box.textContent="";}
@@ -3302,6 +3302,7 @@ async function reactPost(id,type,b){
   if(kind&&!REACTION_TYPES.some(r=>r[0]===kind))throw Error("unknown reaction");
   const count=total.status==="fulfilled"&&!total.value.error&&Number.isSafeInteger(total.value.count)?total.value.count:NaN;
   paintPostReaction(id,kind,Number.isSafeInteger(count)&&count>=0?count:null);
+  if(kind===wanted)say(kind?"Reacción guardada: "+REACTION_TYPES.find(t=>t[0]===kind)[2]:"Reacción retirada.");
   if(kind!==wanted)say("No se confirmó el cambio de reacción. Se muestra el estado recibido del servidor.",true);
  }catch{if(active())say("No se pudo verificar tu reacción. Actualiza la sección antes de reintentar.",true);}
  finally{reactingPostIds.delete(key);if(me?.id===uid&&session?.user?.id===uid)reactionButtons(id).forEach(n=>n.disabled=false);}
