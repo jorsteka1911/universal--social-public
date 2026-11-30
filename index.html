@@ -3274,13 +3274,13 @@ function reactionButtons(id){return Array.from(app.querySelectorAll("[data-react
 function paintPostReaction(id,kind,total){
  if(kind)reactionMine.set(id,kind);else reactionMine.delete(id);
  reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));});
- const p=posts.find(x=>x.id===id);if(p&&total!==null)p.likes=total;
+ const p=posts.find(x=>x.id===id)||originals.get(id);if(p&&total!==null)p.likes=total;
  Array.from(app.querySelectorAll("[data-reactors]")).filter(n=>n.dataset.reactors===id).forEach(n=>{n.textContent=total===null?"Ver reacciones":"Ver reacciones · "+total;});
  const box=document.getElementById("reactors-"+id);if(box){box.classList.add("hidden");box.textContent="";}
 }
 async function reactPost(id,type,b){
  const uid=me?.id,epoch=cardsEpoch,key=uid+":"+id;
- if(!uid||session?.user?.id!==uid||b.disabled||reactingPostIds.has(key)||!REACTION_TYPES.some(r=>r[0]===type)||!posts.some(p=>p.id===id))return;
+ if(!uid||session?.user?.id!==uid||b.disabled||reactingPostIds.has(key)||!REACTION_TYPES.some(r=>r[0]===type)||!posts.some(p=>p.id===id)&&!originals.has(id))return;
  const active=()=>me?.id===uid&&session?.user?.id===uid&&cardsEpoch===epoch;
  reactingPostIds.add(key);reactionButtons(id).forEach(n=>n.disabled=true);
  try{
@@ -3294,13 +3294,13 @@ async function reactPost(id,type,b){
   if(!active())return;
   const [own,total]=await Promise.allSettled([
    db.from("reactions").select("reaction_type").eq("post_id",id).eq("user_id",uid).maybeSingle(),
-   db.from("posts").select("likes").eq("id",id).maybeSingle()
+   db.from("reactions").select("post_id",{count:"exact",head:true}).eq("post_id",id)
   ]);
   if(!active())return;
   if(own.status!=="fulfilled"||own.value.error||!own.value.data&&own.value.data!==null)throw Error("verification");
   const kind=own.value.data?.reaction_type||null;
   if(kind&&!REACTION_TYPES.some(r=>r[0]===kind))throw Error("unknown reaction");
-  const count=total.status==="fulfilled"&&!total.value.error&&total.value.data?Number(total.value.data.likes):NaN;
+  const count=total.status==="fulfilled"&&!total.value.error&&Number.isSafeInteger(total.value.count)?total.value.count:NaN;
   paintPostReaction(id,kind,Number.isSafeInteger(count)&&count>=0?count:null);
   if(kind!==wanted)say("No se confirmó el cambio de reacción. Se muestra el estado recibido del servidor.",true);
  }catch{if(active())say("No se pudo verificar tu reacción. Actualiza la sección antes de reintentar.",true);}
