@@ -2127,6 +2127,14 @@ async function reelsView(){
  const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();
  }catch(e){if(valid())shell(`<section class="panel"><h2>▶ Reels</h2><p class="error">No se pudieron cargar los vídeos: ${esc(e.message||"Error de conexión")}</p><button class="secondary" data-tab="reels">Reintentar</button></section>`);}
 }
+function bindProfilePhotoTap(root){
+ if(!root)return;
+ const img=root.querySelector("img");
+ if(!img)return;
+ img.style.cursor="zoom-in";img.tabIndex=0;img.setAttribute("role","button");img.setAttribute("aria-label","Ampliar fotografía");
+ img.onclick=e=>{e.stopPropagation();openPhotoViewer(img);};
+ img.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();openPhotoViewer(img);}};
+}
 function openPhotoViewer(image){
  if(!image?.naturalWidth)return say("La fotografía todavía no está disponible.",true);
  const d=document.createElement("dialog");d.setAttribute("aria-label","Fotografía ampliada");d.style.cssText="position:fixed;inset:0;margin:0;width:100%;max-width:none;height:100%;height:100dvh;max-height:none;border:0;padding:8px;background:#05090e;color:white;overflow:auto";
@@ -3519,7 +3527,8 @@ async function memberProfileView(){
  const {data:p,error}=await db.from("gyste_profiles").select("user_id,display_name,username,bio,avatar_url,cover_url").eq("user_id",id).maybeSingle();
  if(!valid())return;
  if(error)throw error;
- if(!p){shell('<section class="panel"><p>Perfil no disponible o no visible para tu cuenta.</p><button type="button" id="member-profile-back" class="secondary">← Volver</button></section>');document.getElementById("member-profile-back").onclick=returnFromMemberProfile;return;}
+ if(!p){shell('<section class="panel"><p>Perfil no disponible o no visible para tu cuenta.</p><button type="button" id="member-profile-back" class="secondary">← Volver</button></section>');document.getElementById("member-profile-back").onclick=returnFromMemberProfile;
+ app.querySelectorAll(".profile-section .profile-face,.profile-section .profile-cover").forEach(bindProfilePhotoTap);return;}
  const mutualResult=await Promise.resolve(db.from("gyste_follows").select("follower_id,followed_id").or("and(follower_id.eq."+uid+",followed_id.eq."+id+"),and(follower_id.eq."+id+",followed_id.eq."+uid+")")).catch(error=>({data:null,error}));
  if(!valid())return;
  const relationshipUnavailable=Boolean(mutualResult.error);
@@ -3643,6 +3652,7 @@ document.getElementById("saveprofile").onclick=saveProfile;
 document.getElementById("profile-show-publications").onclick=()=>{document.querySelector("[data-profile-filter=all]")?.click();document.getElementById("my-publications")?.scrollIntoView({block:"start"});};
 document.getElementById("profile-quick-avatar").onclick=()=>{document.getElementById("profile-editor").open=true;document.getElementById("photo-avatar").click();};
 document.getElementById("profile-edit").onclick=()=>{const editor=document.getElementById("profile-editor");editor.open=true;editor.scrollIntoView({block:"start"});};
+ app.querySelectorAll("#profile-avatar-preview,#profile-cover-preview").forEach(bindProfilePhotoTap);
  for(const [kind,previewId] of [["avatar","profile-avatar-preview"],["cover","profile-cover-preview"]])document.getElementById("profile-open-"+kind).onclick=()=>openPhotoViewer(document.getElementById(previewId)?.querySelector("img"));
  app.querySelectorAll("[data-profile-filter]").forEach(b=>b.onclick=()=>{if(!valid()||postError)return;const kind=b.dataset.profileFilter;const ids=new Set((myPosts||[]).filter(p=>profilePostMatches(p,kind)).map(p=>p.id));app.querySelectorAll("[data-profile-filter]").forEach(n=>n.setAttribute("aria-pressed",String(n===b)));let visible=0;document.querySelectorAll("#profile-post-list [data-post-card]").forEach(card=>{card.hidden=!ids.has(card.dataset.postCard);if(!card.hidden)visible++;});document.getElementById("profile-filter-empty").hidden=visible>0||!(myPosts||[]).length;document.getElementById("profile-filter-status").textContent=visible+" publicación(es) de esta selección.";});
 for(const kind of ["avatar","cover"]){
@@ -3663,7 +3673,7 @@ function profilePhotoStatus(message,error=false){
 function refreshProfilePhotoControls(){
  if(tab!=="profile"||!me)return;
  const a=document.getElementById("profile-avatar-preview"),c=document.getElementById("profile-cover-preview");
- if(a)a.innerHTML=avatarContent(me);if(c)c.innerHTML=profileImageHTML(me.cover_url);
+ if(a)a.innerHTML=avatarContent(me);if(c)c.innerHTML=profileImageHTML(me.cover_url);bindProfilePhotoTap(a);bindProfilePhotoTap(c);
  const head=app.querySelector(".top-avatar");if(head)head.innerHTML=avatarContent(me);
  for(const k of ["avatar","cover"]){
   const pick=app.querySelector(`[data-photo-pick="${k}"]`),remove=app.querySelector(`[data-photo-remove="${k}"]`);
