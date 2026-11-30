@@ -3783,7 +3783,7 @@ async function refreshUnreadBadges(force=false){
 }
 function notificationMarkup(rows,busy){
  let day=null;
- return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy">'+esc(n.message)+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
+ return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy">'+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+esc(n.message)+' · Ver perfil</button>':esc(n.message))+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
 }
 let notificationEpoch=0,notificationFilter="all";
 const notificationLocks=new Set();
@@ -3802,7 +3802,7 @@ async function notificationView(){
  const valid=()=>tab==="notifications"&&me?.id===uid&&epoch===notificationEpoch;
  shell('<section class="panel"><h2>Notificaciones</h2><p role="status">Cargando avisos…</p></section>');
  try{
- const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);
+ const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);
  if(!valid())return;if(error)throw error;
  const rows=data||[];
  shell('<section class="panel notice-inbox"><h2>Notificaciones</h2><p class="muted">Últimos 60 avisos. Tú decides cuándo marcarlos como leídos.</p><div class="actions"><button class="secondary" data-notice-filter="all">Todos</button><button class="secondary" data-notice-filter="unread">Sin leer</button><button class="secondary" id="refresh-notices">Actualizar</button></div><p id="notice-count" role="status"></p><button class="primary full" id="read-notices">Marcar avisos mostrados como leídos</button><p class="muted" id="notice-result" role="status"></p><div id="notice-list"></div></section>');
@@ -3815,6 +3815,7 @@ async function notificationView(){
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.noticeFilter===notificationFilter)));
  bulk.disabled=busy||!displayed.some(n=>!n.is_read);
  box.innerHTML=notificationMarkup(displayed,busy);
+ box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id)openMemberProfile(n.actor_id);});
  box.querySelectorAll("[data-read-index]").forEach(b=>b.onclick=()=>mark([displayed[Number(b.dataset.readIndex)].id]));
  };
  const mark=async(ids)=>{
