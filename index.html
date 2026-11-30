@@ -545,6 +545,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 /* r69: accessible notification filter selection */
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
 </style>
+<script>
+(()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function record(kind){if(!allowed.has(kind))return;try{const old=JSON.parse(sessionStorage.getItem(key)||"[]");const rows=Array.isArray(old)?old:[];rows.push({kind,time:Date.now()});sessionStorage.setItem(key,JSON.stringify(rows.slice(-50)));}catch{}}
+window.addEventListener("error",e=>record(e.target===window?"runtime":"resource"),true);
+window.addEventListener("unhandledrejection",()=>record("promise"));
+})();
+</script>
 </head>
 <body>
 <div id="app" aria-live="polite"><p class="muted">Iniciando Gyste…</p></div>
