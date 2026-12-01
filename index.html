@@ -291,9 +291,9 @@ header{gap:6px;padding:8px 9px}
 [data-post-card] .post-actions .action:active{background:#24475b}
 [data-post-card] .post-actions .action[aria-pressed=true]{color:var(--mint)}
 [data-post-card] .post-actions .gyste-icon{width:21px;height:21px}
-.media-gallery.photo-album{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.media-gallery.photo-album{grid-template-columns:minmax(0,1fr);gap:12px}
 .media-gallery.photo-album .media-frame{border-radius:10px}
-.media-gallery.photo-album .media-frame .media{width:100%;height:auto;aspect-ratio:1;object-fit:cover}
+.media-gallery.photo-album .media-frame .media{width:100%;height:auto;max-height:none;aspect-ratio:auto;object-fit:contain}
 .media-gallery.photo-album .media-expand{font-size:11px;min-height:36px}
 .media-gallery.photo-album .album-index{position:absolute;top:7px;right:7px;pointer-events:none;background:#091827dc;color:white;padding:3px 7px;border-radius:20px;font-size:11px}
 @media(max-width:410px){[data-post-card] .reaction-bar{grid-template-columns:repeat(4,minmax(0,1fr))}}
