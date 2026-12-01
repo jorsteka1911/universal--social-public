@@ -4202,7 +4202,7 @@ if(event==="PASSWORD_RECOVERY"){
   recoveryView();
   return;
 }
-if(!s){me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();}
+if(!s&&event!=="INITIAL_SESSION"){me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();}
 });
 }
 const result=await Promise.race([
