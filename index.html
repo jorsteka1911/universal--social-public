@@ -3862,7 +3862,8 @@ async function notificationView(){
  finally{busy=false;if(valid())draw();}
  };
  bulk.onclick=()=>mark(visibleNotifications(rows,notificationFilter).filter(n=>!n.is_read).map(n=>n.id));
- document.getElementById("refresh-notices").onclick=()=>{if(!busy&&valid())notificationView();};
+ const refreshButton=document.getElementById("refresh-notices");
+ refreshButton.onclick=async()=>{if(busy||!valid())return;busy=true;refreshButton.disabled=true;status.textContent="Buscando avisos nuevos…";draw();try{const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);if(error)throw error;if(!valid())return;rows.splice(0,rows.length,...(data||[]));status.textContent="Avisos actualizados.";void refreshUnreadBadges(true);}catch{if(valid())status.textContent="No se pudo actualizar. Se conservan los avisos anteriores.";}finally{busy=false;if(valid()){refreshButton.disabled=false;draw();}}};
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.onclick=()=>{if(!busy&&valid()){notificationFilter=b.dataset.noticeFilter;draw();}});
  draw();
  }catch{if(valid()){shell('<section class="panel"><h2>Notificaciones</h2><p class="error">No se pudieron cargar los avisos.</p><button class="secondary" data-tab="notifications">Reintentar</button></section>');}}
