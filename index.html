@@ -2152,15 +2152,17 @@ function openPhotoViewer(image){
  let enlarged=false;const toggle=()=>{enlarged=!enlarged;big.style.width=enlarged?"200%":"100%";big.style.maxWidth=enlarged?"none":"100%";big.style.height=enlarged?"auto":"calc(100dvh - 100px)";big.style.cursor=enlarged?"zoom-out":"zoom-in";zoom.textContent=enlarged?"− Alejar":"＋ Acercar";if(!enlarged){viewport.scrollTop=0;viewport.scrollLeft=0;}};
  const gallery=image.closest(".media-gallery");
  const photos=gallery?Array.from(gallery.querySelectorAll(".media-frame img")).filter(p=>p.dataset.photoSrc||p.getAttribute("src")):[image];
+ let activePhoto=image;const like=document.createElement("button");like.type="button";like.className="secondary";like.hidden=true;bar.append(like);let epoch=0;
+ const loadLike=async()=>{const token=++epoch,frame=activePhoto.closest(".media-frame"),post=frame?.dataset.photoPost,path=frame?.dataset.photoPath,uid=me?.id;like.hidden=!post||!path||!uid;if(like.hidden)return;like.disabled=true;like.textContent="Cargando likes…";try{const q=await db.from("photo_reactions").select("user_id",{count:"exact",head:true}).eq("post_id",post).eq("photo_path",path).eq("user_id",uid);const c=await db.from("photo_reactions").select("post_id",{count:"exact",head:true}).eq("post_id",post).eq("photo_path",path);if(token!==epoch||me?.id!==uid)return;if(q.error||c.error)throw Error("read");const liked=!!q.count;like.textContent=(liked?"♥":"♡")+" "+(c.count||0);like.setAttribute("aria-pressed",String(liked));like.disabled=false;like.onclick=async()=>{if(token!==epoch||me?.id!==uid)return;like.disabled=true;try{const res=liked?await db.from("photo_reactions").delete().eq("post_id",post).eq("photo_path",path).eq("user_id",uid):await db.from("photo_reactions").insert({post_id:post,photo_path:path,user_id:uid});if(res.error)throw Error("write");}catch{say("No se pudo guardar el like.",true);}finally{if(token===epoch)loadLike();}};}catch{if(token===epoch){like.textContent="Reintentar likes";like.disabled=false;like.onclick=loadLike;}}};
  if(photos.length>1){
  let index=photos.indexOf(image);const nav=document.createElement("div");nav.className="actions";nav.style.cssText="justify-content:space-between;align-items:center;padding:8px;position:sticky;bottom:0;background:#05090e";
  const prev=document.createElement("button"),next=document.createElement("button"),count=document.createElement("span");prev.type=next.type="button";prev.textContent="← Anterior";next.textContent="Siguiente →";nav.append(prev,count,next);d.append(nav);
  big.style.height="calc(100dvh - 160px)";viewport.style.maxHeight="calc(100dvh - 140px)";
  const refresh=()=>{count.textContent="Foto "+(index+1)+" de "+photos.length;prev.disabled=index===0;next.disabled=index===photos.length-1;};
- const move=step=>{const target=index+step;if(target<0||target>=photos.length)return;index=target;if(enlarged)toggle();big.hidden=false;big.style.height="calc(100dvh - 160px)";big.alt=photos[index].alt||"Fotografía ampliada";big.src=photos[index].dataset.photoSrc||photos[index].currentSrc||photos[index].src;refresh();};
+ const move=step=>{const target=index+step;if(target<0||target>=photos.length)return;index=target;activePhoto=photos[index];loadLike();if(enlarged)toggle();big.hidden=false;big.style.height="calc(100dvh - 160px)";big.alt=photos[index].alt||"Fotografía ampliada";big.src=photos[index].dataset.photoSrc||photos[index].currentSrc||photos[index].src;refresh();};
  prev.onclick=()=>move(-1);next.onclick=()=>move(1);d.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();move(e.key==="ArrowLeft"?-1:1);}});refresh();
  }
- close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;say("No se pudo cargar esta fotografía. Puedes pasar a otra o cerrar y reintentar.",true);};d.showModal();
+ close.onclick=()=>d.close();zoom.onclick=big.onclick=toggle;d.addEventListener("close",()=>d.remove(),{once:true});big.onerror=()=>{big.hidden=true;say("No se pudo cargar esta fotografía. Puedes pasar a otra o cerrar y reintentar.",true);};d.showModal();loadLike();
 }
 function historyView(){
  const cards=historicalImages.map(x=>{
@@ -2335,7 +2337,7 @@ function postMediaHTML(p){
   const video=m.type?.startsWith("video/");
   const deferred=!video&&gysteDataSaver();
   const element=video?`<video class="media" controls playsinline preload="none" src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
-  return `<div class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button></div>`;
+  return `<div data-photo-post="${esc(p.id)}" data-photo-path="${esc(m.path||"")}" class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button></div>`;
  }).join("")}</div>`;
 }
 // Photo failure recovery: keep the original URL (including any signature), never substitute another image.
