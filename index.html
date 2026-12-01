@@ -3516,10 +3516,14 @@ async function searchPostsView(){
  more.hidden=items.length<state.limit||state.limit>=150;bindPostActions();bindSpaceButtons();
  }catch{if(valid())box.textContent="No se pudo completar la búsqueda. Pulsa Buscar para reintentar.";}
 }
+function peopleSearchKey(value){return String(value||"").toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
+function peopleSearchDistance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=next;}return prev[b.length];}
+function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSearchKey(p.display_name),peopleSearchKey(p.username)];if(!q)return 0;if(names.includes(q))return 100;if(names.some(n=>n.startsWith(q)))return 80;if(names.some(n=>n.includes(q)))return 60;const words=q.split(" "),parts=names.flatMap(n=>n.split(" "));return words.every(w=>parts.some(v=>v.startsWith(w)||(w.length>=4&&peopleSearchDistance(w,v)<=1)))?40:0;}
 async function exploreView(){
 const uid=me?.id;if(!uid)return;
 shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
 const input=document.getElementById("search"),box=document.getElementById("people"),status=document.getElementById("people-status"),more=document.getElementById("people-more");
+ const hero=input.closest(".explore-hero");const heading=status.previousElementSibling;if(hero&&heading){hero.after(heading,status,box,more);}
 let serial=0,timer=null,offset=0;const size=30,valid=()=>tab==="explore"&&me?.id===uid&&input.isConnected;
 async function search(append=false){
  const n=++serial,term=input.value.trim().replace(/^@/,"").replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%,]/g,"").trim();
@@ -3540,7 +3544,14 @@ async function search(append=false){
  }
  const {data,error}=await query.range(offset,offset+size-1);
  if(!valid()||n!==serial)return;if(error)throw error;
- const batch=data||[];profiles=[...new Map([...profiles,...batch].map(p=>[p.user_id,p])).values()];offset+=batch.length;
+ let batch=data||[];
+ if(term&&!append&&!batch.length&&term.length>=3){
+ const fallback=await base().range(0,199);if(!valid()||n!==serial)return;if(fallback.error)throw fallback.error;
+ batch=(fallback.data||[]).map(p=>({p,score:peopleSearchScore(p,term)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,size).map(x=>x.p);
+ profiles=batch;box.innerHTML=peopleHTML(profiles);bindPeople();status.textContent=batch.length?batch.length+" coincidencias aproximadas":"No se encontraron coincidencias en la búsqueda ampliada.";more.hidden=true;return;
+ }
+ if(term)batch.sort((a,b)=>peopleSearchScore(b,term)-peopleSearchScore(a,term));
+ profiles=[...new Map([...profiles,...batch].map(p=>[p.user_id,p])).values()];offset+=batch.length;
  box.innerHTML=peopleHTML(profiles);bindPeople();
  status.textContent=profiles.length?profiles.length+" personas encontradas":"No se encontraron personas.";
  more.hidden=batch.length<size;
