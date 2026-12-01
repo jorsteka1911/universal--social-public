@@ -2353,8 +2353,9 @@ function bindPhotoRecovery(frame,image,button){
  retry.onclick=()=>{if(!failed)return;const url=image.getAttribute("src");if(!url)return;loading();image.removeAttribute("src");image.setAttribute("src",url);};
  if(image.complete){if(image.naturalWidth>0)ready();else error();}else{button.disabled=true;}
 }
+const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
 function bindPhotoReactions(root=app){
  root.querySelectorAll("[data-photo-post]").forEach(async box=>{
@@ -2375,7 +2376,7 @@ function bindPhotoReactions(root=app){
  try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;await refresh();}
  catch{say("No se pudo confirmar la reacción de esta foto.",true);}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
  });
- count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
+ count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
  try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{count.textContent="Reacciones no disponibles";}
  });
 }
