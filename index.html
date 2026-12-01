@@ -3550,8 +3550,9 @@ async function search(append=false){
  if(!valid()||n!==serial)return;if(error)throw error;
  let batch=data||[];
  if(term&&!append&&!batch.length&&term.length>=3){
- const fallback=await base().range(0,199);if(!valid()||n!==serial)return;if(fallback.error)throw fallback.error;
- batch=(fallback.data||[]).map(p=>({p,score:peopleSearchScore(p,term)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,size).map(x=>x.p);
+ const matches=[];let exhausted=false;
+ for(let cursor=0;!exhausted;cursor+=200){const fallback=await base().range(cursor,cursor+199);if(!valid()||n!==serial)return;if(fallback.error)throw fallback.error;const page=fallback.data||[];for(const p of page){const score=peopleSearchScore(p,term);if(score>0)matches.push({p,score});}exhausted=page.length<200;if(!exhausted)status.textContent="Ampliando búsqueda…";}
+ batch=matches.sort((a,b)=>b.score-a.score).map(x=>x.p);
  profiles=batch;box.innerHTML=peopleHTML(profiles);bindPeople();status.textContent=batch.length?batch.length+" coincidencias aproximadas":"No se encontraron coincidencias en la búsqueda ampliada.";more.hidden=true;return;
  }
  if(term)batch.sort((a,b)=>peopleSearchScore(b,term)-peopleSearchScore(a,term));
