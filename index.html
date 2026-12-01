@@ -2335,7 +2335,7 @@ function postMediaHTML(p){
   const video=m.type?.startsWith("video/");
   const deferred=!video&&gysteDataSaver();
   const element=video?`<video class="media" controls playsinline preload="none" src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
-  return `<div class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button></div>`;
+  return `<div class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button>${album&&m.path?photoReactionHTML(p.id,m.path):""}</div>`;
  }).join("")}</div>`;
 }
 // Photo failure recovery: keep the original URL (including any signature), never substitute another image.
@@ -2352,7 +2352,34 @@ function bindPhotoRecovery(frame,image,button){
  retry.onclick=()=>{if(!failed)return;const url=image.getAttribute("src");if(!url)return;loading();image.removeAttribute("src");image.setAttribute("src",url);};
  if(image.complete){if(image.naturalWidth>0)ready();else error();}else{button.disabled=true;}
 }
+function photoReactionHTML(id,path){
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+}
+function bindPhotoReactions(){
+ app.querySelectorAll("[data-photo-post]").forEach(async box=>{
+ if(box.dataset.bound)return;box.dataset.bound="1";
+ const id=box.dataset.photoPost,path=box.dataset.photoPath,uid=me?.id;
+ if(!uid)return;
+ const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
+ const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
+ const query=()=>db.from("photo_reactions").select("user_id,reaction_type").eq("post_id",id).eq("photo_path",path);
+ let mine=null,busy=false;
+ async function refresh(){
+ const {data,error}=await query();if(error)throw error;if(!active())return;
+ mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
+ buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
+ count.textContent="Ver reacciones · "+data.length;names.hidden=true;
+ }
+ buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
+ try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;await refresh();}
+ catch{say("No se pudo confirmar la reacción de esta foto.",true);}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
+ });
+ count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
+ try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{count.textContent="Reacciones no disponibles";}
+ });
+}
 function bindMediaActions(){
+ bindPhotoReactions();
  app.querySelectorAll(".load-photo").forEach(load=>{load.onclick=()=>{const frame=load.closest(".media-frame"),img=frame?.querySelector("img[data-photo-src]"),expand=frame?.querySelector(".media-expand");if(!img||!expand)return;const url=img.dataset.photoSrc;load.hidden=true;img.removeAttribute("data-photo-src");expand.hidden=false;img.src=url;bindPhotoRecovery(frame,img,expand);expand.onclick=()=>{if(!expand.disabled)openPhotoViewer(img);};img.onclick=expand.onclick;};});
  app.querySelectorAll(".media-expand").forEach(b=>{
   const frame=b.closest(".media-frame"),original=b.textContent;
