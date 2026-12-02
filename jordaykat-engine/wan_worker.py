@@ -1,0 +1,59 @@
+"""JORDAYKAT experimental image-to-video worker. Run on a GPU host, not Vercel.
+Requires torch, diffusers with WanImageToVideoPipeline, transformers, accelerate,
+Pillow, imageio and imageio-ffmpeg. Supply a locally installed compatible
+Wan image-to-video Diffusers checkpoint whose license you have verified.
+No automatic model downloads or external API calls.
+"""
+import argparse
+from pathlib import Path
+import tempfile
+import os
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", required=True, type=Path)
+    p.add_argument("--image", required=True, type=Path)
+    p.add_argument("--prompt", required=True)
+    p.add_argument("--output", required=True, type=Path)
+    p.add_argument("--seed", type=int, default=42)
+    a = p.parse_args()
+    if not a.model.is_dir() or not a.image.is_file():
+        p.error("Local model directory and reference image are required")
+    if not a.prompt.strip() or a.output.suffix.lower() != ".mp4":
+        p.error("A prompt and MP4 output are required")
+    if a.output.exists():
+        p.error("Output already exists")
+    import torch
+    from PIL import Image, ImageOps
+    from diffusers import WanImageToVideoPipeline
+    from diffusers.utils import export_to_video
+    import imageio.v3 as iio
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU required; no slideshow fallback")
+    with Image.open(a.image) as source:
+        image = ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"), (832, 480))
+    pipe = WanImageToVideoPipeline.from_pretrained(
+        str(a.model), torch_dtype=torch.bfloat16, local_files_only=True)
+    pipe.enable_model_cpu_offload()
+    result = pipe(image=image, prompt=a.prompt, height=480, width=832,
+                  num_frames=49, num_inference_steps=30,
+                  generator=torch.Generator(device="cpu").manual_seed(a.seed))
+    frames = result.frames[0]
+    if len(frames) != 49:
+        raise RuntimeError("Unexpected frame count")
+    a.output.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(suffix=".mp4", dir=a.output.parent)
+    os.close(fd)
+    try:
+        export_to_video(frames, name, fps=16)
+        count = sum(1 for _ in iio.imiter(name, plugin="FFMPEG"))
+        if count != len(frames):
+            raise RuntimeError("Decoded frame count differs from generated frame count")
+        os.replace(name, a.output)
+        print(f"Verified {count} decoded frames: {a.output}")
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+if __name__ == "__main__":
+    main()
