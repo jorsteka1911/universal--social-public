@@ -574,6 +574,7 @@ body[data-gyste-palette] .appearance-demo{color:#f3f6f9}
 /* Existing accessibility contrast takes precedence over palette colors. */
 body.assist-contrast[data-gyste-palette]{--palette-on-accent:#000}
 
+.gyste-compass summary{cursor:pointer;font-weight:800;color:var(--mint);overflow-wrap:anywhere}.gyste-compass #gyste-compass-results button{text-align:left;overflow-wrap:anywhere}.post[tabindex="-1"]:focus{outline:2px solid var(--mint);outline-offset:3px;scroll-margin-top:70px}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -2937,6 +2938,53 @@ async function loadHomeCircle(valid){
 }
 let feedViewEpoch=0,feedPageState={key:null,page:0};
 function resetFeedPage(){feedPageState={key:null,page:0};}
+function gysteCompassRank(posts,query){
+ const words=v=>String(v??"").slice(0,5000).normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+ const stop=new Set(["quiero","busco","necesito","encontrar","ver","de","del","la","el","los","las","un","una","para","con","sobre","y","o","en","mi","me","por","que","como"]);
+ const groups=[["empleo","trabajo","vacante","contratacion"],["curso","cursos","aprender","aprendizaje","formacion","clases"],["deporte","deportes","entrenamiento","entrenar"],["fotografia","foto","fotos","fotografias"],["musica","cancion","canciones"],["negocio","negocios","emprender","emprendimiento"]];
+ const terms=[...new Set(words(String(query??"").slice(0,80)).filter(w=>w.length>=2&&!stop.has(w)))].slice(0,8);
+ if(!terms.length||!Array.isArray(posts))return {terms,results:[],matchedCount:0};
+ const results=[],seen=new Set();
+ for(const post of posts.slice(0,100)){
+  if(!post||typeof post.id!=="string"||!post.id||seen.has(post.id))continue;
+  seen.add(post.id);
+  const tokens=new Set(words(post.text)),matches=[];let score=0;
+  for(const term of terms){
+   if(tokens.has(term)){matches.push({term,word:term});score+=2;continue;}
+   const group=groups.find(g=>g.includes(term));
+   const related=group?.find(w=>tokens.has(w));
+   if(related){matches.push({term,word:related});score++;}
+  }
+  if(score)results.push({id:post.id,score,matches});
+ }
+ results.sort((a,b)=>b.matches.length-a.matches.length||b.score-a.score);
+ return {terms,results:results.slice(0,5),matchedCount:results.length};
+}
+
+function gysteCompassHTML(){
+ return '<details class="panel gyste-compass"><summary>🧭 Brújula GYSTE · encuentra lo que te interesa</summary><p class="muted">Busca por palabras clave en las publicaciones de esta página. La brújula explica las coincidencias, sin guardar tus intereses ni cambiar el orden del muro.</p><form id="gyste-compass-form"><label for="gyste-compass-query">¿Qué te interesa hoy?</label><input class="field" id="gyste-compass-query" type="search" maxlength="80" autocomplete="off" placeholder="Ej.: empleo, fotografía, cursos"><button type="submit" class="primary full">Encontrar coincidencias</button></form><p id="gyste-compass-status" role="status" aria-live="polite"></p><div id="gyste-compass-results"></div></details>';
+}
+function bindGysteCompass(valid){
+ const form=document.getElementById("gyste-compass-form"),query=document.getElementById("gyste-compass-query"),status=document.getElementById("gyste-compass-status"),out=document.getElementById("gyste-compass-results");
+ if(!form||!query||!status||!out)return;
+ const active=()=>valid()&&form.isConnected;
+ query.addEventListener("input",()=>{if(active()){out.replaceChildren();status.textContent="";}});
+ form.addEventListener("submit",event=>{
+  event.preventDefault();if(!active())return;out.replaceChildren();
+  const cards=[...document.querySelectorAll("#feed > article[data-post-card]")].filter(card=>!card.hidden&&card.getClientRects().length>0);
+  const ranked=gysteCompassRank(cards.map(card=>({id:card.dataset.postCard,text:card.querySelector(":scope > .bodytext")?.textContent||""})),query.value);
+  if(!ranked.terms.length){status.textContent="Escribe alguna palabra clave, por ejemplo fotografía.";return;}
+  status.textContent=ranked.matchedCount?("Coincidencias en esta página: "+ranked.matchedCount+". Mostrando hasta cinco."):"No hay coincidencias en esta página. Prueba otras palabras o más publicaciones.";
+  for(const item of ranked.results){
+   const card=cards.find(c=>c.dataset.postCard===item.id);if(!card)continue;
+   const button=document.createElement("button");button.type="button";button.className="secondary full";
+   button.textContent="Ver publicación · "+item.matches.map(m=>m.term===m.word?m.word:m.term+" ↔ "+m.word).join(", ");
+   button.addEventListener("click",()=>{if(!active()||!card.isConnected)return;card.setAttribute("tabindex","-1");card.focus({preventScroll:true});card.scrollIntoView({block:"start",behavior:"auto"});});
+   out.append(button);
+  }
+ });
+}
+
 function feedPageHTML(page,hasNext){
  return `<div class="panel" aria-label="Páginas de publicaciones"><p class="muted" role="status">Página ${page+1} · Orden de más recientes a más antiguas</p><div class="actions">${page>0?'<button type="button" class="secondary" data-feed-page="prev">← Anteriores</button>':""}${hasNext?'<button type="button" class="primary" data-feed-page="next">Más publicaciones →</button>':""}</div></div>`;
 }
@@ -2993,6 +3041,7 @@ ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class=
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length} publicaciones en esta página</span></div>
+${contentFirst?gysteCompassHTML():""}
 <div id="feed">${communityCards[0]||""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary>${extraHTML}</details>`:extraHTML}`);
 document.getElementById("publish").onclick=publish;
@@ -3012,7 +3061,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
-if(contentFirst)void loadHomeCircle(valid);
+if(contentFirst){bindGysteCompass(valid);void loadHomeCircle(valid);}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
