@@ -8,6 +8,7 @@ import argparse
 from pathlib import Path
 import tempfile
 import os
+import json
 
 def main():
     p = argparse.ArgumentParser()
@@ -41,6 +42,7 @@ def main():
     pipe.enable_model_cpu_offload()
     result = pipe(image=image, prompt=a.prompt, height=height, width=width,
                   num_frames=49, num_inference_steps=30,
+                  negative_prompt="distorted anatomy, extra limbs, flicker, jitter, blurry face, warped hands, abrupt motion",
                   generator=torch.Generator(device="cpu").manual_seed(a.seed))
     frames = result.frames[0]
     if len(frames) != 49:
@@ -54,7 +56,7 @@ def main():
         if count != len(frames):
             raise RuntimeError("Decoded frame count differs from generated frame count")
         os.replace(name, a.output)
-        print(f"Verified {count} decoded frames: {a.output}")
+        print(json.dumps({"status":"verified","frames":count,"fps":16,"width":width,"height":height,"output":str(a.output)}, ensure_ascii=False))
     finally:
         if os.path.exists(name):
             os.unlink(name)
