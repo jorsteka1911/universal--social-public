@@ -24,6 +24,8 @@ def main():
         p.error("A prompt and MP4 output are required")
     if a.output.exists():
         p.error("Output already exists")
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
     import torch
     from PIL import Image, ImageOps
     from diffusers import WanImageToVideoPipeline
@@ -52,10 +54,14 @@ def main():
     os.close(fd)
     try:
         export_to_video(frames, name, fps=16)
-        count = sum(1 for _ in iio.imiter(name, plugin="FFMPEG"))
+        count = 0
+        for decoded in iio.imiter(name, plugin="FFMPEG"):
+            if decoded.shape[:2] != (height, width):
+                raise RuntimeError("Decoded video dimensions differ from requested dimensions")
+            count += 1
         if count != len(frames):
             raise RuntimeError("Decoded frame count differs from generated frame count")
-        os.replace(name, a.output)
+        os.link(name, a.output)
         print(json.dumps({"status":"verified","frames":count,"fps":16,"width":width,"height":height,"output":str(a.output)}, ensure_ascii=False))
     finally:
         if os.path.exists(name):
