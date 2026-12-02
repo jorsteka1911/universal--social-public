@@ -31,11 +31,15 @@ def main():
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU required; no slideshow fallback")
     with Image.open(a.image) as source:
-        image = ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"), (832, 480))
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        width, height = (480, 832) if image.height > image.width else (832, 480)
+        image = ImageOps.fit(image, (width, height))
+    if not torch.cuda.is_bf16_supported():
+        raise RuntimeError("GPU does not support required bfloat16 precision")
     pipe = WanImageToVideoPipeline.from_pretrained(
         str(a.model), torch_dtype=torch.bfloat16, local_files_only=True)
     pipe.enable_model_cpu_offload()
-    result = pipe(image=image, prompt=a.prompt, height=480, width=832,
+    result = pipe(image=image, prompt=a.prompt, height=height, width=width,
                   num_frames=49, num_inference_steps=30,
                   generator=torch.Generator(device="cpu").manual_seed(a.seed))
     frames = result.frames[0]
