@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createImmunity} from './immunity.mjs';
+const setup=()=>createImmunity({health:{limit:5,minSamples:3}});
+test('recurrent incident suggests review',()=>{const m=setup();for(let i=0;i<2;i++)assert.equal(m.observe('search','network','read').reviewSuggested,false);const r=m.observe('search','network','read');assert.equal(r.recurrence,3);assert.equal(r.reviewSuggested,true);assert.equal(r.action,'retry-with-backoff')});
+test('failed write preserves draft recommendation',()=>{const m=setup();assert.equal(m.observe('chat','server','write').action,'preserve-draft')});
+test('successful events do not increment incidents',()=>{const m=setup();m.observe('auth','ok','read');assert.deepEqual(m.incidents(),[])});
+test('rejects invalid data',()=>{const m=setup();assert.equal(m.observe('private','network','read').accepted,false);assert.equal(m.observe('chat','network','invalid').accepted,false);assert.deepEqual(m.incidents(),[])});
+test('modules and error categories stay separate',()=>{const m=setup();m.observe('chat','network','read');m.observe('search','network','read');m.observe('chat','server','read');assert.equal(m.incidents().length,3);assert.equal(m.status('chat').samples,2)});
+test('recovery does not erase incident history',()=>{const m=setup();for(let i=0;i<3;i++)m.observe('feed','server','read');for(let i=0;i<5;i++)m.observe('feed','ok','read');assert.equal(m.status('feed').state,'normal');assert.equal(m.incidents()[0].count,3)});
+test('snapshot is isolated',()=>{const m=setup();m.observe('media','unknown','read');m.incidents()[0].count=99;assert.equal(m.incidents()[0].count,1)});
+test('invalid threshold rejected',()=>assert.throws(()=>createImmunity({repeatAt:1})));
