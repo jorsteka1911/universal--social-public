@@ -1,0 +1,2 @@
+// Advisory only: never executes retries, writes or account restrictions.
+export function recommendRecovery(status,operation){if(!["read","write"].includes(operation))return "review";if(!status||status.state==="insufficient")return "observe";switch(status.state){case "normal":return "continue";case "network-warning":return operation==="read"?"retry-with-backoff":"preserve-draft";case "server-warning":return "review";case "unknown-warning":return "diagnose";default:return "review"}}
