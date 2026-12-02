@@ -1,0 +1,1 @@
+export function createLatestSearch(){let generation=0;return {cancel(){generation++},async run(task,apply,onError=()=>{}){const id=++generation;const current=()=>id===generation;try{const result=await task(current);if(!current())return false;apply(result);return true}catch(error){if(current())onError(error);return false}}}}
