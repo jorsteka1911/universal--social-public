@@ -544,6 +544,36 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 /* r69: accessible notification filter selection */
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
+
+/* GYSTE: opt-in palette presets and user-selected home shortcuts */
+body[data-gyste-palette="paper"]{--bg:#f4f6f9;--panel:#fff;--line:#c5cfdb;--txt:#151a22;--muted:#465363;--red:#a22235;color-scheme:light}
+body[data-gyste-palette="gold"]{--bg:#050505;--panel:#141414;--line:#62551b;--txt:#ffe45c;--muted:#e4d98c;--red:#ff9b9b;color-scheme:dark}
+body[data-gyste-palette] #app{background:transparent}
+body[data-gyste-palette] :is(header,.mobile-nav,.icon-btn,.home-tabs button,.space-chip,.space-tile,.gyste-menu-dialog,.gyste-menu-head,.gyste-menu-grid button,.chat-bubble,.archive-card,.sketch-card,.notice-item.unread,.reel-gesture,.empty-state,.explore-tile,.explore-hero){background:var(--panel);color:var(--txt);border-color:var(--line)}
+body[data-gyste-palette] :is(.mobile-nav button,.gyste-menu-scroll h3,.chat-bubble .chat-time){color:var(--muted)}
+body[data-gyste-palette] :is(.mobile-nav button.active,a,.text-link,.author){color:var(--mint)}
+body[data-gyste-palette] :is(.home-tabs button.active,nav button.active,.primary,.mobile-nav .create-icon,.notice-inbox [data-notice-filter][aria-pressed=true],.reel-panel [data-reel-filter][aria-pressed=true]){background:var(--mint);color:var(--palette-on-accent)}
+body[data-gyste-palette] .chat-line.mine .chat-bubble{background:var(--bg);border:1px solid var(--line);color:var(--txt)}
+body[data-gyste-palette="paper"]{--palette-on-accent:#fff}
+body[data-gyste-palette="gold"]{--palette-on-accent:#111}
+body[data-gyste-palette] .appearance-demo{color:#f3f6f9}
+#wallpaper-preview[data-gyste-preview="paper"] .appearance-demo{background:#fff;color:#151a22;border-color:#c5cfdb}
+#wallpaper-preview[data-gyste-preview="paper"] .appearance-demo-post{background:#edf1f6}
+#wallpaper-preview[data-gyste-preview="paper"] :is(.demo-logo,.appearance-demo-action){color:#fff}
+#wallpaper-preview[data-gyste-preview="gold"] .appearance-demo{background:#141414;color:#ffe45c;border-color:#62551b}
+#wallpaper-preview[data-gyste-preview="gold"] .appearance-demo-post{background:#050505}
+#wallpaper-preview[data-gyste-preview="gold"] :is(.demo-logo,.appearance-demo-action){color:#111}
+.gyste-moment{padding:12px 14px;margin-bottom:12px}
+.gyste-moment h2{font-size:16px;margin:0 0 4px;color:var(--txt)}
+.gyste-moment p{font-size:12px;margin:4px 0;color:var(--muted)}
+.gyste-moment select{margin:8px 0}
+.gyste-moment-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.gyste-moment-actions[hidden]{display:none}
+.gyste-moment-actions button{white-space:normal;overflow-wrap:anywhere;min-height:44px;padding:8px 4px;font-size:12px}
+@media(max-width:350px){.gyste-moment-actions{grid-template-columns:1fr}}
+/* Existing accessibility contrast takes precedence over palette colors. */
+body.assist-contrast[data-gyste-palette]{--palette-on-accent:#000}
+
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -679,6 +709,25 @@ if(kind==="translate"){add("p","Traducción local con IA donde el navegador lo p
 const dismiss=()=>{if(kind==="read")assistStop();try{engine?.destroy();}catch{}engine=null;if(d.open)d.close();d.remove();};const close=button("Cerrar y volver",dismiss);d.prepend(close);d.addEventListener("close",dismiss,{once:true});d.addEventListener("cancel",e=>{e.preventDefault();dismiss();});d.addEventListener("click",e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dismiss();}});document.body.append(d);try{d.showModal();}catch{dismiss();say("No se pudo abrir la herramienta.",true);}}
 document.addEventListener("click",e=>{const b=e.target.closest?.("[data-assist]");if(!b||!b.isConnected)return;const p=b.closest("[data-assist-text]");if(p)assistDialog(b.dataset.assist,p.dataset.assistText);});
 
+const GYSTE_MOMENTS=Object.freeze({
+ connect:{label:"Conectar con personas",links:[["messages","Mensajes"],["explore","Personas"],["spaces","Comunidades"]]},
+ create:{label:"Crear y compartir",links:[["studio","Estudio creativo"],["stories","Historias"],["challenges","Retos"]]},
+ learn:{label:"Aprender algo nuevo",links:[["learn","Cursos"],["history","Historia"],["pages","Noticias"]]},
+ discover:{label:"Descubrir y disfrutar",links:[["reels","Reels"],["videos","Vídeos"],["business","Negocios"]]}
+});
+function validGysteMoment(value){return typeof value==="string"&&Object.hasOwn(GYSTE_MOMENTS,value)?value:"connect";}
+function readGysteMoment(uid){try{return validGysteMoment(localStorage.getItem("gyste-moment-v1:"+uid));}catch{return "connect";}}
+function gysteMomentHTML(uid){
+ const selected=readGysteMoment(uid);
+ return '<section class="panel gyste-moment" aria-labelledby="gyste-moment-title"><h2 id="gyste-moment-title">Mi momento GYSTE</h2><p>Tú eliges qué te apetece hacer hoy. Cambia tus accesos rápidos, no tus publicaciones.</p><label for="gyste-moment-select">Hoy quiero…</label><select class="field" id="gyste-moment-select">'+Object.entries(GYSTE_MOMENTS).map(([k,v])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+v.label+'</option>').join("")+'</select>'+Object.entries(GYSTE_MOMENTS).map(([k,v])=>'<div class="gyste-moment-actions" data-moment-group="'+k+'" '+(k===selected?'':'hidden')+'>'+v.links.map(([dest,label])=>'<button type="button" class="secondary" data-tab="'+dest+'">'+label+'</button>').join("")+'</div>').join("")+'<p id="gyste-moment-status" role="status"></p></section>';
+}
+function bindGysteMoment(uid){
+ const select=document.getElementById("gyste-moment-select");if(!select)return;
+ select.onchange=()=>{if(me?.id!==uid||tab!=="feed")return;const selected=validGysteMoment(select.value);select.value=selected;
+ app.querySelectorAll("[data-moment-group]").forEach(el=>{el.hidden=el.dataset.momentGroup!==selected;});
+ try{localStorage.setItem("gyste-moment-v1:"+uid,selected);document.getElementById("gyste-moment-status").textContent="Preferencia guardada en este dispositivo.";}catch{document.getElementById("gyste-moment-status").textContent="Preferencia aplicada por ahora; no se pudo guardar.";}
+ };
+}
 function shell(content){
  applyAssist(me?.id);
 clearPostPreviews();
@@ -699,6 +748,7 @@ app.innerHTML=`
 <nav class="desktop-nav" aria-label="Navegación">${navButton("feed","Inicio","⌂")}${navButton("spaces","Espacios","✧")}${navButton("reels","Reels","▶")}${navButton("videos","Vídeos","▶")}${navButton("learn","Aprender","📚")}${navButton("history","Historia","📷")}${navButton("series","Frutinovelas","🎬")}${navButton("explore","Personas","⌕")}${navButton("messages","Mensajes","✉")}${navButton("notifications","Avisos","♧")}${navButton("profile","Mi perfil","○")}</nav>
 <div id="gyste-connection" class="gyste-connection" role="status" hidden>Sin conexión a Internet detectada. Los archivos guardados se recuperan desde Pendientes.</div><button type="button" class="secondary full" data-tab="pending" id="pending-link" hidden>Archivos pendientes</button><div id="notice" role="status" class="notice ${noticeError?"error":""}">${esc(notice)}</div>
 ${tab==="feed"?`<button type="button" class="secondary full" data-tab="feedback">💬 Dar mi opinión o informar de un error</button>`:""}
+${tab==="feed"&&me?.id?gysteMomentHTML(me.id):""}
 ${content}
 </main>
 <nav class="mobile-nav" aria-label="Navegación principal">
@@ -709,6 +759,7 @@ ${navButton("messages","Mensajes","✉")}
 ${navButton("profile","Perfil","○")}
 </nav><dialog id="quick-menu-dialog" class="gyste-menu-dialog" aria-labelledby="quick-menu-title"><div class="gyste-menu-head"><h2 id="quick-menu-title">Tu Gyste</h2><button type="button" id="quick-menu-close" class="secondary" aria-label="Cerrar menú">✕</button></div><div class="gyste-menu-scroll" tabindex="0" aria-label="Secciones de Gyste"><p class="muted" style="font-size:12px">Versión de comprobación: ${esc(GYSTE_BUILD)}</p><section><h3>Conectar</h3><div class="gyste-menu-grid"><button type="button" data-tab="explore"><span aria-hidden="true">⌕</span><span>Personas</span></button><button type="button" data-tab="messages"><span aria-hidden="true">✉</span><span>Mensajes</span></button><button type="button" data-tab="notifications"><span aria-hidden="true">🔔</span><span>Avisos</span></button><button type="button" data-tab="spaces"><span aria-hidden="true">✧</span><span>Comunidades</span></button></div></section><section><h3>Crear y descubrir</h3><div class="gyste-menu-grid"><button type="button" data-tab="studio"><span aria-hidden="true">✨</span><span>Estudio creativo</span></button><button type="button" data-tab="reels"><span aria-hidden="true">▶</span><span>Reels</span></button><button type="button" data-tab="videos"><span aria-hidden="true">🎥</span><span>Vídeos</span></button><button type="button" data-tab="stories"><span aria-hidden="true">⏳</span><span>Historias</span></button><button type="button" data-tab="saved"><span aria-hidden="true">🔖</span><span>Guardados</span></button><button type="button" data-tab="searchposts"><span aria-hidden="true">⌕</span><span>Buscar publicaciones</span></button><button type="button" data-tab="challenges"><span aria-hidden="true">🏆</span><span>Retos y talentos</span></button></div></section><section><h3>Aprender y disfrutar</h3><div class="gyste-menu-grid"><button type="button" data-tab="learn"><span aria-hidden="true">📚</span><span>Aprender</span></button><button type="button" data-tab="pages"><span aria-hidden="true">📰</span><span>Páginas y noticias</span></button><button type="button" data-tab="history"><span aria-hidden="true">📷</span><span>Historia documental</span></button><button type="button" data-tab="series"><span aria-hidden="true">🎬</span><span>Frutinovelas</span></button></div></section><section><h3>Negocios y proyectos</h3><div class="gyste-menu-grid"><button type="button" data-tab="business"><span aria-hidden="true">🏪</span><span>Negocios</span></button><button type="button" data-tab="commercial"><span aria-hidden="true">📈</span><span>Promocionar mi negocio</span></button><button type="button" data-tab="apps"><span aria-hidden="true">📱</span><span>Aplicaciones y proyectos</span></button></div></section><section><h3>Tu cuenta y ayuda</h3><div class="gyste-menu-grid"><button type="button" data-tab="assist"><span aria-hidden="true">♿</span><span>Accesibilidad</span></button><button type="button" data-tab="antiscam"><span aria-hidden="true">🛡</span><span>Revisar estafas</span></button><button type="button" data-tab="pending"><span aria-hidden="true">📤</span><span>Archivos pendientes</span></button><button type="button" data-tab="appearance"><span aria-hidden="true">🎨</span><span>Apariencia y ahorro de datos</span></button><button type="button" data-tab="safety"><span aria-hidden="true">🛡</span><span>Seguridad</span></button><button type="button" data-tab="feedback"><span aria-hidden="true">💡</span><span>Opiniones y errores · revisión con IA</span></button><button type="button" data-tab="help"><span aria-hidden="true">❔</span><span>Cómo usar Gyste</span></button><button type="button" data-tab="install"><span aria-hidden="true">📲</span><span>Instalar Gyste</span></button><button type="button" data-tab="about"><span aria-hidden="true">ℹ</span><span>Acerca de Gyste</span></button></div></section></div></dialog>`;
 bindNavigation();
+bindGysteMoment(me?.id);
 void paintPending();
 paintGysteConnection();
 paintUnreadBadges();void refreshUnreadBadges();
@@ -829,6 +880,8 @@ spaces=data||[];spacesReady=true;
 }
 
 const WALLPAPERS={
+ paper:{label:"Blanco y negro",css:"linear-gradient(#f4f6f9,#f4f6f9)"},
+ gold:{label:"Negro y amarillo",css:"linear-gradient(#050505,#050505)"},
  default:{label:"Original Gyste",css:"radial-gradient(circle at 50% -10%,#17475b,#081722 65%)"},
  ocean:{label:"Océano",css:"linear-gradient(150deg,#146b80,#08182d 75%)"},
  violet:{label:"Violeta",css:"linear-gradient(145deg,#663f8b,#17162f 80%)"},
@@ -839,7 +892,7 @@ const WALLPAPERS={
  sky:{label:"Cielo",css:"linear-gradient(145deg,#2d659a,#15263f 75%)"},
  amber:{label:"Ámbar",css:"linear-gradient(145deg,#855929,#281e26 75%)"}
 };
-const THEME_ACCENTS=Object.freeze({default:"#36c7b2",ocean:"#79dded",violet:"#d0b8ff",forest:"#a5e5a9",sunset:"#ffc6a5",midnight:"#b8d2f7",rose:"#ffb6d7",sky:"#a8d8ff",amber:"#ffdc98",photo:"#36c7b2"});
+const THEME_ACCENTS=Object.freeze({paper:"#24518a",gold:"#ffe45c",default:"#36c7b2",ocean:"#79dded",violet:"#d0b8ff",forest:"#a5e5a9",sunset:"#ffc6a5",midnight:"#b8d2f7",rose:"#ffb6d7",sky:"#a8d8ff",amber:"#ffdc98",photo:"#36c7b2"});
 function wallpaperAccent(v){return THEME_ACCENTS[validWallpaper(v).kind];}
 const wallpaperKey=uid=>"gyste-wallpaper-v1:"+uid;
 function validWallpaper(v){
@@ -851,6 +904,7 @@ function readWallpaper(uid){try{return validWallpaper(JSON.parse(localStorage.ge
 function wallpaperCSS(v){v=validWallpaper(v);return v.kind==="photo"?'linear-gradient(#08152277,#08152277),url("'+v.data+'")':WALLPAPERS[v.kind].css;}
 function applyWallpaper(value){
  const v=validWallpaper(value);document.body.classList.toggle("gyste-custom-background",v.kind!=="default");
+ if(v.kind==="paper"||v.kind==="gold")document.body.dataset.gystePalette=v.kind;else delete document.body.dataset.gystePalette;
  document.body.style.setProperty("--gyste-wallpaper",wallpaperCSS(v));
  if(v.kind==="default")document.body.style.removeProperty("--mint");else document.body.style.setProperty("--mint",wallpaperAccent(v));
 }
@@ -913,12 +967,12 @@ function gysteConnectionDescription(uid=me?.id){
 }
 function appearanceView(){
  const uid=me.id;let current=readWallpaper(uid),pending=current,busy=false;
- shell(`<section class="panel"><h2>🎨 Personaliza tu Gyste</h2><p>Elige un fondo para toda la red social. Solo cambia la pantalla de esta cuenta en este navegador; nadie más verá tu elección.</p><div class="data-saver-setting"><h3>Conexión inteligente Gyste</h3><label>Modo de conexión<select id="data-saver-toggle" class="field"><option value="auto" ${gysteConnectionPreference(uid)==="auto"?"selected":""}>Automático</option><option value="off" ${gysteConnectionPreference(uid)==="off"?"selected":""}>Normal</option><option value="on" ${gysteConnectionPreference(uid)==="on"?"selected":""}>Ligero · ahorrar datos</option></select></label><p id="gyste-connection-detail" role="status">${esc(gysteConnectionDescription(uid))}</p><p>El modo ligero carga fotos de publicaciones bajo demanda y reduce algunas consultas y precargas. En automático se adapta cuando el navegador informa de conexiones limitadas o cuando detecta dos arranques lentos o pausas prolongadas de vídeo en dos minutos. Las mediciones son locales, no se envían a ningún servicio. Si no informa de la calidad (por ejemplo, en algunos iPhone), puedes elegir Ligero manualmente. No aumenta la señal. También adapta las nuevas fotos JPG antes de subirlas. En modo Ligero intenta reducir vídeos cortos compatibles; si no puede comprobarlos, conserva el original. Normal conserva los archivos originales compatibles. Los ajustes se aplican a las próximas cargas y se guardan en este navegador.</p><p id="data-saver-status" role="status"></p></div><h3>Vista previa de tu Gyste</h3><div id="wallpaper-preview" class="wallpaper-preview"><div class="appearance-demo" aria-hidden="true"><div class="appearance-demo-head"><span class="demo-logo">G</span> GYSTE</div><div class="appearance-demo-post"><b>Tu comunidad</b><p style="margin:6px 0">Comparte algo que te inspire.</p><span style="color:var(--preview-accent)">♡ &nbsp; Comentar &nbsp; · &nbsp; Guardar</span></div><span class="appearance-demo-action">Crear publicación</span></div></div><p class="appearance-demo-caption">Muestra ilustrativa de los colores. Las publicaciones reales conservan su contenido.</p><h3>Colores y estilos</h3><div class="wallpaper-options">${Object.entries(WALLPAPERS).map(([k,p])=>`<button type="button" class="wallpaper-choice" data-wallpaper="${k}" style="background:${p.css}" aria-pressed="false"><span class="theme-swatch" style="background:${THEME_ACCENTS[k]}" aria-hidden="true"></span>${esc(p.label)}</button>`).join("")}</div><h3 style="margin-top:18px">Tu propia fotografía</h3><label>Selecciona una imagen de tu teléfono (JPG, PNG o WebP, hasta 12 MB)<input id="wallpaper-file" class="field" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="muted">La foto se reduce y guarda en tu dispositivo, no se envía a Gyste ni se publica. Los paneles conservan su contraste para facilitar la lectura.</p><button type="button" id="wallpaper-reset" class="secondary full">Elegir fondo original</button><div class="appearance-save-row"><button type="button" class="primary" id="wallpaper-apply" disabled>Guardar estilo</button><button type="button" class="secondary" id="wallpaper-cancel" disabled>Cancelar cambio</button></div><p id="wallpaper-status" role="status" aria-live="polite"></p></section>`);
+ shell(`<section class="panel"><h2>🎨 Personaliza tu Gyste</h2><p>Elige un fondo para toda la red social. Solo cambia la pantalla de esta cuenta en este navegador; nadie más verá tu elección.</p><div class="data-saver-setting"><h3>Conexión inteligente Gyste</h3><label>Modo de conexión<select id="data-saver-toggle" class="field"><option value="auto" ${gysteConnectionPreference(uid)==="auto"?"selected":""}>Automático</option><option value="off" ${gysteConnectionPreference(uid)==="off"?"selected":""}>Normal</option><option value="on" ${gysteConnectionPreference(uid)==="on"?"selected":""}>Ligero · ahorrar datos</option></select></label><p id="gyste-connection-detail" role="status">${esc(gysteConnectionDescription(uid))}</p><p>El modo ligero carga fotos de publicaciones bajo demanda y reduce algunas consultas y precargas. En automático se adapta cuando el navegador informa de conexiones limitadas o cuando detecta dos arranques lentos o pausas prolongadas de vídeo en dos minutos. Las mediciones son locales, no se envían a ningún servicio. Si no informa de la calidad (por ejemplo, en algunos iPhone), puedes elegir Ligero manualmente. No aumenta la señal. También adapta las nuevas fotos JPG antes de subirlas. En modo Ligero intenta reducir vídeos cortos compatibles; si no puede comprobarlos, conserva el original. Normal conserva los archivos originales compatibles. Los ajustes se aplican a las próximas cargas y se guardan en este navegador.</p><p id="data-saver-status" role="status"></p></div><h3>Vista previa de tu Gyste</h3><div id="wallpaper-preview" class="wallpaper-preview"><div class="appearance-demo" aria-hidden="true"><div class="appearance-demo-head"><span class="demo-logo">G</span> GYSTE</div><div class="appearance-demo-post"><b>Tu comunidad</b><p style="margin:6px 0">Comparte algo que te inspire.</p><span style="color:var(--preview-accent)">♡ &nbsp; Comentar &nbsp; · &nbsp; Guardar</span></div><span class="appearance-demo-action">Crear publicación</span></div></div><p class="appearance-demo-caption">Muestra ilustrativa de los colores. Las publicaciones reales conservan su contenido.</p><h3>Colores y estilos</h3><div class="wallpaper-options">${Object.entries(WALLPAPERS).map(([k,p])=>`<button type="button" class="wallpaper-choice" data-wallpaper="${k}" style="background:${p.css};${k==="paper"?"color:#151a22;text-shadow:none;border-color:#c5cfdb":k==="gold"?"color:#ffe45c;text-shadow:none;border-color:#62551b":""}" aria-pressed="false"><span class="theme-swatch" style="background:${THEME_ACCENTS[k]}" aria-hidden="true"></span>${esc(p.label)}</button>`).join("")}</div><h3 style="margin-top:18px">Tu propia fotografía</h3><label>Selecciona una imagen de tu teléfono (JPG, PNG o WebP, hasta 12 MB)<input id="wallpaper-file" class="field" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="muted">La foto se reduce y guarda en tu dispositivo, no se envía a Gyste ni se publica. Los paneles conservan su contraste para facilitar la lectura.</p><button type="button" id="wallpaper-reset" class="secondary full">Elegir fondo original</button><div class="appearance-save-row"><button type="button" class="primary" id="wallpaper-apply" disabled>Guardar estilo</button><button type="button" class="secondary" id="wallpaper-cancel" disabled>Cancelar cambio</button></div><p id="wallpaper-status" role="status" aria-live="polite"></p></section>`);
  const status=document.getElementById("wallpaper-status"),preview=document.getElementById("wallpaper-preview");
  const saver=document.getElementById("data-saver-toggle");saver.onchange=()=>{if(me?.id!==uid)return;try{if(!["auto","on","off"].includes(saver.value))return;localStorage.setItem("gyste-data-saver:"+uid,saver.value);document.getElementById("data-saver-status").textContent="Preferencia guardada. Se aplicará a las próximas cargas.";paintGysteConnection();}catch{saver.value=gysteConnectionPreference(uid);document.getElementById("data-saver-status").textContent="No se pudo guardar la preferencia.";} };
  const apply=document.getElementById("wallpaper-apply"),cancel=document.getElementById("wallpaper-cancel");
  const dirty=()=>JSON.stringify(current)!==JSON.stringify(pending);
- const draw=()=>{preview.style.backgroundImage=wallpaperCSS(pending);preview.style.setProperty("--preview-accent",wallpaperAccent(pending));app.querySelectorAll("[data-wallpaper]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.wallpaper===pending.kind)));apply.disabled=cancel.disabled=busy||!dirty();};
+ const draw=()=>{preview.dataset.gystePreview=pending.kind;preview.style.backgroundImage=wallpaperCSS(pending);preview.style.setProperty("--preview-accent",wallpaperAccent(pending));app.querySelectorAll("[data-wallpaper]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.wallpaper===pending.kind)));apply.disabled=cancel.disabled=busy||!dirty();};
  const select=v=>{if(me?.id!==uid||tab!=="appearance")return;pending=validWallpaper(v);draw();status.textContent=dirty()?"Vista previa sin guardar. Pulsa Guardar estilo para aplicarla.":"Este es tu estilo guardado.";};
  apply.onclick=()=>{if(busy||me?.id!==uid||tab!=="appearance"||!dirty())return;try{if(pending.kind==="default")localStorage.removeItem(wallpaperKey(uid));else localStorage.setItem(wallpaperKey(uid),JSON.stringify(pending));}catch{status.textContent="No se pudo guardar. Libera espacio en el navegador y vuelve a intentarlo.";return;}current=pending;applyWallpaper(current);draw();status.textContent="Estilo guardado en este dispositivo.";};
  cancel.onclick=()=>{if(!busy)select(current);};
