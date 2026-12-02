@@ -26,6 +26,13 @@ def main():
         p.error("Output already exists")
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    config = a.model / "model_index.json"
+    if not config.is_file():
+        p.error("Missing Diffusers model_index.json")
+    with config.open(encoding="utf-8") as f:
+        model_class = json.load(f).get("_class_name")
+    if model_class not in ("WanImageToVideoPipeline",):
+        p.error(f"Unsupported checkpoint pipeline: {model_class!r}; do not load incompatible weights")
     import torch
     from PIL import Image, ImageOps
     from diffusers import WanImageToVideoPipeline
@@ -41,7 +48,9 @@ def main():
         raise RuntimeError("GPU does not support required bfloat16 precision")
     pipe = WanImageToVideoPipeline.from_pretrained(
         str(a.model), torch_dtype=torch.bfloat16, local_files_only=True)
+    print(json.dumps({"status":"model_loaded","pipeline":model_class}), flush=True)
     pipe.enable_model_cpu_offload()
+    print(json.dumps({"status":"generating","frames":49}), flush=True)
     result = pipe(image=image, prompt=a.prompt, height=height, width=width,
                   num_frames=49, num_inference_steps=30,
                   negative_prompt="distorted anatomy, extra limbs, flicker, jitter, blurry face, warped hands, abrupt motion",
