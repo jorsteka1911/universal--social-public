@@ -2357,6 +2357,20 @@ const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me enca
 function photoReactionHTML(id,path){
  return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
+const photoReactionPending=new Map();
+function loadPhotoReactionRows(id,path,uid){
+ const key=JSON.stringify([uid,id]);
+ let pending=photoReactionPending.get(key);
+ if(!pending){
+ pending=Promise.resolve().then(async()=>{
+ const rows=[];let offset=0;
+ while(true){const {data,error}=await db.from("photo_reactions").select("photo_path,user_id,reaction_type").eq("post_id",id).order("photo_path").order("user_id").range(offset,offset+499);if(error)throw error;rows.push(...(data||[]));if(!data||data.length<500)break;offset+=500;}
+ return rows;
+ }).finally(()=>{if(photoReactionPending.get(key)===pending)photoReactionPending.delete(key);});
+ photoReactionPending.set(key,pending);
+ }
+ return pending.then(rows=>({data:rows.filter(x=>x.photo_path===path),error:null}));
+}
 function bindPhotoReactions(root=app){
  root.querySelectorAll("[data-photo-post]").forEach(async box=>{
  if(box.dataset.bound)return;box.dataset.bound="1";
@@ -2364,7 +2378,7 @@ function bindPhotoReactions(root=app){
  if(!uid)return;
  const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
  const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
- const query=()=>db.from("photo_reactions").select("user_id,reaction_type").eq("post_id",id).eq("photo_path",path);
+ const query=()=>loadPhotoReactionRows(id,path,uid);
  let mine=null,busy=false;
  async function refresh(){
  const {data,error}=await query();if(error)throw error;if(!active())return;
@@ -2373,7 +2387,7 @@ function bindPhotoReactions(root=app){
  count.textContent="Ver reacciones · "+data.length;names.hidden=true;
  }
  buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
- try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;await refresh();}
+ try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();}
  catch{say("No se pudo confirmar la reacción de esta foto.",true);}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
  });
  count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
