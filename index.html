@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r83">
+<meta name="gyste-build" content="2026-12-03-r84">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3568,6 +3568,8 @@ async function searchPostsView(){
 function peopleSearchKey(value){return String(value||"").toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
 function peopleSearchDistance(a,b){const x=Array.from(a),y=Array.from(b);let prev=Array.from({length:y.length+1},(_,i)=>i),older=null;for(let i=1;i<=x.length;i++){const next=[i];for(let j=1;j<=y.length;j++){next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(x[i-1]===y[j-1]?0:1));if(i>1&&j>1&&x[i-1]===y[j-2]&&x[i-2]===y[j-1])next[j]=Math.min(next[j],older[j-2]+1);}older=prev;prev=next;}return prev[y.length];}
 function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSearchKey(p.display_name),peopleSearchKey(p.username)];if(!q)return 0;if(names.includes(q))return 100;if(names.some(n=>n.startsWith(q)))return 80;if(names.some(n=>n.includes(q)))return 60;const words=q.split(" "),parts=names.flatMap(n=>n.split(" "));return words.every(w=>parts.some(v=>v.startsWith(w)||(w.length>=4&&peopleSearchDistance(w,v)<=1)))?40:0;}
+const PEOPLE_SCAN_BATCH=100;
+function peopleScanPage(rows,term,previous,cursor){const found=rows.filter(p=>peopleSearchScore(p,term)>0);const merged=[...new Map([...previous,...found].map(p=>[p.user_id,p])).values()].sort((a,b)=>peopleSearchScore(b,term)-peopleSearchScore(a,term));return {matches:merged,cursor:cursor+rows.length,done:rows.length<PEOPLE_SCAN_BATCH};}
 async function exploreView(){
 const uid=me?.id;if(!uid)return;
 shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
@@ -3576,16 +3578,18 @@ const input=document.getElementById("search"),box=document.getElementById("peopl
 const discovery=app.querySelector('section[aria-label="Descubre contenidos"]');
 const syncPeopleSearchMode=()=>{const active=Boolean(input.value.trim());if(discovery){discovery.hidden=active;discovery.style.display=active?"none":"";}const modes=hero?.querySelector(".explore-search-modes");if(modes){modes.hidden=active;modes.style.display=active?"none":"";}const intro=hero?.querySelector("p");if(intro)intro.hidden=active;};
 input.addEventListener("input",syncPeopleSearchMode);input.addEventListener("search",syncPeopleSearchMode);syncPeopleSearchMode();
-let serial=0,timer=null,offset=0;const size=30,valid=()=>tab==="explore"&&me?.id===uid&&input.isConnected;
+let serial=0,timer=null,offset=0,scanCursor=0,scanMode=false;const size=30,valid=()=>tab==="explore"&&me?.id===uid&&input.isConnected;
 async function search(append=false){
  const n=++serial,term=input.value.trim().replace(/^@/,"").replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%,]/g,"").trim();
  if(!valid())return;
- if(!append){offset=0;box.replaceChildren();profiles=[];}
+ if(!append){offset=0;scanCursor=0;scanMode=false;box.replaceChildren();profiles=[];}
  more.hidden=true;
  if(input.value.trim()&&term.length<2){status.textContent="Escribe al menos dos letras o números.";return;}
  status.textContent="Buscando…";
  try{
  const base=()=>db.from("gyste_profiles").select("user_id,username,display_name,bio,avatar_url").neq("user_id",uid).order("display_name").order("user_id");
+ const scan=async()=>{const result=await base().range(scanCursor,scanCursor+PEOPLE_SCAN_BATCH-1);if(!valid()||n!==serial)return;if(result.error)throw result.error;const next=peopleScanPage(result.data||[],term,profiles,scanCursor);scanCursor=next.cursor;profiles=next.matches;box.innerHTML=peopleHTML(profiles);bindPeople();status.textContent=profiles.length?profiles.length+" coincidencias aproximadas"+(next.done?"":" · búsqueda parcial"):next.done?"No se encontraron coincidencias en la búsqueda ampliada.":"Sin coincidencias en este grupo. Puedes ampliar la búsqueda.";more.textContent="Ampliar búsqueda";more.hidden=next.done;};
+ if(scanMode&&append){await scan();return;}
  // Match each name fragment independently while retaining database visibility rules.
  const words=term.split(/\s+/).filter(Boolean).slice(0,8);
  let query=base();
@@ -3597,20 +3601,15 @@ async function search(append=false){
  const {data,error}=await query.range(offset,offset+size-1);
  if(!valid()||n!==serial)return;if(error)throw error;
  let batch=data||[];
- if(term&&!append&&!batch.length&&term.length>=3){
- const matches=[];let exhausted=false;
- for(let cursor=0;!exhausted;cursor+=200){const fallback=await base().range(cursor,cursor+199);if(!valid()||n!==serial)return;if(fallback.error)throw fallback.error;const page=fallback.data||[];for(const p of page){const score=peopleSearchScore(p,term);if(score>0)matches.push({p,score});}exhausted=page.length<200;if(!exhausted)status.textContent="Ampliando búsqueda…";}
- batch=matches.sort((a,b)=>b.score-a.score).map(x=>x.p);
- profiles=batch;box.innerHTML=peopleHTML(profiles);bindPeople();status.textContent=batch.length?batch.length+" coincidencias aproximadas":"No se encontraron coincidencias en la búsqueda ampliada.";more.hidden=true;return;
- }
+ if(term&&!append&&!batch.length&&term.length>=3){scanMode=true;await scan();return;}
  if(term)batch.sort((a,b)=>peopleSearchScore(b,term)-peopleSearchScore(a,term));
  profiles=[...new Map([...profiles,...batch].map(p=>[p.user_id,p])).values()];offset+=batch.length;
  box.innerHTML=peopleHTML(profiles);bindPeople();
  status.textContent=profiles.length?profiles.length+" personas encontradas":"No se encontraron personas.";
- more.hidden=batch.length<size;
- }catch{if(valid()&&n===serial){status.textContent="No se pudo buscar. Comprueba la conexión y vuelve a intentarlo.";more.hidden=false;}}
+ more.textContent="Ver más resultados";more.hidden=batch.length<size;
+ }catch{if(valid()&&n===serial){status.textContent="No se pudo buscar. Comprueba la conexión y vuelve a intentarlo.";more.textContent="Reintentar búsqueda";more.hidden=false;}}
 }
-input.oninput=()=>{clearTimeout(timer);++serial;offset=0;profiles=[];box.replaceChildren();more.hidden=true;status.textContent="Buscando…";timer=setTimeout(()=>search(),300);};
+input.oninput=()=>{clearTimeout(timer);++serial;offset=0;scanCursor=0;scanMode=false;profiles=[];box.replaceChildren();more.hidden=true;status.textContent="Buscando…";timer=setTimeout(()=>search(),300);};
 more.onclick=()=>search(true);
 const submitPeopleSearch=()=>{clearTimeout(timer);input.blur();status.scrollIntoView({block:"center",behavior:"auto"});void search();};
 document.getElementById("explore-find-people").onclick=submitPeopleSearch;
