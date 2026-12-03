@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r84">
+<meta name="gyste-build" content="2026-12-03-r85">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3857,17 +3857,18 @@ async function saveProfile(){
  }
 }
 
-let unreadState={uid:null,stamp:0,serial:0,loading:false,messages:null,notifications:null};
-function resetUnreadBadges(){unreadState={uid:null,stamp:0,serial:0,loading:false,messages:null,notifications:null};}
+let unreadState={uid:null,stamp:0,serial:0,loading:false,messages:null,notifications:null,stale:{messages:false,notifications:false}};
+function resetUnreadBadges(){unreadState={uid:null,stamp:0,serial:0,loading:false,messages:null,notifications:null,stale:{messages:false,notifications:false}};}
 function unreadLabel(count){return Number.isSafeInteger(count)&&count>0?(count>99?"99+":String(count)):"";}
 function unreadBadge(kind){return '<span class="unread-count" data-unread-kind="'+kind+'" aria-hidden="true" hidden></span>';}
+function unreadResult(previous,result){const ok=result?.status==="fulfilled"&&!result.value?.error&&Number.isSafeInteger(result.value?.count)&&result.value.count>=0;return {count:ok?result.value.count:previous,stale:!ok};}
 function paintUnreadBadges(){
  const uid=me?.id;
- app.querySelectorAll("[data-unread-kind]").forEach(node=>{const kind=node.dataset.unreadKind,count=uid&&unreadState.uid===uid?unreadState[kind]:null,label=unreadLabel(count);node.textContent=label;node.hidden=!label;const b=node.closest("button");if(b)b.setAttribute("aria-label",(kind==="messages"?"Mensajes":"Notificaciones")+(label?" · "+count+" sin leer":""));});
+ app.querySelectorAll("[data-unread-kind]").forEach(node=>{const kind=node.dataset.unreadKind,count=uid&&unreadState.uid===uid?unreadState[kind]:null,label=unreadLabel(count);const stale=Boolean(uid&&unreadState.uid===uid&&unreadState.stale[kind]);node.textContent=label;node.hidden=!label;node.title=stale?"Último recuento conocido; pendiente de actualizar":"";const b=node.closest("button");if(b)b.setAttribute("aria-label",(kind==="messages"?"Mensajes":"Notificaciones")+(label?" · "+count+" sin leer":"")+(stale?" · recuento pendiente de actualizar":""));});
 }
 async function refreshUnreadBadges(force=false){
  const uid=me?.id;if(!uid||session?.user?.id!==uid||document.hidden||navigator.onLine===false)return;
- if(unreadState.uid!==uid)unreadState={uid,stamp:0,serial:0,loading:false,messages:null,notifications:null};
+ if(unreadState.uid!==uid)unreadState={uid,stamp:0,serial:0,loading:false,messages:null,notifications:null,stale:{messages:false,notifications:false}};
  const state=unreadState,now=Date.now(),interval=gysteDataSaver(uid)?120000:15000;
  if(!force&&(state.loading||now-state.stamp<interval))return;
  const serial=++state.serial;state.loading=true;state.stamp=now;
@@ -3877,7 +3878,7 @@ async function refreshUnreadBadges(force=false){
  db.from("gyste_notifications").select("id",{count:"exact",head:true}).eq("user_id",uid).eq("is_read",false)
  ]);
  if(unreadState!==state||state.serial!==serial||me?.id!==uid||session?.user?.id!==uid)return;
- ["messages","notifications"].forEach((kind,i)=>{const r=results[i];state[kind]=r.status==="fulfilled"&&!r.value.error&&Number.isSafeInteger(r.value.count)&&r.value.count>=0?r.value.count:null;});
+ ["messages","notifications"].forEach((kind,i)=>{const next=unreadResult(state[kind],results[i]);state[kind]=next.count;state.stale[kind]=next.stale;});
  paintUnreadBadges();
  }finally{if(unreadState===state&&state.serial===serial)state.loading=false;}
 }
@@ -4027,7 +4028,8 @@ function chatMarkup(items){
 const chatRefreshLocks=new WeakSet(),chatRefreshQueued=new WeakSet();
 async function refreshChatMessages(target,markRead=false){
  const uid=me?.id,list=document.getElementById("chatlist"),status=document.getElementById("chat-refresh-status");
- if(!uid||tab!=="messages"||chatUser!==target||!list||navigator.onLine===false)return;
+ if(!uid||tab!=="messages"||chatUser!==target||!list)return;
+ if(navigator.onLine===false){if(status)status.textContent="Sin conexión. Conservamos los mensajes que ya están en pantalla.";return;}
  if(chatRefreshLocks.has(list)){if(markRead)chatRefreshQueued.add(list);return;}
  const valid=()=>me?.id===uid&&tab==="messages"&&chatUser===target&&list.isConnected&&document.getElementById("chatlist")===list;
  chatRefreshLocks.add(list);
@@ -4327,7 +4329,10 @@ if(expiring){const state=navigationDraftState();const viewing=Boolean(document.f
 
 document.addEventListener("play",e=>{if(e.target instanceof HTMLMediaElement)document.querySelectorAll("video,audio").forEach(m=>{if(m!==e.target&&!m.paused)m.pause();});},true);
 for(const event of ["play","playing","waiting","stalled","pause","ended","error","emptied","seeking"])document.addEventListener(event,observeVideoTiming,true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaTimings=new WeakMap();else void refreshUnreadBadges();});
+function resumeGysteCommunications(){if(document.hidden||navigator.onLine===false||!session||!me?.id)return;void refreshUnreadBadges(true);if(tab==="messages"&&chatUser)void refreshChatMessages(chatUser,true);}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaTimings=new WeakMap();else resumeGysteCommunications();});
+window.addEventListener("online",resumeGysteCommunications);
+window.addEventListener("offline",()=>{const status=document.getElementById("chat-refresh-status");if(tab==="messages"&&chatUser&&status)status.textContent="Sin conexión. Conservamos los mensajes que ya están en pantalla.";});
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
 window.addEventListener("pagehide",stopVoiceCapture);
 window.addEventListener("error",e=>{if(e.target===window)gysteFault("programa");else if(e.target instanceof HTMLMediaElement&&app.contains(e.target))gysteFault("archivos");},true);
