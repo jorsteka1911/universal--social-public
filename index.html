@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r86">
+<meta name="gyste-build" content="2026-12-03-r87">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2385,7 +2385,7 @@ function bindPhotoRecovery(frame,image,button){
 }
 const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><p class="muted" data-photo-status role="status" aria-live="polite" hidden></p><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><p class="muted" data-photo-status role="status" aria-live="polite" hidden></p><button type="button" class="secondary" data-photo-retry hidden>Recargar reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
 function loadPhotoReactionRows(id,path,uid){
@@ -2416,22 +2416,25 @@ function bindPhotoReactions(root=app){
  const id=box.dataset.photoPost,path=box.dataset.photoPath,uid=me?.id;
  if(!uid)return;
  const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
- const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]"),status=box.querySelector("[data-photo-status]");
+ const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]"),status=box.querySelector("[data-photo-status]"),retry=box.querySelector("[data-photo-retry]");
  const showStatus=text=>{if(active()&&status){status.textContent=text;status.hidden=!text;}};
  const query=()=>loadPhotoReactionRows(id,path,uid);
- let mine=null,busy=false;
+ let mine=null,busy=false,ready=false;
+ const syncControls=()=>{if(!active())return;buttons.forEach(b=>b.disabled=busy||!ready);count.disabled=busy||!ready;retry.disabled=busy;};
  async function refresh(){
  const {data,error}=await query();if(error)throw error;if(!active())return;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
  count.textContent="Ver reacciones · "+data.length;names.hidden=true;
  }
- buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);showStatus("Guardando reacción…");
- try{const kind=b.dataset.photoReact;await persistPhotoReaction(db,id,path,uid,mine,kind);photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();showStatus("Reacción actualizada.");}
- catch{photoReactionPending.delete(JSON.stringify([uid,id]));try{await refresh();}catch{}showStatus("No se pudo confirmar el cambio. Comprueba el contador y vuelve a intentarlo.");}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
+ async function reload(){if(busy||!active())return;busy=true;ready=false;syncControls();showStatus("Cargando reacciones…");try{await refresh();if(!active())return;ready=true;retry.hidden=true;showStatus("");}catch(error){if(!active())return;gysteFault("reacciones por foto",error);retry.hidden=false;showStatus("No se pudieron cargar las reacciones. Pulsa Recargar reacciones.");}finally{busy=false;syncControls();}}
+ retry.onclick=reload;
+ buttons.forEach(b=>b.onclick=async()=>{if(busy||!ready||!active())return;busy=true;syncControls();showStatus("Guardando reacción…");let confirmed=false;
+ try{const kind=b.dataset.photoReact;await persistPhotoReaction(db,id,path,uid,mine,kind);confirmed=true;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()){retry.hidden=true;showStatus("Reacción actualizada.");}}
+ catch(error){if(!active())return;gysteFault("reacciones por foto",error);photoReactionPending.delete(JSON.stringify([uid,id]));ready=false;try{await refresh();ready=true;}catch{}if(active()){retry.hidden=ready;showStatus(confirmed?(ready?"Reacción guardada. Contador actualizado.":"Reacción guardada. Recarga el contador antes de cambiarla."):(ready?"No se pudo confirmar el cambio. Comprueba el contador antes de volver a intentarlo.":"No se pudo confirmar el cambio. Recarga las reacciones antes de volver a intentarlo."));}}finally{busy=false;syncControls();}
  });
  count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
- try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{count.textContent="Reacciones no disponibles";}
+ await reload();
  });
 }
 function bindMediaActions(){
