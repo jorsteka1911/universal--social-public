@@ -3532,7 +3532,7 @@ async function searchPostsView(){
  }catch{if(valid())box.textContent="No se pudo completar la búsqueda. Pulsa Buscar para reintentar.";}
 }
 function peopleSearchKey(value){return String(value||"").toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
-function peopleSearchDistance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=next;}return prev[b.length];}
+function peopleSearchDistance(a,b){const x=Array.from(a),y=Array.from(b);let prev=Array.from({length:y.length+1},(_,i)=>i),older=null;for(let i=1;i<=x.length;i++){const next=[i];for(let j=1;j<=y.length;j++){next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(x[i-1]===y[j-1]?0:1));if(i>1&&j>1&&x[i-1]===y[j-2]&&x[i-2]===y[j-1])next[j]=Math.min(next[j],older[j-2]+1);}older=prev;prev=next;}return prev[y.length];}
 function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSearchKey(p.display_name),peopleSearchKey(p.username)];if(!q)return 0;if(names.includes(q))return 100;if(names.some(n=>n.startsWith(q)))return 80;if(names.some(n=>n.includes(q)))return 60;const words=q.split(" "),parts=names.flatMap(n=>n.split(" "));return words.every(w=>parts.some(v=>v.startsWith(w)||(w.length>=4&&peopleSearchDistance(w,v)<=1)))?40:0;}
 async function exploreView(){
 const uid=me?.id;if(!uid)return;
