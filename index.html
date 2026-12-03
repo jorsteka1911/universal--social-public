@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r81">
+<meta name="gyste-build" content="2026-12-03-r82">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -214,6 +214,7 @@ body.gyste-custom-background #app{background:#07121d55}
 .wallpaper-choice[aria-pressed="true"]{border-color:#5de1c3;outline:1px solid #5de1c3}
 .wallpaper-preview{min-height:130px;border:1px solid var(--line);border-radius:12px;background-size:cover;background-position:center;display:grid;place-items:center;color:white;text-shadow:0 1px 4px #000;background-color:#081722}
 .home-launch{padding:12px;margin-bottom:10px;border-radius:18px}
+.home-discover{margin-bottom:12px;padding:12px}.home-discover-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.home-discover-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:6px;min-width:0;min-height:110px;border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--panel);color:var(--txt);cursor:pointer;overflow-wrap:anywhere}.home-discover-card strong{font-size:14px;line-height:1.35}.home-discover-card small{font-size:11px;color:var(--muted)}.home-discover-card .discover-icon{font-size:24px;line-height:1}.home-discover-card:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.home-discover-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.home-discover-actions button{min-height:44px;white-space:normal}
 .home-launch-top{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .home-launch-top .home-prompt{flex:1;min-width:0;text-align:left;border:1px solid var(--line);border-radius:24px;padding:12px;color:var(--txt);background:transparent;font-size:14px;cursor:pointer}
 .home-action-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;border-top:1px solid var(--line);padding-top:8px}
@@ -2912,6 +2913,9 @@ async function loadHomeCircle(valid){
 }
 let feedViewEpoch=0,feedPageState={key:null,page:0};
 function resetFeedPage(){feedPageState={key:null,page:0};}
+function homeDiscoverItems(catalog){return ["editorial:reiner","editorial:mares","editorial:marte","editorial:bennu"].map(key=>catalog.find(e=>e.key===key)).filter(Boolean);}
+function homeDiscoverHTML(){const items=homeDiscoverItems(GYSTE_EDITORIAL_REELS),symbols={"editorial:reiner":"🌙","editorial:mares":"🌊","editorial:marte":"🪐","editorial:bennu":"☄"};return '<section class="panel home-discover" aria-label="Descubre Gyste"><div class="section-heading"><h2>Descubre algo interesante</h2><button class="text-link" data-tab="reels">Ver todos</button></div><p class="muted">Vídeos de divulgación en español. Tú decides qué ver; no se descargan ni reproducen aquí automáticamente.</p><div class="home-discover-grid">'+items.map(e=>'<button type="button" class="home-discover-card" data-home-reel="'+esc(e.key)+'"><span class="discover-icon" aria-hidden="true">'+symbols[e.key]+'</span><strong>'+esc(e.title)+'</strong><small>▶ Ver vídeo · NASA</small></button>').join("")+'</div><div class="home-discover-actions"><button type="button" class="secondary" data-tab="explore">⌕ Encontrar personas</button><button type="button" class="secondary" data-tab="learn">📚 Aprender</button><button type="button" class="secondary" data-tab="commercial">✦ Crear un cartel</button><button type="button" class="secondary" data-tab="appearance">Ahorro de datos</button></div></section>';}
+function bindHomeDiscover(){app.querySelectorAll("[data-home-reel]").forEach(b=>b.onclick=()=>{const key=b.dataset.homeReel;if(tab!=="feed"||!GYSTE_EDITORIAL_REELS.some(e=>e.key===key)||!confirmNavigationDraft())return;reelFilter="all";reelVideoKey=key;reelLimit=REEL_BATCH;goTab("reels",null,true);});}
 function feedPageHTML(page,hasNext){
  return `<div class="panel" aria-label="Páginas de publicaciones"><p class="muted" role="status">Página ${page+1} · Orden de más recientes a más antiguas</p><div class="actions">${page>0?'<button type="button" class="secondary" data-feed-page="prev">← Anteriores</button>':""}${hasNext?'<button type="button" class="primary" data-feed-page="next">Más publicaciones →</button>':""}</div></div>`;
 }
@@ -2926,8 +2930,8 @@ if(general&&valid()){
 }
 const showError=()=>{
  if(!valid())return;gysteFault("publicaciones");
- shell(`<section class="panel"><h2>Inicio</h2><p class="error">No se pudieron cargar las publicaciones de la comunidad. Comprueba tu conexión.</p><button type="button" class="secondary full" id="retry-feed">Reintentar publicaciones</button><button class="secondary" data-tab="pages">Páginas y noticias</button></section>${general?filtersHTML():""}${news?cubaBriefHTML():""}${general?editorialFeed(homeFilter,null,2):""}`);
- document.getElementById("retry-feed").onclick=()=>{if(valid())feedView();};
+ shell(`<section class="panel"><h2>Inicio</h2><p class="error">No se pudieron cargar las publicaciones de la comunidad. Comprueba tu conexión.</p><button type="button" class="secondary full" id="retry-feed">Reintentar publicaciones</button><button class="secondary" data-tab="pages">Páginas y noticias</button></section>${general?filtersHTML():""}${news?cubaBriefHTML():""}${general?editorialFeed(homeFilter,null,2):""}${general&&homeFilter==="all"?homeDiscoverHTML():""}`);
+ bindHomeDiscover();document.getElementById("retry-feed").onclick=()=>{if(valid())feedView();};
 };
 let data,cards,hasNext=false;
 try{
@@ -2961,6 +2965,7 @@ const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter
 shell(`
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
+${contentFirst&&homeFilter==="all"&&page===0?homeDiscoverHTML():""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
 ${contentFirst?homeFollowedPagesHTML():""}
@@ -2987,7 +2992,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
-if(contentFirst)void loadHomeCircle(valid);
+if(contentFirst){bindHomeDiscover();void loadHomeCircle(valid);}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
