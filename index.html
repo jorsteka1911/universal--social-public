@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r77">
+<meta name="gyste-build" content="2026-12-03-r78">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -698,7 +698,7 @@ app.innerHTML=`
 <main class="wrap">
 <nav class="desktop-nav" aria-label="Navegación">${navButton("feed","Inicio","⌂")}${navButton("spaces","Espacios","✧")}${navButton("reels","Reels","▶")}${navButton("videos","Vídeos","▶")}${navButton("learn","Aprender","📚")}${navButton("history","Historia","📷")}${navButton("series","Frutinovelas","🎬")}${navButton("explore","Personas","⌕")}${navButton("messages","Mensajes","✉")}${navButton("notifications","Avisos","♧")}${navButton("profile","Mi perfil","○")}</nav>
 <div id="gyste-connection" class="gyste-connection" role="status" hidden>Sin conexión a Internet detectada. Los archivos guardados se recuperan desde Pendientes.</div><button type="button" class="secondary full" data-tab="pending" id="pending-link" hidden>Archivos pendientes</button><div id="notice" role="status" class="notice ${noticeError?"error":""}">${esc(notice)}</div>
-${tab==="feed"?`<button type="button" class="secondary full" data-tab="feedback">💬 Dar mi opinión o informar de un error</button>`:""}
+${tab==="feed"?`<button type="button" class="primary full" data-tab="reels">▶ Ver Reels de Gyste</button><button type="button" class="secondary full" data-tab="feedback">💬 Dar mi opinión o informar de un error</button>`:""}
 ${content}
 </main>
 <nav class="mobile-nav" aria-label="Navegación principal">
@@ -794,7 +794,7 @@ if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
 if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
-if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter="all";const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
+if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter="all";const u=new URL(location.href);if(u.searchParams.has("post")||u.searchParams.has("view")){u.searchParams.delete("post");u.searchParams.delete("view");history.replaceState(null,"",u.href);}}
 if(next!=="messages")chatUser=null;
 tab=next;notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
 }
@@ -1413,7 +1413,8 @@ me={...me,...p};
 applyWallpaper(readWallpaper(me.id));
 applyFollowingResult(followingResult);
 applySpacesResult(spacesResult);
-const requestedPost=new URLSearchParams(location.search).get("post");
+const requestedParams=new URLSearchParams(location.search),requestedPost=requestedParams.get("post");
+if(!requestedPost&&requestedParams.get("view")==="reels"){tab="reels";reelFilter="all";reelLimit=REEL_BATCH;reelVideoKey="";}
 if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
 await renderTab();
 void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(()=>{});
@@ -2136,7 +2137,7 @@ async function reelsView(){
  async function draw(resumeAt=0){
  const n=++serial,active=()=>valid()&&n===serial&&stage.isConnected;
  releaseViewport?.();releaseViewport=null;stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
- picker.value=String(index);const x=entries[index];if(!x){stage.innerHTML='<p>No hay Reels disponibles en esta selección. Publica un vídeo propio para empezar.</p>';return;}
+ picker.value=String(index);const x=entries[index];if(!x){stage.innerHTML='<p>No hay vídeos visibles en esta selección. Pulsa Todos o Cargar más Reels si está disponible. Si esperabas ver un vídeo, comprueba la privacidad de la publicación.</p>';return;}
  reelVideoKey=x.key;stage.innerHTML='<p role="status">Preparando vídeo…</p>';
  let url=mediaItemUrl(x.m,x.p);if(!url&&x.m.path){try{const bucket=bucketFor(x.p),ttl=bucket===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;const {data,error}=await db.storage.from(bucket).createSignedUrl(x.m.path,ttl);if(!active())return;if(!error&&data?.signedUrl){mediaUrlCache.set(bucket+":"+x.m.path,{url:data.signedUrl,expiresAt:Date.now()+ttl*1000});url=mediaItemUrl(x.m,x.p);}}catch{}}
  if(!active())return;
