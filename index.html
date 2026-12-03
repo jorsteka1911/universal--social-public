@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r87">
+<meta name="gyste-build" content="2026-12-03-r88">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1160,9 +1160,9 @@ app.innerHTML=`
 <h1>Gyste</h1>
 <p class="muted">Tu universo social: comparte, descubre y conecta.</p><p><a href="/presentacion.html">Conoce Gyste · presentación del piloto</a></p><p class="muted" style="font-size:13px">GYSTE · Proyecto fundado por <strong>JORSTEKA</strong></p><p><a href="/proyectos.html" target="_blank" rel="noopener noreferrer">Conoce nuestras aplicaciones y proyectos ↗</a></p><p><a href="/negocios.html" target="_blank" rel="noopener noreferrer">Conoce Gyste para negocios ↗</a></p>
 <div id="notice" class="notice ${noticeError?"error":""}">${esc(notice)}</div>
-<input id="email" class="field" type="email" autocomplete="email" placeholder="Correo electrónico">
-<input id="password" class="field" type="password" minlength="6" autocomplete="current-password" placeholder="Contraseña"><label style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input id="show-login-password" type="checkbox"> Mostrar contraseña</label>
-<button class="primary full" id="login">Entrar</button>
+<p class="muted">¿Ya tienes cuenta? Pulsa Entrar con tu correo y contraseña. No necesitas registrarte otra vez.</p><form id="login-form" autocomplete="on"><label for="email">Correo electrónico</label><input id="email" name="username" class="field" type="email" autocomplete="username" placeholder="Correo electrónico" autocapitalize="none" spellcheck="false">
+<label for="password">Contraseña</label><input id="password" name="password" class="field" type="password" autocomplete="current-password" placeholder="Contraseña"><label style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input id="show-login-password" type="checkbox"> Mostrar contraseña</label>
+<button type="submit" class="primary full" id="login">Entrar</button></form><p class="muted">La sesión se conserva en este navegador cuando es posible. Usa siempre la misma dirección de Gyste y evita el modo incógnito.</p>
 <button class="secondary full" id="forgot">¿Olvidaste tu contraseña?</button>
 <details id="signup-details" style="margin-top:18px"><summary>¿Todavía no tienes cuenta? Registrarme</summary><p class="muted">1. Escribe tu correo y una contraseña propia de al menos 8 caracteres arriba. 2. Repite la contraseña abajo. 3. Lee y acepta las normas y pulsa Crear cuenta. Si recibes un correo de confirmación, abre el enlace y vuelve a Gyste. Revisa también Spam.</p><p class="muted">Piloto limitado a personas adultas invitadas. La protección específica de menores, la atención de privacidad y la moderación siguen en preparación.</p><label for="signup-confirm">Repite tu contraseña</label><input id="signup-confirm" class="field" type="password" minlength="8" autocomplete="new-password" placeholder="Repite la contraseña"><p class="muted">Usa una contraseña exclusiva para Gyste. La confirmación solo se utiliza al crear la cuenta.</p><button type="button" class="secondary full" id="signup-rules">Leer normas de convivencia</button><p><a href="/privacidad.html" target="_blank" rel="noopener noreferrer">Información de privacidad (beta) ↗</a> · <a href="/condiciones.html" target="_blank" rel="noopener noreferrer">Normas y condiciones (beta) ↗</a></p><label style="display:flex;align-items:flex-start;gap:10px;margin:12px 0"><input type="checkbox" id="signup-accept"><span>He leído las normas de convivencia y la información provisional de privacidad, y entiendo cómo se comparte el contenido.</span></label><label style="display:flex;align-items:flex-start;gap:10px;margin:12px 0"><input type="checkbox" id="signup-adult"><span>Confirmo que tengo al menos 18 años y he sido invitado al piloto.</span></label><button class="primary full" id="signup">Crear cuenta</button></details><p class="muted" style="font-size:12px">Gyste está en fase beta. Evita compartir datos personales o fotografías ajenas sin autorización.</p>
 <p><a href="/privacidad.html" target="_blank" rel="noopener noreferrer">Información de privacidad (beta) ↗</a> · <a href="/condiciones.html" target="_blank" rel="noopener noreferrer">Normas y condiciones (beta) ↗</a></p><details open style="margin-top:16px"><summary>📲 Instalar Gyste en mi teléfono</summary><button type="button" class="primary full" id="guest-install" hidden>Instalar Gyste</button><p id="guest-install-status" role="status" class="muted"></p><p><strong>Android:</strong> 1. Abre Gyste en Chrome (no dentro de WhatsApp). 2. Toca los tres puntos de Chrome. 3. Elige Instalar aplicación o Añadir a pantalla de inicio. 4. Abre el icono Gyste desde tu pantalla principal.</p><p><strong>iPhone:</strong> abre Gyste en Safari, toca Compartir y Añadir a pantalla de inicio.</p><label for="guest-share-link">Enlace oficial para compartir con personas adultas del piloto</label><input id="guest-share-link" class="field" readonly value="https://gyste2025.vercel.app/"><button type="button" class="secondary full" id="guest-copy-link">Copiar enlace de Gyste</button><p id="guest-copy-status" role="status" class="muted"></p><p class="muted">Versión web beta; aún no disponible en Google Play. Requiere Internet.</p></details>
@@ -1170,7 +1170,7 @@ app.innerHTML=`
 document.getElementById("guest-install").onclick=e=>requestGuestInstall(e.currentTarget);
 refreshGuestInstall();
 document.getElementById("guest-copy-link").onclick=()=>copyGuestLink();
-document.getElementById("login").onclick=login;
+document.getElementById("login-form").onsubmit=e=>{e.preventDefault();void login();};
 document.getElementById("forgot").onclick=sendPasswordReset;
 document.getElementById("signup").onclick=signup;
 document.getElementById("signup-rules").onclick=showCommunityRules;
