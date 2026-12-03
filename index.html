@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-03-r88">
+<meta name="gyste-build" content="2026-12-03-r89">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -299,6 +299,19 @@ header{gap:6px;padding:8px 9px}
 .media-gallery.photo-album .album-index{position:absolute;top:7px;right:7px;pointer-events:none;background:#091827dc;color:white;padding:3px 7px;border-radius:20px;font-size:11px}
 @media(max-width:410px){[data-post-card] .reaction-bar{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){[data-post-card] button{transition:none}}
+.reaction-picker{margin:4px 0;max-width:100%;text-align:left}
+.reaction-picker>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:22px;cursor:pointer;list-style:none;font-size:13px;font-weight:600;background:var(--panel);color:var(--txt)}
+.reaction-picker>summary::-webkit-details-marker{display:none}
+.reaction-picker>summary::after{content:"▾";font-size:11px;opacity:.8}
+.reaction-picker[open]>summary::after{content:"▴"}
+.reaction-picker:not([open])>.reaction-bar{display:none!important}
+.reaction-picker[open]>.reaction-bar,[data-post-card] .reaction-picker[open]>.reaction-bar{display:flex;flex-wrap:wrap;gap:3px;margin:5px 0;max-width:100%;padding:4px;border:1px solid var(--line);border-radius:22px;width:fit-content;background:var(--panel)}
+.reaction-picker>.reaction-bar button,[data-post-card] .reaction-picker>.reaction-bar button{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:44px;padding:3px 6px;font-size:18px;border-radius:20px;line-height:1;background:transparent;color:var(--txt)}
+.reaction-picker>.reaction-bar button.chosen,[data-post-card] .reaction-picker>.reaction-bar button.chosen{background:#275567;border:2px solid #83e8d5}
+.reaction-picker [data-reaction-label]{display:none}
+.reaction-picker>summary[data-selected="true"]{border-color:var(--mint);color:var(--mint)}
+[data-photo-count]{font-size:12px!important;min-height:36px;padding:4px 8px!important}
+.reaction-picker>summary:focus-visible,.reaction-picker button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 /* Gyste Chat · conversación limpia y accesible */
 .chat-thread{padding:12px;max-width:650px;margin-inline:auto}
 .chat-header{display:flex;align-items:center;gap:10px;min-width:0}
@@ -2384,8 +2397,10 @@ function bindPhotoRecovery(frame,image,button){
  if(image.complete){if(image.naturalWidth>0)ready();else error();}else{button.disabled=true;}
 }
 const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
+function reactionSummaryLabel(types,kind){const found=types.find(x=>x[0]===kind);return found?found[1]+" "+found[2]:"👍 Reaccionar";}
+function paintReactionSummary(node,types,kind){if(!node)return;node.textContent=reactionSummaryLabel(types,kind);node.dataset.selected=String(types.some(x=>x[0]===kind));}
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><p class="muted" data-photo-status role="status" aria-live="polite" hidden></p><button type="button" class="secondary" data-photo-retry hidden>Recargar reacciones</button><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><details class="reaction-picker"><summary data-photo-summary>👍 Reaccionar</summary><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div></details><button type="button" data-photo-count disabled>Ver reacciones</button><p class="muted" data-photo-status role="status" aria-live="polite" hidden></p><button type="button" class="secondary" data-photo-retry hidden>Recargar reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
 function loadPhotoReactionRows(id,path,uid){
@@ -2425,12 +2440,13 @@ function bindPhotoReactions(root=app){
  const {data,error}=await query();if(error)throw error;if(!active())return;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
+ paintReactionSummary(box.querySelector("[data-photo-summary]"),PHOTO_REACTION_TYPES,mine);
  count.textContent="Ver reacciones · "+data.length;names.hidden=true;
  }
  async function reload(){if(busy||!active())return;busy=true;ready=false;syncControls();showStatus("Cargando reacciones…");try{await refresh();if(!active())return;ready=true;retry.hidden=true;showStatus("");}catch(error){if(!active())return;gysteFault("reacciones por foto",error);retry.hidden=false;showStatus("No se pudieron cargar las reacciones. Pulsa Recargar reacciones.");}finally{busy=false;syncControls();}}
  retry.onclick=reload;
  buttons.forEach(b=>b.onclick=async()=>{if(busy||!ready||!active())return;busy=true;syncControls();showStatus("Guardando reacción…");let confirmed=false;
- try{const kind=b.dataset.photoReact;await persistPhotoReaction(db,id,path,uid,mine,kind);confirmed=true;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()){retry.hidden=true;showStatus("Reacción actualizada.");}}
+ try{const kind=b.dataset.photoReact;await persistPhotoReaction(db,id,path,uid,mine,kind);confirmed=true;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()){retry.hidden=true;const picker=box.querySelector(".reaction-picker");if(picker)picker.open=false;showStatus("Reacción actualizada.");}}
  catch(error){if(!active())return;gysteFault("reacciones por foto",error);photoReactionPending.delete(JSON.stringify([uid,id]));ready=false;try{await refresh();ready=true;}catch{}if(active()){retry.hidden=ready;showStatus(confirmed?(ready?"Reacción guardada. Contador actualizado.":"Reacción guardada. Recarga el contador antes de cambiarla."):(ready?"No se pudo confirmar el cambio. Comprueba el contador antes de volver a intentarlo.":"No se pudo confirmar el cambio. Recarga las reacciones antes de volver a intentarlo."));}}finally{busy=false;syncControls();}
  });
  count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
@@ -3039,7 +3055,7 @@ function postCard(p,author,mediaOverride=null){
  <div class="bodytext">${esc(original?.content||(!original?"Publicación original no disponible.":""))}</div>
  ${assistHTML(original?.content,original?.user_id!==me.id)}
  ${original?(mediaOverride!==null?mediaOverride:postMediaHTML(original)):""}
- <div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div>
+ <details class="reaction-picker"><summary data-post-reaction-summary="${esc(target)}" data-selected="${REACTION_TYPES.some(x=>x[0]===reactionMine.get(target))}">${esc(reactionSummaryLabel(REACTION_TYPES,reactionMine.get(target)))}</summary><div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div></details>
  <div class="post-interactions"><button type="button" class="action reaction-count" data-reactors="${esc(target)}">Ver reacciones · ${Number(p.likes||0)}</button><div class="actions post-actions"><button type="button" class="action" data-comments="${esc(target)}">${gysteIcon("messages")}Comentar</button>${isPublic?`<button type="button" class="action" data-repost="${esc(source)}">${gysteIcon("repost")}Republicar</button><button type="button" class="action" data-sendpost="${esc(source)}">${gysteIcon("send")}Enviar</button>`:""}<button type="button" class="action" data-savepost="${esc(target)}" data-quick-save aria-pressed="${savedIds.has(target)}">${gysteIcon("bookmark")}<span>${savedIds.has(target)?"Guardado":"Guardar"}</span></button></div></div>
  <div class="reactors-list hidden" id="reactors-${esc(target)}"></div>
  <div id="comments-${esc(target)}" class="hidden"><div id="list-${esc(target)}"></div><form class="commentform" data-comment-form="${esc(target)}"><input class="field" maxlength="2000" placeholder="Escribe un comentario…" required><button class="primary">Enviar</button><p class="muted" role="status" data-comment-status></p></form></div>
@@ -3383,6 +3399,7 @@ function reactionButtons(id){return Array.from(app.querySelectorAll("[data-react
 function paintPostReaction(id,kind,total){
  if(kind)reactionMine.set(id,kind);else reactionMine.delete(id);
  reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));const label=n.querySelector("[data-reaction-label]");if(label)label.textContent=selected?" "+(REACTION_TYPES.find(t=>t[0]===kind)?.[2]||"Reacción")+" ✓":n.dataset.react==="like"?" Me gusta":"";});
+ Array.from(app.querySelectorAll("[data-post-reaction-summary]")).filter(n=>n.dataset.postReactionSummary===id).forEach(n=>paintReactionSummary(n,REACTION_TYPES,kind));
  const p=posts.find(x=>x.id===id)||originals.get(id);if(p&&total!==null)p.likes=total;
  Array.from(app.querySelectorAll("[data-reactors]")).filter(n=>n.dataset.reactors===id).forEach(n=>{n.textContent=total===null?"Ver reacciones":"Ver reacciones · "+total;});
  const box=document.getElementById("reactors-"+id);if(box){box.classList.add("hidden");box.textContent="";}
@@ -3411,7 +3428,7 @@ async function reactPost(id,type,b){
   if(kind&&!REACTION_TYPES.some(r=>r[0]===kind))throw Error("unknown reaction");
   const count=total.status==="fulfilled"&&!total.value.error&&Number.isSafeInteger(total.value.count)?total.value.count:NaN;
   paintPostReaction(id,kind,Number.isSafeInteger(count)&&count>=0?count:null);
-  if(kind===wanted)say(kind?"Reacción guardada: "+REACTION_TYPES.find(t=>t[0]===kind)[2]:"Reacción retirada.");
+  if(kind===wanted){const picker=b.closest(".reaction-picker");if(picker)picker.open=false;say(kind?"Reacción guardada: "+REACTION_TYPES.find(t=>t[0]===kind)[2]:"Reacción retirada.");}
   if(kind!==wanted)say("No se confirmó el cambio de reacción. Se muestra el estado recibido del servidor.",true);
  }catch{if(active())say("No se pudo verificar tu reacción. Actualiza la sección antes de reintentar.",true);}
  finally{reactingPostIds.delete(key);if(me?.id===uid&&session?.user?.id===uid)reactionButtons(id).forEach(n=>n.disabled=false);}
