@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-11-28-r76">
+<meta name="gyste-build" content="2026-12-04-r77-social-qa">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -560,6 +560,21 @@ window.addEventListener("unhandledrejection",()=>record("promise"));
 window.gysteGuardianReport=()=>{const counts={runtime:0,promise:0,resource:0};for(const r of read())counts[r.kind]++;return {version:1,counts,total:Object.values(counts).reduce((a,b)=>a+b,0),scope:"current-session",status:"not-a-functional-test"};};
 })();
 </script>
+<style id="gyste-social-refresh">
+.gyste-story-strip,.gyste-discover-strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 10px;overscroll-behavior-x:contain}
+.gyste-story-tile{position:relative;flex:0 0 clamp(104px,32vw,148px);aspect-ratio:3/4.7;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--txt);scroll-snap-align:start;text-align:left;padding:9px;display:flex;flex-direction:column;justify-content:space-between;isolation:isolate}
+.gyste-story-tile .story-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.gyste-story-tile.has-cover:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#07151b48 5%,transparent 42%,#07151bd9 100%);z-index:-1}
+.gyste-story-tile.has-cover{color:white}.gyste-story-tile .face{width:36px;height:36px;border:2px solid var(--mint);overflow:hidden}.gyste-story-tile .face .profile-image{width:100%;height:100%;object-fit:cover}
+.gyste-story-tile strong{font-size:13px;overflow-wrap:anywhere;line-height:1.2}.gyste-story-tile .story-plus{font-size:30px;font-weight:700;line-height:1;align-self:center;background:var(--mint);color:#08241c;border-radius:50%;width:43px;height:43px;display:grid;place-items:center}
+.gyste-discover-strip .explore-person{flex:0 0 clamp(155px,48vw,216px);min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:7px;scroll-snap-align:start;overflow:hidden;padding:0 9px 10px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.gyste-discover-strip .explore-person>.avatar{position:relative;width:calc(100% + 18px);height:auto;aspect-ratio:1/1;border-radius:15px 15px 0 0;margin:0 -9px;display:grid;place-items:center;font-size:28px;overflow:hidden}
+.gyste-discover-strip .explore-person>.avatar .profile-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:0}
+.gyste-discover-strip .userinfo{min-width:0;width:100%}.gyste-discover-strip .userinfo small{display:none}.gyste-discover-strip .userinfo button{max-width:100%;text-align:left;overflow-wrap:anywhere}
+.gyste-discover-strip .explore-person-actions{display:grid;grid-template-columns:1fr;gap:5px;width:100%}.gyste-discover-strip .explore-person-actions button{width:100%;min-height:38px;white-space:normal;font-size:12px}
+.gyste-discover-strip .explore-person-actions [data-follow]{background:var(--mint);color:#0a2722;font-weight:700}.gyste-discover-strip .explore-person-actions [aria-pressed=true]{background:var(--panel);color:var(--txt)}
+.profile-mosaic{gap:3px}.profile-mosaic button{border-radius:5px}.profile-mosaic .tile-label{font-size:11px;padding:5px}.gyste-story-tile:focus-visible,.gyste-discover-strip button:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
+</style>
 </head>
 <body>
 <div id="app" aria-live="polite"><p class="muted">Iniciando Gyste…</p></div>
@@ -2874,6 +2889,35 @@ const ids=pageFollows(),items=GYSTE_PAGES.filter(p=>ids.has(p[0]));
 if(!items.length)return "";
 return '<section class="panel home-followed" aria-label="Páginas que sigues"><div class="section-heading"><h2>Tus páginas</h2><button class="text-link" data-tab="pages">Ver todas</button></div><div class="shortcut-row">'+items.map(p=>'<button type="button" class="shortcut" data-open-page="'+esc(p[0])+'" title="'+esc(p[2])+'"><span class="shortcut-circle" aria-hidden="true">'+esc(p[1])+'</span><span class="shortcut-label">'+esc(p[2])+'</span></button>').join("")+'</div></section>';
 }
+function homeStoriesHTML(){return '<section class="panel" aria-label="Historias de tu comunidad"><div class="section-heading"><h2>Historias</h2><button class="text-link" data-tab="stories">Ver todas ›</button></div><div class="gyste-story-strip" id="gyste-home-stories"></div><p class="muted" id="gyste-home-stories-status" role="status">Cargando historias…</p></section>';}
+function homeDiscoverHTML(){return '<section class="panel" id="gyste-home-discover"><div class="section-heading"><h2>Descubre personas</h2><button class="text-link" id="gyste-hide-discover" aria-label="Ocultar sugerencias">✕</button></div><p class="muted">Conoce perfiles visibles de la comunidad. No son recomendaciones de amistad personalizadas.</p><button class="secondary full" id="gyste-show-discover">Mostrar personas</button><div class="gyste-discover-strip" id="gyste-discover-list" hidden></div><p id="gyste-discover-status" role="status" class="muted"></p><button class="text-link" data-tab="explore">Ver todas y buscar ›</button></section>';}
+async function loadHomeStories(valid){
+ const host=document.getElementById("gyste-home-stories"),status=document.getElementById("gyste-home-stories-status"),uid=me?.id;
+ if(!host||!status||!uid||!valid())return;const active=()=>valid()&&host.isConnected&&me?.id===uid&&session?.user?.id===uid;
+ function tile(person,label,cover,isCreate){const b=document.createElement("button");b.type="button";b.className="gyste-story-tile";b.setAttribute("aria-label",label);if(cover&&!gysteDataSaver()){const img=document.createElement("img");img.className="story-bg";img.alt="";img.loading="lazy";img.decoding="async";img.src=cover;img.onerror=()=>{img.remove();b.classList.remove("has-cover")};b.append(img);b.classList.add("has-cover");}const face=document.createElement("span");face.className="face";face.innerHTML=avatarContent(person);b.append(face);if(isCreate){const plus=document.createElement("span");plus.className="story-plus";plus.textContent="+";plus.setAttribute("aria-hidden","true");b.append(plus);}const title=document.createElement("strong");title.textContent=label;b.append(title);b.onclick=()=>{if(active())goTab("stories")};host.append(b);}
+ tile(me,"Crear historia",profileImageUrl(me.avatar_url),true);
+ try{const now=new Date().toISOString();const {data,error}=await db.from("gyste_stories").select("id,user_id,media_path,media_type,expires_at,created_at").gt("expires_at",now).order("created_at",{ascending:false}).limit(12);if(!active())return;if(error)throw error;
+ const rows=(data||[]).filter(r=>Date.parse(r.expires_at)>Date.now());const unique=[...new Map(rows.slice().reverse().map(r=>[r.user_id,r])).values()].reverse().slice(0,6);
+ if(!unique.length){status.textContent="Todavía no hay historias visibles.";return;}
+ const ids=unique.map(r=>r.user_id),p=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);if(!active())return;if(p.error)throw p.error;const people=new Map((p.data||[]).map(r=>[r.user_id,r]));
+ // Do not fetch full story media into the feed: use only existing permitted avatar images.
+ for(const row of unique){if(Date.parse(row.expires_at)<=Date.now())continue;const person=people.get(row.user_id);if(!person)continue;tile(person,row.user_id===uid?"Tu historia":person.display_name||"Miembro",profileImageUrl(person.avatar_url),false);}
+ status.textContent=host.children.length>1?"Toca para abrir Historias. Las portadas usan fotos de perfil.":"No hay historias de perfiles visibles.";
+ }catch{if(active())status.textContent="Historias no disponibles. Puedes abrir la sección directamente.";}
+}
+function bindHomeDiscover(valid){
+ const panel=document.getElementById("gyste-home-discover"),button=document.getElementById("gyste-show-discover"),host=document.getElementById("gyste-discover-list"),status=document.getElementById("gyste-discover-status"),uid=me?.id;
+ if(!panel||!button||!host||!status||!uid)return;const active=()=>valid()&&panel.isConnected&&me?.id===uid&&session?.user?.id===uid;document.getElementById("gyste-hide-discover").onclick=()=>panel.remove();
+ button.onclick=async()=>{if(!active()||button.disabled)return;button.disabled=true;status.textContent="Buscando perfiles visibles…";try{
+ const blocks=await db.from("gyste_blocks").select("blocked_id").eq("blocker_id",uid);if(!active())return;if(blocks.error)throw blocks.error;
+ const excluded=new Set([uid,...following,...(blocks.data||[]).map(x=>x.blocked_id)]);
+ const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username,avatar_url").neq("user_id",uid).order("display_name").order("user_id").limit(24);
+ if(!active())return;if(error)throw error;const list=(data||[]).filter(p=>!excluded.has(p.user_id)).slice(0,8);
+ host.innerHTML=list.length?peopleHTML(list):"";host.hidden=!list.length;status.textContent=list.length?"Perfiles disponibles para explorar.":"No hay nuevos perfiles en esta selección.";button.hidden=!!list.length;
+ bindPeople();
+ }catch{if(active())status.textContent="No se pudieron cargar las personas. Puedes buscar desde Explorar.";}finally{if(active())button.disabled=false;}};
+}
+
 function homeCircleHTML(){
  return '<section class="panel home-circle-panel" aria-label="Tu círculo"><div class="section-heading"><h2>Tu círculo</h2><button class="text-link" data-tab="explore">Buscar personas</button></div><div id="home-circle" style="display:flex;gap:12px;overflow-x:auto;padding:4px 2px 8px" aria-label="Personas que sigues"></div><p id="home-circle-status" class="muted" role="status" style="font-size:12px;margin:4px 0">Cargando tu círculo…</p></section>';
 }
@@ -2952,13 +2996,14 @@ shell(`
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
+${contentFirst&&page===0?homeStoriesHTML():""}
 ${contentFirst?homeCircleHTML():""}
 ${contentFirst?homeFollowedPagesHTML():""}
 ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">📰 Páginas y noticias</button><button class="secondary" data-tab="spaces">✧ Espacios</button><button class="secondary" data-tab="stories">⏳ Historias</button><button class="secondary" data-tab="explore">Personas</button></div>`:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length} publicaciones en esta página</span></div>
-<div id="feed">${communityCards[0]||""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
+<div id="feed">${communityCards[0]||""}${contentFirst&&page===0&&homeFilter==="all"?homeDiscoverHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary>${extraHTML}</details>`:extraHTML}`);
 document.getElementById("publish").onclick=publish;
 const pickPhoto=document.getElementById("pick-post-photo"),pickVideo=document.getElementById("pick-post-video");
@@ -2977,7 +3022,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
-if(contentFirst)void loadHomeCircle(valid);
+if(contentFirst){void loadHomeCircle(valid);if(page===0){void loadHomeStories(valid);bindHomeDiscover(valid);}}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
@@ -3722,10 +3767,12 @@ function bindProfileMosaic(box,filters,valid){
  for(const card of box.querySelectorAll("[data-post-card]")){
  const tile=document.createElement("button");tile.type="button";
  const photo=card.querySelector(".media-frame img[src]"),video=card.querySelector(".media-frame video"),deferred=card.querySelector(".media-frame img[data-photo-src]");
+ const poster=video?.getAttribute("poster");
  const label=document.createElement("span");label.className="tile-label";
  label.textContent=video?"▶ Vídeo":photo||deferred?"▧ Foto":"Texto";
  tile.setAttribute("aria-label","Abrir publicación: "+label.textContent);
  if(photo&&photo.getAttribute("src")&&!gysteDataSaver()){const img=document.createElement("img");img.loading="lazy";img.decoding="async";img.alt="";img.src=photo.getAttribute("src");img.onerror=()=>img.remove();tile.append(img);}
+ else if(poster&&safeMediaUrl(poster)&&!gysteDataSaver()){const img=document.createElement("img");img.loading="lazy";img.decoding="async";img.alt="";img.src=safeMediaUrl(poster);img.onerror=()=>img.remove();tile.append(img);}
  else{const preview=document.createElement("span");preview.textContent=video?"▶":deferred?"▧":(card.querySelector(".bodytext")?.textContent||"Publicación").trim().slice(0,90)||"Publicación";tile.append(preview);}
  tile.append(label);grid.append(tile);pairs.push([card,tile]);
  tile.onclick=()=>{if(!valid()||card.hidden)return;setMode("list");card.scrollIntoView({block:"start"});};
