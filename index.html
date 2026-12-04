@@ -544,6 +544,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 /* r69: accessible notification filter selection */
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
+
+/* Compact reactions on mobile and desktop, including individual album photos. */
+[data-post-card] .reaction-bar{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:6px 0 3px}
+[data-post-card] .reaction-bar button{min-width:0;width:100%;height:38px;min-height:38px;max-height:38px;padding:0;display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;border-radius:8px;overflow:hidden}
+[data-post-card] .reaction-bar button [data-reaction-label]{display:none}
+[data-post-card] [data-photo-count]{appearance:none;background:transparent;color:var(--muted);border:0;font:inherit;font-size:12px;padding:6px 4px;min-height:30px;text-align:left}
+@media(max-width:350px){[data-post-card] .reaction-bar button{font-size:16px}}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
