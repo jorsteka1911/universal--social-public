@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-04-r78-palettes-qa">
+<meta name="gyste-build" content="2026-12-04-r80-assistant-qa">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -732,7 +732,7 @@ if(tab!=="messages"){stopChatRefresh();stopVoiceCapture();chatMediaCache.clear()
 if(tab!=="stories")stopStoryTimer();
 app.innerHTML=`
 <header>
-<button class="brand-button" data-tab="feed" aria-label="Ir al inicio de Gyste"><span class="brand-mark">G</span><span class="brand-copy">GYSTE<small>Un proyecto de JORSTEKA</small></span></button>
+<button class="brand-button" data-tab="feed" aria-label="Ir al inicio de Gyste"><span class="brand-mark">G</span><span class="brand-copy">GYSTE<small>Todos los mundos en un solo mundo</small></span></button>
 <div class="top-actions">
 <button class="icon-btn ${tab==="explore"?"selected":""}" data-tab="explore" aria-label="Explorar personas y contenidos" title="Explorar">${gysteIcon("explore")}</button>
 <button class="icon-btn ${tab==="notifications"?"selected":""}" data-tab="notifications" aria-label="Notificaciones" title="Notificaciones">${gysteIcon("notifications")}${unreadBadge("notifications")}</button>
@@ -1011,7 +1011,8 @@ function bindGysteFaultReport(){
 }
 function paintGysteConnection(){const node=document.getElementById("gyste-connection"),detail=document.getElementById("gyste-connection-detail");if(node){const offline=navigator.onLine===false,light=gysteDataSaver();node.hidden=!offline&&!light;node.textContent=offline?"Sin conexión detectada. Recupera los archivos guardados desde Archivos pendientes cuando vuelva Internet. Conserva los borradores aún no guardados.":"Conexión inteligente · modo ligero activo. Se adapta a la conexión y las pausas de reproducción. Puedes cambiarlo en Apariencia y ahorro de datos.";}if(detail)detail.textContent=gysteConnectionDescription();}
 window.addEventListener("offline",paintGysteConnection);window.addEventListener("online",paintGysteConnection);gysteConnectionInfo()?.addEventListener?.("change",paintGysteConnection);
-function classifyGysteBuild(current,remote){if(!/^\d{4}-\d{2}-\d{2}-r\d+$/.test(remote||""))return "unknown";return current===remote?"same":"different";}
+function classifyGysteBuild(current,remote){if(!/^\d{4}-\d{2}-\d{2}-r\d+(?:-[a-z0-9]+)*$/.test(remote||""))return "unknown";return current===remote?"same":"different";}
+function updateGysteView(){shell(`<section class="panel"><h2>Actualizar GYSTE</h2><p>Guarda tus borradores antes de recargar. Esta comprobación solo consulta la dirección abierta.</p>${gysteUpdateHTML()}</section>`);document.querySelector(".gyste-update-panel").open=true;bindGysteUpdate();}
 function gysteUpdateHTML(){return '<details class="gyste-update-panel"><summary>Versión y actualización de Gyste</summary><p class="muted">Versión abierta: '+esc(GYSTE_BUILD)+'</p><p class="muted">La comprobación compara esta pantalla con la página publicada. Consume una descarga de la página, sin enviar mensajes ni archivos. Recargar puede cerrar borradores no guardados.</p><button type="button" class="secondary full" id="gyste-check-build">Comprobar versión publicada</button><button type="button" class="secondary full" id="gyste-reload-build">Recargar Gyste</button><p id="gyste-build-status" role="status" aria-live="polite"></p></details>';}
 function bindGysteUpdate(){
  const check=document.getElementById("gyste-check-build"),reload=document.getElementById("gyste-reload-build"),status=document.getElementById("gyste-build-status");
@@ -1488,13 +1489,14 @@ function jordaykatView(){
  const box=document.getElementById("jordaykat-chat"),input=document.getElementById("jordaykat-input"),send=document.getElementById("jordaykat-send"),status=document.getElementById("jordaykat-status"),form=document.getElementById("jordaykat-form"),reset=document.getElementById("jordaykat-reset"),uid=me?.id;
  const active=()=>box.isConnected&&tab==="jordaykat"&&me?.id===uid&&session?.user?.id===uid;
  let engine=null;const append=(label,value)=>{const p=document.createElement("p");p.style.whiteSpace="pre-wrap";p.style.overflowWrap="anywhere";p.textContent=label+": "+value;box.append(p);while(box.children.length>24)box.firstElementChild.remove();};
- form.addEventListener("submit",e=>{e.preventDefault();if(!active()||!engine)return;const q=input.value.trim();if(!q)return;input.value="";append("Tú",q);try{append("JORDAYKAT",engine.ask(q).text)}catch{append("JORDAYKAT","No pude procesar la pregunta.")}});
+ form.addEventListener("submit",e=>{e.preventDefault();if(!active()||!engine)return;const q=input.value.trim();if(!q)return;input.value="";append("Tú",q);try{const result=engine.ask(q);append("JORDAYKAT",result.text);const allowed=new Set(["appearance","explore","stories","profile","update","notifications","learn"]);for(const action of (result.actions||[result.action]).filter(Boolean)){if(!allowed.has(action.tab))continue;const b=document.createElement("button");b.type="button";b.className="secondary full";b.textContent="Abrir "+action.label;b.onclick=()=>{if(active())goTab(action.tab)};box.append(b);}const report=document.createElement("button");report.type="button";report.className="ghost";report.textContent="Respuesta incorrecta · copiar para revisar";report.onclick=async()=>{if(!active()||!confirm("Se copiará la pregunta y respuesta a tu portapapeles. No se enviará automáticamente. ¿Continuar?"))return;try{await navigator.clipboard.writeText("Pregunta: "+q+"\nRespuesta: "+result.text);if(active())status.textContent="Copiado. Puedes revisar y compartir manualmente."; }catch{if(active())status.textContent="No se pudo copiar. Selecciona el texto manualmente.";}};box.append(report);while(box.children.length>24)box.firstElementChild.remove();}catch{append("JORDAYKAT","No pude procesar la pregunta.")}});
  reset.onclick=()=>{box.replaceChildren();input.value="";engine?.reset();};
  import("/jordaykat-assistant.mjs").then(m=>{if(!active())return;engine=m.openAssistant();document.getElementById("jordaykat-topics").textContent=engine.topics.join(" · ");status.textContent="Motor listo · sin Qwen ni API externa";send.disabled=false;}).catch(()=>{if(active()){status.textContent="No se pudo cargar el asistente. Vuelve a abrir la sección con conexión.";send.disabled=true;}});
 }
 
 async function renderTab(){
 if(!session)return authView();
+if(tab==="update")return updateGysteView();
 if(tab==="jordaykat")return jordaykatView();
 if(tab==="assist")return assistView();
 if(tab==="antiscam")return antiscamView();
