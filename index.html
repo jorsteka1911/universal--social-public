@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-11-28-r76">
+<meta name="gyste-build" content="2026-12-05-notices-r77">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1399,7 +1399,7 @@ async function logout(){
    }
   }else if(jobs===null&&!confirm("No se pudo comprobar si hay archivos pendientes en este dispositivo. Cerrar sesión no los elimina. ¿Continuar?"))return;
   const {error}=await db.auth.signOut();if(error)return say("No se pudo cerrar sesión. Comprueba la conexión.",true);
-  gysteFaultScope(null);gysteFaults.clear();session=null;me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();
+  document.getElementById("gyste-live-toast")?.remove();gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};gysteFaultScope(null);gysteFaults.clear();session=null;me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();
  }finally{gysteLogoutBusy=false;}
 }
 function choosePendingLogout(count){
@@ -3943,9 +3943,34 @@ async function refreshUnreadBadges(force=false){
  paintUnreadBadges();
  }finally{if(unreadState===state&&state.serial===serial)state.loading=false;}
 }
+function gysteNoticeLabel(n){return (n.actor_name||"Una persona")+" "+String(n.message||"ha enviado un aviso");}
+function gysteNoticePreview(m){if(!m)return "";const type=String(m.media_type||"");const body=String(m.content||"").trim();const label=type.startsWith("audio/")?"Mensaje de voz":type.startsWith("image/")?"Fotografía":type.startsWith("video/")?"Vídeo":"";return Array.from(label?(body?label+" · "+body:label):body).slice(0,240).join("");}
+async function gysteReadNotices(uid,limit=60){
+ const r=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id,kind,message_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(limit);
+ if(r.error)throw r.error;
+ const rows=r.data||[],actors=[...new Set(rows.map(n=>n.actor_id).filter(Boolean))],ids=[...new Set(rows.map(n=>n.message_id).filter(Boolean))];
+ const [p,m]=await Promise.allSettled([actors.length?db.from("gyste_profiles").select("user_id,display_name,username").in("user_id",actors):{data:[]},ids.length?db.from("gyste_messages").select("id,sender_id,recipient_id,content,media_type").eq("recipient_id",uid).in("id",ids):{data:[]}]);
+ const names=new Map((p.status==="fulfilled"&&!p.value.error?p.value.data||[]:[]).map(x=>[x.user_id,x.display_name||x.username])),msgs=new Map((m.status==="fulfilled"&&!m.value.error?m.value.data||[]:[]).map(x=>[x.id,x]));
+ return rows.map(n=>{const message=msgs.get(n.message_id);return {...n,actor_name:names.get(n.actor_id)||"",preview:message&&message.sender_id===n.actor_id&&message.recipient_id===uid?gysteNoticePreview(message):""};});
+}
 function notificationMarkup(rows,busy){
  let day=null;
- return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy">'+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+esc(n.message)+' · Ver perfil</button>':esc(n.message))+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
+ return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?"Abrir conversación":"Ver perfil")+'</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
+}
+let gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};
+async function gystePollNotices(){
+ const uid=me?.id;if(!uid||session?.user?.id!==uid||document.hidden||navigator.onLine===false)return;
+ if(gysteLiveNotice.uid!==uid)gysteLiveNotice={uid,seen:new Set(),ready:false,busy:false,last:0};
+ const state=gysteLiveNotice;if(state.busy||Date.now()-state.last<(gysteDataSaver(uid)?30000:8000))return;state.busy=true;state.last=Date.now();
+ try{const rows=await gysteReadNotices(uid,25);if(me?.id!==uid||session?.user?.id!==uid||state!==gysteLiveNotice||document.hidden)return;
+ const fresh=rows.filter(n=>!n.is_read&&!state.seen.has(n.id));for(const n of rows)state.seen.add(n.id);if(state.seen.size>500)state.seen=new Set(rows.map(n=>n.id));
+ if(!state.ready){state.ready=true;return;}if(!fresh.length)return;
+ const n=fresh[0];if(tab==="messages"&&n.kind==="message"&&chatUser===n.actor_id)return;
+ const old=document.getElementById("gyste-live-toast");old?.remove();
+ const toast=document.createElement("aside");toast.id="gyste-live-toast";toast.setAttribute("role","status");Object.assign(toast.style,{position:"fixed",top:"8px",left:"8px",right:"8px",maxWidth:"480px",margin:"auto",zIndex:"9999",background:"#17364d",color:"#fff",padding:"12px",borderRadius:"12px",boxShadow:"0 2px 12px #0005"});
+ const label=document.createElement("strong");label.textContent=gysteNoticeLabel(n);const preview=document.createElement("p");preview.textContent=n.preview||"";preview.style.overflowWrap="anywhere";
+ const open=document.createElement("button");open.textContent="Abrir avisos";open.onclick=()=>{if(me?.id===uid){toast.remove();goTab("notifications");}};const close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>toast.remove();toast.append(label,preview,open,close);document.body.append(toast);setTimeout(()=>toast.remove(),9000);void refreshUnreadBadges(true);
+ }catch{}finally{state.busy=false;}
 }
 let notificationEpoch=0,notificationFilter="all";
 const notificationLocks=new Set();
@@ -3964,9 +3989,8 @@ async function notificationView(){
  const valid=()=>tab==="notifications"&&me?.id===uid&&epoch===notificationEpoch;
  shell('<section class="panel"><h2>Notificaciones</h2><p role="status">Cargando avisos…</p></section>');
  try{
- const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);
- if(!valid())return;if(error)throw error;
- const rows=data||[];
+ const rows=await gysteReadNotices(uid);
+ if(!valid())return;
  shell('<section class="panel notice-inbox"><h2>Notificaciones</h2><p class="muted">Últimos 60 avisos. Tú decides cuándo marcarlos como leídos.</p><div class="actions"><button class="secondary" data-notice-filter="all">Todos</button><button class="secondary" data-notice-filter="unread">Sin leer</button><button class="secondary" id="refresh-notices">Actualizar</button></div><p id="notice-count" role="status"></p><button class="primary full" id="read-notices">Marcar avisos mostrados como leídos</button><p class="muted" id="notice-result" role="status"></p><div id="notice-list"></div></section>');
  const box=document.getElementById("notice-list"),bulk=document.getElementById("read-notices"),status=document.getElementById("notice-result");
  let busy=false;
@@ -3977,7 +4001,7 @@ async function notificationView(){
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.noticeFilter===notificationFilter)));
  bulk.disabled=busy||!displayed.some(n=>!n.is_read);
  box.innerHTML=notificationMarkup(displayed,busy);
- box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id)openMemberProfile(n.actor_id);});
+ box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"){if(!confirmNavigationDraft())return;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
  box.querySelectorAll("[data-read-index]").forEach(b=>b.onclick=()=>mark([displayed[Number(b.dataset.readIndex)].id]));
  };
  const mark=async(ids)=>{
@@ -3988,7 +4012,7 @@ async function notificationView(){
  };
  bulk.onclick=()=>mark(visibleNotifications(rows,notificationFilter).filter(n=>!n.is_read).map(n=>n.id));
  const refreshButton=document.getElementById("refresh-notices");
- refreshButton.onclick=async()=>{if(busy||!valid())return;busy=true;refreshButton.disabled=true;status.textContent="Buscando avisos nuevos…";draw();try{const {data,error}=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(60);if(error)throw error;if(!valid())return;rows.splice(0,rows.length,...(data||[]));status.textContent="Avisos actualizados.";void refreshUnreadBadges(true);}catch{if(valid())status.textContent="No se pudo actualizar. Se conservan los avisos anteriores.";}finally{busy=false;if(valid()){refreshButton.disabled=false;draw();}}};
+ refreshButton.onclick=async()=>{if(busy||!valid())return;busy=true;refreshButton.disabled=true;status.textContent="Buscando avisos nuevos…";draw();try{const data=await gysteReadNotices(uid);if(!valid())return;rows.splice(0,rows.length,...data);status.textContent="Avisos actualizados.";void refreshUnreadBadges(true);}catch{if(valid())status.textContent="No se pudo actualizar. Se conservan los avisos anteriores.";}finally{busy=false;if(valid()){refreshButton.disabled=false;draw();}}};
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.onclick=()=>{if(!busy&&valid()){notificationFilter=b.dataset.noticeFilter;draw();}});
  draw();
  }catch{if(valid()){shell('<section class="panel"><h2>Notificaciones</h2><p class="error">No se pudieron cargar los avisos.</p><button class="secondary" data-tab="notifications">Reintentar</button></section>');}}
@@ -4391,6 +4415,8 @@ document.addEventListener("play",e=>{if(e.target instanceof HTMLMediaElement)doc
 for(const event of ["play","playing","waiting","stalled","pause","ended","error","emptied","seeking"])document.addEventListener(event,observeVideoTiming,true);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaTimings=new WeakMap();else void refreshUnreadBadges();});
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
+setInterval(()=>void gystePollNotices(),8000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gystePollNotices();});
 window.addEventListener("pagehide",stopVoiceCapture);
 window.addEventListener("error",e=>{if(e.target===window)gysteFault("programa");else if(e.target instanceof HTMLMediaElement&&app.contains(e.target))gysteFault("archivos");},true);
 window.addEventListener("unhandledrejection",()=>gysteFault("programa"));
