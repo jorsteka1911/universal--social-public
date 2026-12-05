@@ -552,6 +552,21 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 [data-post-card] [data-photo-count]{appearance:none;background:transparent;color:var(--muted);border:0;font:inherit;font-size:12px;padding:6px 4px;min-height:30px;text-align:left}
 @media(max-width:350px){[data-post-card] .reaction-bar button{font-size:16px}}
 .profile-layout-switch{display:flex;gap:8px;margin:12px 0}.profile-layout-switch button{flex:1;min-height:44px}.profile-layout-switch button[aria-pressed=true]{outline:2px solid var(--mint)}.profile-mosaic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0}.profile-mosaic[hidden],.profile-mosaic button[hidden]{display:none!important}.profile-mosaic button{position:relative;overflow:hidden;aspect-ratio:3/4;min-width:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--txt)}.profile-mosaic img{width:100%;height:100%;object-fit:cover}.profile-mosaic span{display:block;padding:8px;overflow-wrap:anywhere;font-size:12px}.profile-mosaic .tile-label{position:absolute;bottom:0;left:0;right:0;background:#000b;color:white;text-align:left}.profile-list-hidden{display:none!important}
+
+[data-post-card] .reaction-bar,.reaction-bar:has(.gyste-reaction-picker){display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;margin:6px 0}
+[data-post-card] .reaction-bar button,.reaction-bar:has(.gyste-reaction-picker) button{width:auto;min-width:36px;max-width:none;height:36px;min-height:36px;max-height:36px;padding:0 7px;font-size:17px;border-radius:9px;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+[data-post-card] .reaction-bar button [data-reaction-label]{display:none}
+.gyste-reaction-picker{min-width:0;margin:0;padding:0;border:0;background:transparent;max-width:100%}
+.gyste-reaction-picker summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 8px;cursor:pointer;border:1px solid var(--line);border-radius:9px;font-size:16px;color:var(--txt);background:var(--panel)}
+.gyste-reaction-picker summary::-webkit-details-marker{display:none}
+.gyste-reaction-picker[open]{flex:1 1 215px}
+.gyste-reaction-options{display:flex;flex-wrap:wrap;gap:4px;padding-top:5px}
+.gyste-reaction-picker:not([open]) .gyste-reaction-options{display:none}
+.gyste-reel-shelf{display:flex;gap:9px;overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x proximity;padding:4px 1px 9px}
+.gyste-reel-tile{flex:0 0 116px;min-width:0;aspect-ratio:9/15;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;position:relative;overflow:hidden;padding:9px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(150deg,#143748,#10141f);color:#fff;text-align:left}
+.gyste-reel-tile strong{font-size:30px}.gyste-reel-tile span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;overflow-wrap:anywhere;width:100%}
+.gyste-reel-tile small{font-size:10px;color:#c9e6ef}
+#reelvideo.gyste-vertical-view{height:clamp(240px,67dvh,700px)!important}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -2132,7 +2147,7 @@ async function reelsView(){
  reelVideoKey=x.key;stage.innerHTML='<p role="status">Preparando vídeo…</p>';
  let url=mediaItemUrl(x.m,x.p);if(!url&&x.m.path){try{const bucket=bucketFor(x.p),ttl=bucket===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;const {data,error}=await db.storage.from(bucket).createSignedUrl(x.m.path,ttl);if(!active())return;if(!error&&data?.signedUrl){mediaUrlCache.set(bucket+":"+x.m.path,{url:data.signedUrl,expiresAt:Date.now()+ttl*1000});url=mediaItemUrl(x.m,x.p);}}catch{}}
  if(!active())return;
- stage.innerHTML=`<div class="reel-player-controls"><button class="primary" id="reelplay" ${url?"":"disabled"}>▶ Reproducir</button><button class="secondary" id="reelretry">Recargar vídeo</button>${url?'<button class="secondary" id="reel-full">⛶ Ampliar</button>':""}</div><p id="reelstatus" role="status">${url?"Pulsa Reproducir para comenzar.":"No se pudo obtener el vídeo. Revisa tu acceso o vuelve a intentarlo."}</p>${url?`<video id="reelvideo" controls playsinline preload="${gysteDataSaver()?"none":"metadata"}" style="display:block;width:100%;height:clamp(150px,47dvh,440px);touch-action:pan-y pinch-zoom;object-fit:contain;background:#05090e;border-radius:12px" src="${esc(url)}"></video>`:""}<div class="actions"><button class="secondary" data-savepost="${esc(x.p.id)}" data-reel-save aria-pressed="${savedIds.has(x.p.id)}">${savedIds.has(x.p.id)?"✓ Reel guardado":"🔖 Guardar Reel"}</button></div><p id="reel-save-status" role="status" aria-live="polite"></p>${postCard(x.p,postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null),"")}`;
+ stage.innerHTML=`<div class="reel-player-controls"><button class="primary" id="reelplay" ${url?"":"disabled"}>▶ Reproducir</button><button class="secondary" id="reelretry">Recargar vídeo</button>${url?'<button class="secondary" id="reel-full">⛶ Ampliar</button>':""}</div><p id="reelstatus" role="status">${url?"Pulsa Reproducir para comenzar.":"No se pudo obtener el vídeo. Revisa tu acceso o vuelve a intentarlo."}</p>${url?`<video id="reelvideo" class="gyste-vertical-view" controls playsinline preload="${gysteDataSaver()?"none":"metadata"}" style="display:block;width:100%;height:clamp(150px,47dvh,440px);touch-action:pan-y pinch-zoom;object-fit:contain;background:#05090e;border-radius:12px" src="${esc(url)}"></video>`:""}<div class="actions"><button class="secondary" data-savepost="${esc(x.p.id)}" data-reel-save aria-pressed="${savedIds.has(x.p.id)}">${savedIds.has(x.p.id)?"✓ Reel guardado":"🔖 Guardar Reel"}</button></div><p id="reel-save-status" role="status" aria-live="polite"></p>${postCard(x.p,postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null),"")}`;
  const v=document.getElementById("reelvideo"),play=document.getElementById("reelplay"),status=document.getElementById("reelstatus");
  document.getElementById("reelretry").onclick=()=>{if(navigator.onLine===false){status.textContent="Sin conexión. Pulsa Recargar vídeo cuando vuelva Internet.";return;}if(!confirmNavigationDraft())return;const position=gystePlaybackPosition(v);if(x.m.path)mediaUrlCache.delete(bucketFor(x.p)+":"+x.m.path);return draw(position);};
  gysteRestorePosition(v,resumeAt,active);
@@ -2362,8 +2377,23 @@ function bindPhotoRecovery(frame,image,button){
  if(image.complete){if(image.naturalWidth>0)ready();else error();}else{button.disabled=true;}
 }
 const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
+function compactReactionHTML(types,render,selected=null){
+ const other=types.find(t=>t[0]===selected&&t[0]!=="like");
+ return render(types[0])+'<details class="gyste-reaction-picker"><summary aria-label="Elegir otra reacción" title="Más reacciones"><span data-picked-reaction>'+esc(other?other[1]:"☺")+'</span><span aria-hidden="true"> ▾</span></summary><div class="gyste-reaction-options">'+types.slice(1).map(render).join("")+'</div></details>';
+}
+function syncCompactReaction(bar,types,selected){
+ const label=bar?.querySelector("[data-picked-reaction]");
+ if(label)label.textContent=types.find(t=>t[0]===selected&&t[0]!=="like")?.[1]||"☺";
+}
+document.addEventListener("click",e=>{
+ const target=e.target;
+ if(!target?.closest)return;
+ const chosen=target.closest(".gyste-reaction-options button");
+ document.querySelectorAll("details.gyste-reaction-picker[open]").forEach(d=>{if(!d.contains(target)||chosen?.closest("details")===d)d.open=false;});
+},true);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll("details.gyste-reaction-picker[open]").forEach(d=>d.open=false);});
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${compactReactionHTML(PHOTO_REACTION_TYPES,([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`)}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
 function loadPhotoReactionRows(id,path,uid){
@@ -2392,7 +2422,7 @@ function bindPhotoReactions(root=app){
  const {data,error}=await query();if(error)throw error;if(!active())return;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
- count.textContent="Ver reacciones · "+data.length;names.hidden=true;
+ syncCompactReaction(box.querySelector(".reaction-bar"),PHOTO_REACTION_TYPES,mine);count.textContent="Ver reacciones · "+data.length;names.hidden=true;
  }
  buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
  try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();}
@@ -2863,6 +2893,33 @@ const ids=pageFollows(),items=GYSTE_PAGES.filter(p=>ids.has(p[0]));
 if(!items.length)return "";
 return '<section class="panel home-followed" aria-label="Páginas que sigues"><div class="section-heading"><h2>Tus páginas</h2><button class="text-link" data-tab="pages">Ver todas</button></div><div class="shortcut-row">'+items.map(p=>'<button type="button" class="shortcut" data-open-page="'+esc(p[0])+'" title="'+esc(p[2])+'"><span class="shortcut-circle" aria-hidden="true">'+esc(p[1])+'</span><span class="shortcut-label">'+esc(p[2])+'</span></button>').join("")+'</div></section>';
 }
+function homeReelEntries(items){
+ return (items||[]).flatMap(p=>postMediaItems(p).map((m,i)=>({p,m,key:p.id+":"+i})).filter(x=>x.m.type?.startsWith("video/"))).slice(0,8);
+}
+function homeReelsHTML(){
+ return '<section class="panel" aria-label="Vídeos cortos"><div class="section-heading"><h2>Reels</h2><button class="text-link" data-tab="reels">Ver todos</button></div><div class="gyste-reel-shelf" id="home-reel-shelf"></div><p class="muted" id="home-reel-status" role="status">Buscando vídeos…</p></section>';
+}
+async function loadHomeReels(valid){
+ const host=document.getElementById("home-reel-shelf"),status=document.getElementById("home-reel-status"),uid=me?.id,filter=homeFilter==="following"?"following":"all";
+ if(!host||!status||!uid||!valid())return;
+ const active=()=>valid()&&me?.id===uid&&session?.user?.id===uid&&host.isConnected;
+ try{
+ let q=db.from("posts").select(POST_COLUMNS+(spacesReady?",space_id":"")).or("media_type.like.video/%,media_url.like.gyste-gallery-v1:%");
+ if(filter==="following")q=q.in("user_id",[...new Set([uid,...following])]);
+ const {data,error}=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(REEL_BATCH);
+ if(!active())return;if(error)throw error;
+ const entries=homeReelEntries(data);
+ for(const x of entries){
+ const tile=document.createElement("button");tile.type="button";tile.className="gyste-reel-tile";
+ const symbol=document.createElement("strong"),label=document.createElement("span"),hint=document.createElement("small");
+ symbol.textContent="▶";symbol.setAttribute("aria-hidden","true");label.textContent=x.p.content?.trim().slice(0,80)||"Vídeo de Gyste";hint.textContent="Abrir Reel";
+ tile.setAttribute("aria-label","Reproducir: "+label.textContent);tile.append(symbol,label,hint);
+ tile.onclick=()=>{if(!active()||!confirmNavigationDraft())return;reelFilter=filter;reelLimit=REEL_BATCH;reelVideoKey=x.key;goTab("reels",null,true);};
+ host.append(tile);
+ }
+ status.textContent=entries.length?"Desliza a los lados. Toca un Reel para abrirlo en vertical.":"Todavía no hay vídeos en esta selección.";
+ }catch{if(active())status.textContent="No se pudieron cargar los Reels. Puedes abrirlos desde Ver todos.";}
+}
 function homeCircleHTML(){
  return '<section class="panel home-circle-panel" aria-label="Tu círculo"><div class="section-heading"><h2>Tu círculo</h2><button class="text-link" data-tab="explore">Buscar personas</button></div><div id="home-circle" style="display:flex;gap:12px;overflow-x:auto;padding:4px 2px 8px" aria-label="Personas que sigues"></div><p id="home-circle-status" class="muted" role="status" style="font-size:12px;margin:4px 0">Cargando tu círculo…</p></section>';
 }
@@ -2943,6 +3000,7 @@ ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
 ${contentFirst?homeFollowedPagesHTML():""}
+ ${contentFirst&&page===0?homeReelsHTML():""}
 ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">📰 Páginas y noticias</button><button class="secondary" data-tab="spaces">✧ Espacios</button><button class="secondary" data-tab="stories">⏳ Historias</button><button class="secondary" data-tab="explore">Personas</button></div>`:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
@@ -2966,7 +3024,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
-if(contentFirst)void loadHomeCircle(valid);
+if(contentFirst){void loadHomeCircle(valid);if(page===0)void loadHomeReels(valid);}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
@@ -3000,7 +3058,7 @@ function postCard(p,author,mediaOverride=null){
  <div class="bodytext">${esc(original?.content||(!original?"Publicación original no disponible.":""))}</div>
  ${assistHTML(original?.content,original?.user_id!==me.id)}
  ${original?(mediaOverride!==null?mediaOverride:postMediaHTML(original)):""}
- <div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div>
+ <div class="reaction-bar">${compactReactionHTML(REACTION_TYPES,([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`,reactionMine.get(target))}</div>
  <div class="post-interactions"><button type="button" class="action reaction-count" data-reactors="${esc(target)}">Ver reacciones · ${Number(p.likes||0)}</button><div class="actions post-actions"><button type="button" class="action" data-comments="${esc(target)}">${gysteIcon("messages")}Comentar</button>${isPublic?`<button type="button" class="action" data-repost="${esc(source)}">${gysteIcon("repost")}Republicar</button><button type="button" class="action" data-sendpost="${esc(source)}">${gysteIcon("send")}Enviar</button>`:""}<button type="button" class="action" data-savepost="${esc(target)}" data-quick-save aria-pressed="${savedIds.has(target)}">${gysteIcon("bookmark")}<span>${savedIds.has(target)?"Guardado":"Guardar"}</span></button></div></div>
  <div class="reactors-list hidden" id="reactors-${esc(target)}"></div>
  <div id="comments-${esc(target)}" class="hidden"><div id="list-${esc(target)}"></div><form class="commentform" data-comment-form="${esc(target)}"><input class="field" maxlength="2000" placeholder="Escribe un comentario…" required><button class="primary">Enviar</button><p class="muted" role="status" data-comment-status></p></form></div>
@@ -3344,6 +3402,7 @@ function reactionButtons(id){return Array.from(app.querySelectorAll("[data-react
 function paintPostReaction(id,kind,total){
  if(kind)reactionMine.set(id,kind);else reactionMine.delete(id);
  reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));const label=n.querySelector("[data-reaction-label]");if(label)label.textContent=selected?" "+(REACTION_TYPES.find(t=>t[0]===kind)?.[2]||"Reacción")+" ✓":n.dataset.react==="like"?" Me gusta":"";});
+ reactionButtons(id).forEach(n=>syncCompactReaction(n.closest(".reaction-bar"),REACTION_TYPES,kind));
  const p=posts.find(x=>x.id===id)||originals.get(id);if(p&&total!==null)p.likes=total;
  Array.from(app.querySelectorAll("[data-reactors]")).filter(n=>n.dataset.reactors===id).forEach(n=>{n.textContent=total===null?"Ver reacciones":"Ver reacciones · "+total;});
  const box=document.getElementById("reactors-"+id);if(box){box.classList.add("hidden");box.textContent="";}
