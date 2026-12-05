@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-05-notices-r77">
+<meta name="gyste-build" content="2026-12-05-push-r78">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1398,6 +1398,7 @@ async function logout(){
     if(me?.id!==uid||session?.user?.id!==uid)return;
    }
   }else if(jobs===null&&!confirm("No se pudo comprobar si hay archivos pendientes en este dispositivo. Cerrar sesión no los elimina. ¿Continuar?"))return;
+  await gysteDisablePhonePush().catch(()=>{});
   const {error}=await db.auth.signOut();if(error)return say("No se pudo cerrar sesión. Comprueba la conexión.",true);
   document.getElementById("gyste-live-toast")?.remove();gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};gysteFaultScope(null);gysteFaults.clear();session=null;me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();
  }finally{gysteLogoutBusy=false;}
@@ -1466,6 +1467,9 @@ me={...me,...p};
 applyWallpaper(readWallpaper(me.id));
 applyFollowingResult(followingResult);
 applySpacesResult(spacesResult);
+try{const activeDevice=await pushDeviceStore();if(activeDevice&&activeDevice.uid!==user.id)await pushDeviceStore(true,null);}catch{}
+if(!active())return;
+if(new URLSearchParams(location.search).get("avisos")==="1"){tab="notifications";const url=new URL(location.href);url.searchParams.delete("avisos");history.replaceState(null,"",url.href);}
 const requestedPost=new URLSearchParams(location.search).get("post");
 if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
 await renderTab();
@@ -3957,6 +3961,16 @@ function notificationMarkup(rows,busy){
  let day=null;
  return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?"Abrir conversación":"Ver perfil")+'</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
 }
+const GYSTE_PUSH_URL="https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2";
+function pushDeviceStore(write=false,value=null){return new Promise((resolve,reject)=>{const r=indexedDB.open("gyste-push-device-v2",1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>reject(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction("settings",write?"readwrite":"readonly"),o=t.objectStore("settings");const q=write?(value?o.put(value,"active"):o.delete("active")):o.get("active");let result=null;q.onsuccess=()=>{result=q.result||null;};t.oncomplete=()=>{d.close();resolve(result);};t.onerror=t.onabort=()=>{d.close();reject(t.error||Error("No se pudo guardar"));};};});}
+async function pushAPI(input,token=session?.access_token){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);try{const res=await fetch(GYSTE_PUSH_URL,{method:input?"POST":"GET",headers:input?{"Content-Type":"application/json","Authorization":"Bearer "+token}:{},body:input?JSON.stringify(input):undefined,signal:controller.signal});const data=await res.json();if(!res.ok)throw Error(data.error||"HTTP "+res.status);return data;}finally{clearTimeout(timer);}}
+function pushKeyBytes(key){return Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),c=>c.charCodeAt(0));}
+async function gysteDisablePhonePush(){const state=await pushDeviceStore();await pushDeviceStore(true,null);const reg=await navigator.serviceWorker?.getRegistration("/");if(reg){for(const n of await reg.getNotifications())n.close();const sub=await reg.pushManager?.getSubscription();if(sub)await sub.unsubscribe();}if(state?.uid===session?.user?.id&&state.deviceId)await pushAPI({action:"unsubscribe",deviceId:state.deviceId});}
+async function bindPhonePush(uid){const on=document.getElementById("push-phone-on"),off=document.getElementById("push-phone-off"),preview=document.getElementById("push-phone-preview"),status=document.getElementById("push-phone-status");if(!on||!off||!preview||!status)return;let busy=false;const valid=()=>me?.id===uid&&session?.user?.id===uid&&on.isConnected;const supports=window.isSecureContext&&"Notification" in window&&"PushManager" in window&&"serviceWorker" in navigator&&"indexedDB" in window; if(!supports){on.disabled=off.disabled=true;status.textContent="Este navegador no admite avisos con GYSTE cerrada. Abre GYSTE en Chrome de Android.";return;}
+ try{const state=await pushDeviceStore();if(valid()&&state?.uid===uid){preview.checked=state.preview===true;status.textContent=Notification.permission==="granted"?"Avisos configurados en este dispositivo. Puedes volver a probarlos.":"Revisa el permiso de notificaciones del teléfono.";}}catch{}
+ on.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=true;let deviceId=null;const token=session.access_token;try{const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("Permiso no concedido. Habilita las notificaciones en los ajustes de Chrome.");if(!valid())return;status.textContent="Registrando este teléfono…";const reg=await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});await reg.update().catch(()=>{});const ready=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error("Recarga GYSTE y vuelve a intentar")),15000))]);const key=(await pushAPI(null)).publicKey;let sub=await ready.pushManager.getSubscription();if(sub){const existing=sub.options.applicationServerKey;if(!existing||Array.from(new Uint8Array(existing)).join(",")!==Array.from(pushKeyBytes(key)).join(",")){await sub.unsubscribe();sub=null;}}if(!sub)sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(key)});if(!valid())return;const old=await pushDeviceStore();deviceId=old?.uid===uid?old.deviceId:crypto.randomUUID();const show=preview.checked;await pushDeviceStore(true,{uid,deviceId,preview:show});const j=sub.toJSON();const result=await pushAPI({action:"subscribe",deviceId,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,preview:show},token);if(!valid()){await pushAPI({action:"unsubscribe",deviceId},token).catch(()=>{});return;}status.textContent=result.accepted?"El servidor aceptó el aviso de prueba. Comprueba la barra de notificaciones de tu teléfono.":"No se confirmó el envío.";}catch(e){if(deviceId){await pushDeviceStore(true,null).catch(()=>{});}if(valid())status.textContent="No se pudo activar: "+String(e.message||"error");}finally{busy=false;if(valid())on.disabled=off.disabled=false;}};
+ off.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=true;try{await gysteDisablePhonePush();if(valid())status.textContent="Avisos del teléfono desactivados.";}catch{if(valid())status.textContent="Avisos locales desactivados; no se pudo confirmar la baja del servidor.";}finally{busy=false;if(valid())on.disabled=off.disabled=false;}};
+}
 let gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};
 async function gystePollNotices(){
  const uid=me?.id;if(!uid||session?.user?.id!==uid||document.hidden||navigator.onLine===false)return;
@@ -3991,7 +4005,8 @@ async function notificationView(){
  try{
  const rows=await gysteReadNotices(uid);
  if(!valid())return;
- shell('<section class="panel notice-inbox"><h2>Notificaciones</h2><p class="muted">Últimos 60 avisos. Tú decides cuándo marcarlos como leídos.</p><div class="actions"><button class="secondary" data-notice-filter="all">Todos</button><button class="secondary" data-notice-filter="unread">Sin leer</button><button class="secondary" id="refresh-notices">Actualizar</button></div><p id="notice-count" role="status"></p><button class="primary full" id="read-notices">Marcar avisos mostrados como leídos</button><p class="muted" id="notice-result" role="status"></p><div id="notice-list"></div></section>');
+ shell('<section class="panel notice-inbox"><h2>Notificaciones</h2><section class="panel"><h3>Avisos en tu teléfono</h3><p class="muted">Recibe mensajes, seguidores y reacciones incluso con GYSTE cerrada, si tienes Internet y el teléfono permite avisos.</p><label><input id="push-phone-preview" type="checkbox"> Mostrar quién me escribe y el contenido del mensaje en la pantalla del teléfono</label><p class="muted">Si activas esta opción, otras personas podrían leer los avisos en tu pantalla bloqueada.</p><div class="actions"><button type="button" class="primary" id="push-phone-on">Activar avisos del teléfono / Probar</button><button type="button" class="secondary" id="push-phone-off">Desactivar</button></div><p id="push-phone-status" role="status">Pulsa Activar y concede permiso.</p></section><p class="muted">Últimos 60 avisos. Tú decides cuándo marcarlos como leídos.</p><div class="actions"><button class="secondary" data-notice-filter="all">Todos</button><button class="secondary" data-notice-filter="unread">Sin leer</button><button class="secondary" id="refresh-notices">Actualizar</button></div><p id="notice-count" role="status"></p><button class="primary full" id="read-notices">Marcar avisos mostrados como leídos</button><p class="muted" id="notice-result" role="status"></p><div id="notice-list"></div></section>');
+ void bindPhonePush(uid);
  const box=document.getElementById("notice-list"),bulk=document.getElementById("read-notices"),status=document.getElementById("notice-result");
  let busy=false;
  const draw=()=>{
@@ -4382,7 +4397,7 @@ if(event==="PASSWORD_RECOVERY"){
   recoveryView();
   return;
 }
-if(!s&&event!=="INITIAL_SESSION"){me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();}
+if(!s&&event!=="INITIAL_SESSION"){void pushDeviceStore(true,null).catch(()=>{});me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();}
 });
 }
 const result=await Promise.race([
@@ -4417,6 +4432,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaT
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
 setInterval(()=>void gystePollNotices(),8000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gystePollNotices();});
+navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.type==="GYSTE_OPEN_NOTICES"&&me&&session)goTab("notifications");});
 window.addEventListener("pagehide",stopVoiceCapture);
 window.addEventListener("error",e=>{if(e.target===window)gysteFault("programa");else if(e.target instanceof HTMLMediaElement&&app.contains(e.target))gysteFault("archivos");},true);
 window.addEventListener("unhandledrejection",()=>gysteFault("programa"));
