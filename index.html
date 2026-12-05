@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-05-r81">
+<meta name="gyste-build" content="2026-12-05-r82">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -567,6 +567,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .gyste-reel-tile strong{font-size:30px}.gyste-reel-tile span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;overflow-wrap:anywhere;width:100%}
 .gyste-reel-tile small{font-size:10px;color:#c9e6ef}
 #reelvideo.gyste-vertical-view{height:clamp(240px,67dvh,700px)!important}
+.gyste-author-reels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0;max-height:300px;overflow:auto}.gyste-author-reels .gyste-reel-tile{width:100%;aspect-ratio:9/13}.gyste-author-videos-link{display:block;font-size:12px;padding:2px 0;color:var(--mint)}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -814,6 +815,7 @@ function timingSummary(){
 }
 function goTab(next,pageId=null,guarded=false){
 if(!guarded&&!confirmNavigationDraft())return;
+if(next!=="reels"&&reelFilter==="author"){reelAuthorId=null;reelFilter="all";reelVideoKey="";reelLimit=REEL_BATCH;}
 if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
@@ -1170,7 +1172,7 @@ async function copyGuestLink(){
 }
 function authView(){
  assistStop();document.querySelectorAll(".assist-dialog").forEach(d=>{if(d.open)d.close();else d.remove();});document.body.classList.remove("assist-large","assist-xl","assist-contrast","assist-motion");
-safetyFeedbackRequest=null;commercialInterest=null;reelVideoKey="";verticalVideoKey="";reelFilter="all";videoFilter="all";reelLimit=REEL_BATCH;videoLimit=60;
+safetyFeedbackRequest=null;commercialInterest=null;reelVideoKey="";verticalVideoKey="";reelAuthorId=null;reelFilter="all";videoFilter="all";reelLimit=REEL_BATCH;videoLimit=60;
 resetUnreadBadges();
 resetFeedPage();
 cubaNewsFilter={uid:null,query:"",topic:""};
@@ -2150,19 +2152,30 @@ function bindReelPlayback(video,button,status,active){
 }
 function reelSwipeDirection(dx,dy){return Math.abs(dy)>=65&&Math.abs(dy)>Math.abs(dx)*1.5?(dy<0?1:-1):0;}
 const REEL_BATCH=30;
-let reelViewEpoch=0,reelVideoKey="",reelFilter="all",reelLimit=REEL_BATCH;
+let reelViewEpoch=0,reelVideoKey="",reelFilter="all",reelLimit=REEL_BATCH,reelAuthorId=null;
+function openAuthorReels(id){
+ if(!me?.id||!id||!confirmNavigationDraft())return;
+ reelAuthorId=id;reelFilter="author";reelLimit=REEL_BATCH;reelVideoKey="";gysteOpenFromShelf=false;goTab("reels",null,true);
+}
+function authorReelPosts(rows,id){
+ return (rows||[]).filter(p=>(!id||p.user_id===id&&!p.repost_of)&&postMediaItems(p).some(m=>m.type?.startsWith("video/")));
+}
+function authorReelCollection(entries){
+ return '<div class="gyste-author-reels" aria-label="Vídeos del autor">'+entries.map((x,i)=>'<button type="button" class="gyste-reel-tile" data-author-reel-index="'+i+'" aria-label="Abrir vídeo '+(i+1)+'"><strong aria-hidden="true">▶</strong><span>'+esc(x.p.content?.trim().slice(0,80)||"Vídeo "+(i+1))+'</span></button>').join("")+'</div>';
+}
+
 async function reelsView(){
  const fromShelf=gysteOpenFromShelf;gysteOpenFromShelf=false;
- const epoch=++reelViewEpoch,uid=me?.id,filter=reelFilter,valid=()=>tab==="reels"&&me?.id===uid&&epoch===reelViewEpoch&&reelFilter===filter;
+ const epoch=++reelViewEpoch,uid=me?.id,filter=reelFilter,author=filter==="author"?reelAuthorId:null,valid=()=>tab==="reels"&&me?.id===uid&&session?.user?.id===uid&&epoch===reelViewEpoch&&reelFilter===filter&&(filter!=="author"||reelAuthorId===author);
  shell('<section class="panel"><h2>▶ Reels</h2><p role="status">Buscando vídeos…</p></section>');
  try{
- let q=db.from("posts").select(POST_COLUMNS+(spacesReady?",space_id":"")).or("media_type.like.video/%,media_url.like.gyste-gallery-v1:%");if(filter==="mine")q=q.eq("user_id",uid);if(filter==="following")q=q.in("user_id",[...new Set([uid,...following])]);const {data,error}=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(reelLimit);
+ let q=db.from("posts").select(POST_COLUMNS+(spacesReady?",space_id":"")).or("media_type.like.video/%,media_url.like.gyste-gallery-v1:%");if(filter==="author"){if(!author)throw Error("Autor no disponible");q=q.eq("user_id",author).is("repost_of",null);}if(filter==="mine")q=q.eq("user_id",uid);if(filter==="following")q=q.in("user_id",[...new Set([uid,...following])]);const {data,error}=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).limit(reelLimit);
  if(!valid())return;if(error)throw error;
- const items=(data||[]).filter(p=>postMediaItems(p).some(m=>m.type?.startsWith("video/")));
+ const items=authorReelPosts(data,author);
  await prepareCards(items,{media:false,html:false});if(!valid())return;
  const entries=items.flatMap(p=>postMediaItems(p).map((m,i)=>({p,m,key:p.id+":"+i})).filter(x=>x.m.type?.startsWith("video/")));
- shell(`<section class="panel reel-panel"><div class="reel-heading"><h2>▶ Reels</h2><button class="primary" id="reelpublish">+ Publicar</button></div><div class="actions"><button class="secondary" data-reel-filter="all" aria-pressed="${filter==="all"}">Todos</button><button class="secondary" data-reel-filter="following" aria-pressed="${filter==="following"}">Siguiendo</button><button class="secondary" data-reel-filter="mine" aria-pressed="${filter==="mine"}">Mis Reels</button></div><details><summary>Elegir un Reel de la lista</summary><label>Ir a un Reel<select class="field" id="reel-picker" ${entries.length?"":"disabled"}>${entries.map((x,i)=>`<option value="${i}">Reel ${i+1} · ${esc(x.p.content?.trim().slice(0,40)||time(x.p.created_at))}${x.p.audience==="only_me"?" · Solo yo":""}</option>`).join("")}</select></label></details><div class="reel-navigation"><button class="secondary" id="reelprev">↑ Anterior</button><span id="reelcount" role="status"></span><button class="secondary" id="reelnext">Siguiente ↓</button></div><div id="reel-gesture" class="reel-gesture">↑ Desliza aquí para cambiar de Reel ↓</div><div id="reelstage"></div><details class="reel-tools"><summary>Más opciones y herramientas</summary><button class="secondary full" data-tab="studio">✨ Crear mi propio Reel</button><button class="secondary full" data-tab="saved">🔖 Mis publicaciones guardadas</button><button class="secondary full" data-tab="videos">Biblioteca de vídeos</button></details>${(data||[]).length===reelLimit?'<button class="secondary full" id="reel-more">Cargar más Reels</button>':""}</section>`);
- const stage=document.getElementById("reelstage"),count=document.getElementById("reelcount"),prev=document.getElementById("reelprev"),next=document.getElementById("reelnext");let index=Math.max(0,entries.findIndex(x=>x.key===reelVideoKey)),serial=0;const picker=document.getElementById("reel-picker");picker.onchange=()=>{const selected=Number(picker.value);if(Number.isInteger(selected)&&selected>=0&&selected<entries.length&&confirmNavigationDraft()){index=selected;draw();}else picker.value=String(index);};app.querySelectorAll("[data-reel-filter]").forEach(button=>button.onclick=()=>{if(button.dataset.reelFilter!==reelFilter&&confirmNavigationDraft()){reelFilter=button.dataset.reelFilter;reelLimit=REEL_BATCH;reelVideoKey="";reelsView();}});const more=document.getElementById("reel-more");if(more)more.onclick=()=>{if(reelLimit>=900){more.disabled=true;more.textContent="Límite de esta vista alcanzado";return;}if(!confirmNavigationDraft())return;reelLimit=Math.min(900,reelLimit+REEL_BATCH);reelsView();};
+ shell(`<section class="panel reel-panel"><div class="reel-heading"><h2>${author?"Vídeos de "+esc(postAuthors[author]?.display_name||(author===uid?me?.display_name:"")||"este miembro"):"▶ Reels"}</h2><button class="primary" id="reelpublish">+ Publicar</button></div><div class="actions"><button class="secondary" data-reel-filter="all" aria-pressed="${filter==="all"}">Todos</button><button class="secondary" data-reel-filter="following" aria-pressed="${filter==="following"}">Siguiendo</button><button class="secondary" data-reel-filter="mine" aria-pressed="${filter==="mine"}">Mis Reels</button></div><details><summary>Elegir un Reel de la lista</summary><label>Ir a un Reel<select class="field" id="reel-picker" ${entries.length?"":"disabled"}>${entries.map((x,i)=>`<option value="${i}">Reel ${i+1} · ${esc(x.p.content?.trim().slice(0,40)||time(x.p.created_at))}${x.p.audience==="only_me"?" · Solo yo":""}</option>`).join("")}</select></label></details>${author?`<button type="button" class="secondary full" data-member-profile="${esc(author)}">Ver perfil completo</button><p class="muted">Vídeos originales visibles de este autor · ${entries.length} cargados</p>${authorReelCollection(entries)}`:""}<div class="reel-navigation"><button class="secondary" id="reelprev">↑ Anterior</button><span id="reelcount" role="status"></span><button class="secondary" id="reelnext">Siguiente ↓</button></div><div id="reel-gesture" class="reel-gesture">↑ Desliza aquí para cambiar de Reel ↓</div><div id="reelstage"></div><details class="reel-tools"><summary>Más opciones y herramientas</summary><button class="secondary full" data-tab="studio">✨ Crear mi propio Reel</button><button class="secondary full" data-tab="saved">🔖 Mis publicaciones guardadas</button><button class="secondary full" data-tab="videos">Biblioteca de vídeos</button></details>${(data||[]).length===reelLimit?'<button class="secondary full" id="reel-more">Cargar más Reels</button>':""}</section>`);
+ const stage=document.getElementById("reelstage"),count=document.getElementById("reelcount"),prev=document.getElementById("reelprev"),next=document.getElementById("reelnext");let index=Math.max(0,entries.findIndex(x=>x.key===reelVideoKey)),serial=0;const picker=document.getElementById("reel-picker");picker.onchange=()=>{const selected=Number(picker.value);if(Number.isInteger(selected)&&selected>=0&&selected<entries.length&&confirmNavigationDraft()){index=selected;draw();}else picker.value=String(index);};app.querySelectorAll("[data-reel-filter]").forEach(button=>button.onclick=()=>{if(button.dataset.reelFilter!==reelFilter&&confirmNavigationDraft()){reelAuthorId=null;reelFilter=button.dataset.reelFilter;reelLimit=REEL_BATCH;reelVideoKey="";reelsView();}});const more=document.getElementById("reel-more");if(more)more.onclick=()=>{if(reelLimit>=900){more.disabled=true;more.textContent="Límite de esta vista alcanzado";return;}if(!confirmNavigationDraft())return;reelLimit=Math.min(900,reelLimit+REEL_BATCH);reelsView();};
  async function draw(resumeAt=0){
  const n=++serial,active=()=>valid()&&n===serial&&stage.isConnected;
  stopGysteReel();stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
@@ -2177,7 +2190,7 @@ async function reelsView(){
  if(v){let touchStart=null;v.addEventListener("touchstart",e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});v.addEventListener("touchcancel",()=>{touchStart=null;});v.addEventListener("touchend",e=>{const t=e.changedTouches[0],start=touchStart;touchStart=null;if(!start||!t||!active())return;const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;draw();}},{passive:true});const full=document.getElementById("reel-full");full.onclick=async()=>{try{if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else status.textContent="Usa el control de pantalla completa del vídeo.";}catch{status.textContent="Usa el control de pantalla completa del vídeo.";}};bindReelPlayback(v,play,status,active);watchGysteReel(v,active,!gysteDataSaver()&&navigator.onLine!==false&&!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);if(fromShelf||n>1)stage.scrollIntoView({block:"start",behavior:"auto"}); }
  bindPostActions();
  }
- const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();
+ app.querySelectorAll("[data-author-reel-index]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.authorReelIndex);if(valid()&&Number.isInteger(i)&&i>=0&&i<entries.length&&confirmNavigationDraft()){index=i;draw();}});const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();
  }catch(e){if(valid())shell(`<section class="panel"><h2>▶ Reels</h2><p class="error">No se pudieron cargar los vídeos: ${esc(e.message||"Error de conexión")}</p><button class="secondary" data-tab="reels">Reintentar</button></section>`);}
 }
 function bindProfilePhotoTap(root){
@@ -2946,7 +2959,7 @@ async function loadHomeReels(valid){
  const symbol=document.createElement("strong"),label=document.createElement("span"),hint=document.createElement("small");
  symbol.textContent="▶";symbol.setAttribute("aria-hidden","true");label.textContent=x.p.content?.trim().slice(0,80)||"Vídeo de Gyste";hint.textContent="Abrir Reel";
  tile.setAttribute("aria-label","Reproducir: "+label.textContent);tile.append(symbol,label,hint);
- tile.onclick=()=>{if(!active()||!confirmNavigationDraft())return;reelFilter=filter;reelLimit=REEL_BATCH;reelVideoKey=x.key;gysteOpenFromShelf=true;goTab("reels",null,true);};
+ tile.onclick=()=>{if(!active()||!confirmNavigationDraft())return;reelAuthorId=null;reelFilter=filter;reelLimit=REEL_BATCH;reelVideoKey=x.key;gysteOpenFromShelf=true;goTab("reels",null,true);};
  host.append(tile);
  }
  status.textContent=entries.length?"Desliza a los lados. Toca un Reel para abrirlo en vertical.":"Todavía no hay vídeos en esta selección.";
@@ -3075,9 +3088,10 @@ function postCard(p,author,mediaOverride=null){
  const target=p.id,source=original?.id||p.id;
  const isPublic=original&&(!original.audience||original.audience==="public");
  const hasVideo=original&&postMediaItems(original).some(m=>m.type?.startsWith("video/"));
+ const authorVideoLink=hasVideo&&(tab==="reels"||tab==="videos");
  return `<article class="post" data-post-card="${esc(target)}">
  ${p.repost_of?`<div class="repost-label">🔁 ${esc(author?.display_name||"Miembro")} republicó esta publicación</div>`:""}
- <div class="posthead"><div class="posthead-left"><button type="button" class="face" data-author-id="${esc(original?.user_id||"")}" data-member-profile="${esc(original?.user_id||"")}" aria-label="Ver perfil del autor">${avatarContent(sourceAuthor)}</button><div><button type="button" class="author" style="background:none;border:0;color:inherit;padding:0;text-align:left" data-member-profile="${esc(original?.user_id||"")}">${esc(sourceAuthor?.display_name||"Miembro de Gyste")}</button><span class="post-time">${time(original?.created_at||p.created_at)}</span></div></div>
+ <div class="posthead"><div class="posthead-left"><button type="button" class="face" data-author-id="${esc(original?.user_id||"")}" data-member-profile="${esc(original?.user_id||"")}" aria-label="Ver perfil del autor">${avatarContent(sourceAuthor)}</button><div><button type="button" class="author" style="background:none;border:0;color:inherit;padding:0;text-align:left" ${authorVideoLink?"data-author-reels":"data-member-profile"}="${esc(original?.user_id||"")}">${esc(sourceAuthor?.display_name||"Miembro de Gyste")}</button>${authorVideoLink?`<button type="button" class="ghost gyste-author-videos-link" data-author-reels="${esc(original?.user_id||"")}">Ver sus vídeos</button>`:""}<span class="post-time">${time(original?.created_at||p.created_at)}</span></div></div>
  <details class="post-menu"><summary aria-label="Más opciones">⋯</summary><div class="post-menu-items">
  <button data-savepost="${esc(target)}" aria-pressed="${savedIds.has(target)}">${savedIds.has(target)?"Quitar de guardados":"🔖 Guardar publicación"}</button>
  ${isPublic?`<button data-repost="${esc(source)}">🔁 Republicar en mi perfil</button>`:""}
@@ -3713,9 +3727,9 @@ async function memberProfileView(){
  if(!relationshipUnavailable){if((mutualResult.data||[]).some(f=>f.follower_id===uid&&f.followed_id===id))following.add(id);else following.delete(id);}
  const mutual=(mutualResult.data||[]).some(f=>f.follower_id===uid&&f.followed_id===id)&&(mutualResult.data||[]).some(f=>f.follower_id===id&&f.followed_id===uid);
 
- shell(`<section class="panel profile-section"><button type="button" class="secondary" id="member-profile-back">← Volver</button><div class="profile-cover">${profileImageHTML(p.cover_url)}</div><div class="profile-identity"><div class="face profile-face">${avatarContent(p)}</div><h2>${esc(p.display_name||"Miembro")}</h2><p class="muted">@${esc(p.username||"usuario")}</p><p>${esc(p.bio||"")}</p><div class="actions">${relationshipUnavailable?`<span role="status">No se pudo comprobar la relación.</span><button type="button" class="secondary" id="member-retry-relationship">Reintentar</button>`:`<button class="secondary" data-follow="${esc(id)}" aria-pressed="${following.has(id)}">${following.has(id)?"Siguiendo":"Seguir"}</button>`}<button class="secondary" data-chat="${esc(id)}">Mensaje</button><span class="muted">El envío depende de la privacidad de mensajes del destinatario.</span></div></div></section><h2>Publicaciones</h2><p class="muted">Hasta 60 publicaciones que tienes permiso para ver.</p><div class="actions" id="member-post-filters"><button type="button" class="secondary" data-member-filter="all" aria-pressed="true">Todas</button><button type="button" class="secondary" data-member-filter="photos" aria-pressed="false">Fotos</button><button type="button" class="secondary" data-member-filter="videos" aria-pressed="false">Vídeos</button><button type="button" class="secondary" data-member-filter="text" aria-pressed="false">Textos</button></div><p id="member-filter-empty" hidden>No hay publicaciones visibles de este tipo.</p><div id="member-posts" role="status">Cargando publicaciones…</div>`);
+ shell(`<section class="panel profile-section"><button type="button" class="secondary" id="member-profile-back">← Volver</button><div class="profile-cover">${profileImageHTML(p.cover_url)}</div><div class="profile-identity"><div class="face profile-face">${avatarContent(p)}</div><h2>${esc(p.display_name||"Miembro")}</h2><p class="muted">@${esc(p.username||"usuario")}</p><p>${esc(p.bio||"")}</p><div class="actions">${relationshipUnavailable?`<span role="status">No se pudo comprobar la relación.</span><button type="button" class="secondary" id="member-retry-relationship">Reintentar</button>`:`<button class="secondary" data-follow="${esc(id)}" aria-pressed="${following.has(id)}">${following.has(id)?"Siguiendo":"Seguir"}</button>`}<button class="secondary" data-chat="${esc(id)}">Mensaje</button><button type="button" class="secondary" data-author-reels="${esc(id)}">▶ Sus vídeos</button><span class="muted">El envío depende de la privacidad de mensajes del destinatario.</span></div></div></section><h2>Publicaciones</h2><p class="muted">Hasta 60 publicaciones que tienes permiso para ver.</p><div class="actions" id="member-post-filters"><button type="button" class="secondary" data-member-filter="all" aria-pressed="true">Todas</button><button type="button" class="secondary" data-member-filter="photos" aria-pressed="false">Fotos</button><button type="button" class="secondary" data-member-filter="videos" aria-pressed="false">Vídeos</button><button type="button" class="secondary" data-member-filter="text" aria-pressed="false">Textos</button></div><p id="member-filter-empty" hidden>No hay publicaciones visibles de este tipo.</p><div id="member-posts" role="status">Cargando publicaciones…</div>`);
  document.getElementById("member-profile-back").onclick=returnFromMemberProfile;
- bindPeople();
+ bindPeople();bindMemberProfiles();
  const retryRelationship=document.getElementById("member-retry-relationship");if(retryRelationship)retryRelationship.onclick=()=>memberProfileView();
  const box=document.getElementById("member-posts");
  try{
@@ -3735,6 +3749,7 @@ async function memberProfileView(){
 }
 function bindMemberProfiles(){
  app.querySelectorAll("[data-member-profile]").forEach(b=>b.onclick=()=>openMemberProfile(b.dataset.memberProfile));
+ app.querySelectorAll("[data-author-reels]").forEach(b=>b.onclick=()=>openAuthorReels(b.dataset.authorReels));
 }
 function peopleHTML(list){
 return list.map(p=>`<article class="explore-person">
