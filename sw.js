@@ -7,20 +7,7 @@ self.addEventListener("fetch",event=>{
  if(request.method!=="GET"||request.mode!=="navigate"||url.origin!==self.location.origin||!["/","/index.html"].includes(url.pathname)||url.search)return;
  event.respondWith(fetch(request).catch(()=>new Response(OFFLINE_HTML,{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}})));
 });
- // Generic push notices deliberately omit sender names and private content.
- self.addEventListener("push",event=>{
-  event.waitUntil(self.registration.showNotification("Gyste",{
-   body:"Tienes una nueva actividad. Abre Gyste para consultarla.",
-   tag:"gyste-activity",
-   data:{path:"/"}
-  }));
- });
- self.addEventListener("notificationclick",event=>{
-  event.notification.close();
-  event.waitUntil((async()=>{
-   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
-   const existing=windows.find(client=>new URL(client.url).origin===self.location.origin&&["/","/index.html"].includes(new URL(client.url).pathname));
-   if(existing)return existing.focus();
-   return self.clients.openWindow(new URL("/",self.location.origin).href);
-  })());
- });
+const PUSH_DB="gyste-push-device-v2";
+function readPushDevice(){return new Promise(resolve=>{const r=indexedDB.open(PUSH_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>resolve(null);r.onsuccess=()=>{const d=r.result;const t=d.transaction("settings","readonly");const q=t.objectStore("settings").get("active");q.onsuccess=()=>{d.close();resolve(q.result||null);};q.onerror=()=>{d.close();resolve(null);};};});}
+self.addEventListener("push",event=>{event.waitUntil((async()=>{let p={};try{p=event.data?.json()||{};}catch{}const active=await readPushDevice();if(!active||active.uid!==p.uid||active.deviceId!==p.deviceId)return;const detailed=active.preview===true;const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"GYSTE";const body=p.kind==="test"?"Notificaciones activadas. Este es tu aviso de prueba.":detailed&&typeof p.body==="string"?p.body.slice(0,240):"Tienes actividad nueva. Abre GYSTE para consultarla.";await self.registration.showNotification(title,{body,tag:"gyste-"+(typeof p.noticeId==="string"?p.noticeId:"test"),data:{path:"/"}});})());});
+self.addEventListener("notificationclick",event=>{event.notification.close();event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});const existing=windows.find(c=>new URL(c.url).origin===self.location.origin&&["/","/index.html"].includes(new URL(c.url).pathname));if(existing){await existing.focus();existing.postMessage({type:"GYSTE_OPEN_NOTICES"});return;}return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);})());});
