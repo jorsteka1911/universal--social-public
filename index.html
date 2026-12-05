@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-11-28-r76">
+<meta name="gyste-build" content="2026-12-05-r81">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -703,6 +703,7 @@ const dismiss=()=>{if(kind==="read")assistStop();try{engine?.destroy();}catch{}e
 document.addEventListener("click",e=>{const b=e.target.closest?.("[data-assist]");if(!b||!b.isConnected)return;const p=b.closest("[data-assist-text]");if(p)assistDialog(b.dataset.assist,p.dataset.assistText);});
 
 function shell(content){
+ stopGysteReel();
  applyAssist(me?.id);
 clearPostPreviews();
 clearChatFilePreview();
@@ -2101,6 +2102,27 @@ function creatorStudioView(){
  transfer.onclick=async()=>{if(!file||job||me?.id!==uid)return;const selected=file,caption=renderedCaption;transfer.disabled=true;try{await goReelCompose(selected,caption);}finally{if(transfer.isConnected&&file===selected)transfer.disabled=false;}};
 }
 // Display actual media events, not merely a request to start playback.
+let gysteReelObserver=null,gysteActiveReel=null,gysteOpenFromShelf=false;
+function stopGysteReel(){
+ gysteReelObserver?.disconnect();gysteReelObserver=null;
+ if(gysteActiveReel){gysteActiveReel.pause();gysteActiveReel=null;}
+}
+function watchGysteReel(v,active,auto){
+ stopGysteReel();gysteActiveReel=v;
+ if(typeof IntersectionObserver!=="function")return;
+ let attempted=false;
+ gysteReelObserver=new IntersectionObserver(entries=>{
+  if(!active()||gysteActiveReel!==v){v.pause();return;}
+  const entry=entries.find(x=>x.target===v);if(!entry)return;
+  if(document.hidden||!entry.isIntersecting||entry.intersectionRatio<0.5){v.pause();return;}
+  if(attempted||!auto)return;
+  attempted=true;
+  if(v.paused&&!v.ended){v.muted=true;Promise.resolve(v.play()).then(()=>{if(!active()||gysteActiveReel!==v||document.hidden)v.pause();}).catch(()=>{});}
+ },{threshold:[0,0.5,1]});
+ gysteReelObserver.observe(v);
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteActiveReel?.pause();});
+window.addEventListener("pagehide",stopGysteReel);
 function bindReelPlayback(video,button,status,active){
  let pending=false,failed=false;
  const write=(label,message,disabled=false)=>{if(!active())return;button.textContent=label;status.textContent=message;button.disabled=disabled;};
@@ -2130,6 +2152,7 @@ function reelSwipeDirection(dx,dy){return Math.abs(dy)>=65&&Math.abs(dy)>Math.ab
 const REEL_BATCH=30;
 let reelViewEpoch=0,reelVideoKey="",reelFilter="all",reelLimit=REEL_BATCH;
 async function reelsView(){
+ const fromShelf=gysteOpenFromShelf;gysteOpenFromShelf=false;
  const epoch=++reelViewEpoch,uid=me?.id,filter=reelFilter,valid=()=>tab==="reels"&&me?.id===uid&&epoch===reelViewEpoch&&reelFilter===filter;
  shell('<section class="panel"><h2>▶ Reels</h2><p role="status">Buscando vídeos…</p></section>');
  try{
@@ -2142,7 +2165,7 @@ async function reelsView(){
  const stage=document.getElementById("reelstage"),count=document.getElementById("reelcount"),prev=document.getElementById("reelprev"),next=document.getElementById("reelnext");let index=Math.max(0,entries.findIndex(x=>x.key===reelVideoKey)),serial=0;const picker=document.getElementById("reel-picker");picker.onchange=()=>{const selected=Number(picker.value);if(Number.isInteger(selected)&&selected>=0&&selected<entries.length&&confirmNavigationDraft()){index=selected;draw();}else picker.value=String(index);};app.querySelectorAll("[data-reel-filter]").forEach(button=>button.onclick=()=>{if(button.dataset.reelFilter!==reelFilter&&confirmNavigationDraft()){reelFilter=button.dataset.reelFilter;reelLimit=REEL_BATCH;reelVideoKey="";reelsView();}});const more=document.getElementById("reel-more");if(more)more.onclick=()=>{if(reelLimit>=900){more.disabled=true;more.textContent="Límite de esta vista alcanzado";return;}if(!confirmNavigationDraft())return;reelLimit=Math.min(900,reelLimit+REEL_BATCH);reelsView();};
  async function draw(resumeAt=0){
  const n=++serial,active=()=>valid()&&n===serial&&stage.isConnected;
- stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
+ stopGysteReel();stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
  picker.value=String(index);const x=entries[index];if(!x){stage.innerHTML='<p>No hay Reels disponibles en esta selección. Publica un vídeo propio para empezar.</p>';return;}
  reelVideoKey=x.key;stage.innerHTML='<p role="status">Preparando vídeo…</p>';
  let url=mediaItemUrl(x.m,x.p);if(!url&&x.m.path){try{const bucket=bucketFor(x.p),ttl=bucket===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;const {data,error}=await db.storage.from(bucket).createSignedUrl(x.m.path,ttl);if(!active())return;if(!error&&data?.signedUrl){mediaUrlCache.set(bucket+":"+x.m.path,{url:data.signedUrl,expiresAt:Date.now()+ttl*1000});url=mediaItemUrl(x.m,x.p);}}catch{}}
@@ -2151,7 +2174,7 @@ async function reelsView(){
  const v=document.getElementById("reelvideo"),play=document.getElementById("reelplay"),status=document.getElementById("reelstatus");
  document.getElementById("reelretry").onclick=()=>{if(navigator.onLine===false){status.textContent="Sin conexión. Pulsa Recargar vídeo cuando vuelva Internet.";return;}if(!confirmNavigationDraft())return;const position=gystePlaybackPosition(v);if(x.m.path)mediaUrlCache.delete(bucketFor(x.p)+":"+x.m.path);return draw(position);};
  gysteRestorePosition(v,resumeAt,active);
- if(v){let touchStart=null;v.addEventListener("touchstart",e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});v.addEventListener("touchcancel",()=>{touchStart=null;});v.addEventListener("touchend",e=>{const t=e.changedTouches[0],start=touchStart;touchStart=null;if(!start||!t||!active())return;const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;draw();}},{passive:true});const full=document.getElementById("reel-full");full.onclick=async()=>{try{if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else status.textContent="Usa el control de pantalla completa del vídeo.";}catch{status.textContent="Usa el control de pantalla completa del vídeo.";}};bindReelPlayback(v,play,status,active);}
+ if(v){let touchStart=null;v.addEventListener("touchstart",e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});v.addEventListener("touchcancel",()=>{touchStart=null;});v.addEventListener("touchend",e=>{const t=e.changedTouches[0],start=touchStart;touchStart=null;if(!start||!t||!active())return;const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;draw();}},{passive:true});const full=document.getElementById("reel-full");full.onclick=async()=>{try{if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else status.textContent="Usa el control de pantalla completa del vídeo.";}catch{status.textContent="Usa el control de pantalla completa del vídeo.";}};bindReelPlayback(v,play,status,active);watchGysteReel(v,active,!gysteDataSaver()&&navigator.onLine!==false&&!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);if(fromShelf||n>1)stage.scrollIntoView({block:"start",behavior:"auto"}); }
  bindPostActions();
  }
  const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();
@@ -2896,6 +2919,15 @@ return '<section class="panel home-followed" aria-label="Páginas que sigues"><d
 function homeReelEntries(items){
  return (items||[]).flatMap(p=>postMediaItems(p).map((m,i)=>({p,m,key:p.id+":"+i})).filter(x=>x.m.type?.startsWith("video/"))).slice(0,8);
 }
+async function shareGystePilot(button,status){
+ const url="https://gyste-app.vercel.app/",message="Conoce GYSTE, una red social en pruebas para personas adultas invitadas (18+).";
+ if(button.disabled)return;button.disabled=true;
+ try{
+  if(typeof navigator.share==="function"){try{await navigator.share({title:"GYSTE · Piloto",text:message,url});return;}catch(e){if(e?.name==="AbortError")return;}}
+  if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(message+" "+url);if(status.isConnected)status.textContent="Enlace copiado. Pégalo en WhatsApp.";return;}catch{}}
+  if(status.isConnected)status.textContent=url;
+ }finally{button.disabled=false;}
+}
 function homeReelsHTML(){
  return '<section class="panel" aria-label="Vídeos cortos"><div class="section-heading"><h2>Reels</h2><button class="text-link" data-tab="reels">Ver todos</button></div><div class="gyste-reel-shelf" id="home-reel-shelf"></div><p class="muted" id="home-reel-status" role="status">Buscando vídeos…</p></section>';
 }
@@ -2914,7 +2946,7 @@ async function loadHomeReels(valid){
  const symbol=document.createElement("strong"),label=document.createElement("span"),hint=document.createElement("small");
  symbol.textContent="▶";symbol.setAttribute("aria-hidden","true");label.textContent=x.p.content?.trim().slice(0,80)||"Vídeo de Gyste";hint.textContent="Abrir Reel";
  tile.setAttribute("aria-label","Reproducir: "+label.textContent);tile.append(symbol,label,hint);
- tile.onclick=()=>{if(!active()||!confirmNavigationDraft())return;reelFilter=filter;reelLimit=REEL_BATCH;reelVideoKey=x.key;goTab("reels",null,true);};
+ tile.onclick=()=>{if(!active()||!confirmNavigationDraft())return;reelFilter=filter;reelLimit=REEL_BATCH;reelVideoKey=x.key;gysteOpenFromShelf=true;goTab("reels",null,true);};
  host.append(tile);
  }
  status.textContent=entries.length?"Desliza a los lados. Toca un Reel para abrirlo en vertical.":"Todavía no hay vídeos en esta selección.";
@@ -2999,6 +3031,7 @@ ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir
 ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
+ ${contentFirst?`<section class="panel"><button type="button" class="secondary full" id="share-gyste-pilot">↗ Invitar a Gyste (18+)</button><p class="muted" role="status" id="share-gyste-status"></p></section>`:""}
 ${contentFirst?homeFollowedPagesHTML():""}
  ${contentFirst&&page===0?homeReelsHTML():""}
 ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">📰 Páginas y noticias</button><button class="secondary" data-tab="spaces">✧ Espacios</button><button class="secondary" data-tab="stories">⏳ Historias</button><button class="secondary" data-tab="explore">Personas</button></div>`:""}
@@ -3024,7 +3057,7 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 bindPostActions();
-if(contentFirst){void loadHomeCircle(valid);if(page===0)void loadHomeReels(valid);}
+if(contentFirst){void loadHomeCircle(valid);if(page===0)void loadHomeReels(valid);const invite=document.getElementById("share-gyste-pilot");if(invite)invite.onclick=()=>shareGystePilot(invite,document.getElementById("share-gyste-status"));}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
