@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-06-preserve-post-navigation-r82">
+<meta name="gyste-build" content="2026-12-06-saved-upload-navigation-r83">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -759,17 +759,23 @@ function restorePostNavigationDraft(){
   return true;
  }catch{say("No se pudo recuperar el borrador automáticamente. Se conserva en esta sesión; vuelve a Inicio para reintentar.",true);return false;}
 }
-function navigationDraftState(){
+const savedPostUploads=new Map();
+function postUploadNavigationState(uid,media,allow,uploads,locks,jobs){
+ const safe=allow&&uid?uploads.get(uid):null;
+ return {busy:[...jobs].some(id=>id!==safe?.jobId)||Boolean(locks.has(uid)&&!safe),ignoreComposer:!!safe&&safe.media===media};
+}
+function navigationDraftState(allowPostUpload=false){
  const post=document.getElementById("posttext"),media=document.getElementById("media"),msg=document.getElementById("msg"),chatfile=document.getElementById("chatfile"),reel=document.getElementById("reel-upload-status");
- const busy=!!me?.id&&(gysteLogoutBusy||pendingBusy.size>0||publishLocks.has(me.id)||chatSendLocks.has(me.id+":"+chatUser)||reel?.dataset.busy==="true"||profileImageBusy||profileSaveLocks.has(me.id)||feedbackSendLocks.has(me.id)||document.getElementById("business-form")?.dataset.busy==="true"||Boolean(document.getElementById("reel-generate")?.disabled));
+ const uploadNav=postUploadNavigationState(me?.id,media,allowPostUpload,savedPostUploads,publishLocks,pendingBusy);
+ const busy=!!me?.id&&(gysteLogoutBusy||uploadNav.busy||chatSendLocks.has(me.id+":"+chatUser)||reel?.dataset.busy==="true"||profileImageBusy||profileSaveLocks.has(me.id)||feedbackSendLocks.has(me.id)||document.getElementById("business-form")?.dataset.busy==="true"||Boolean(document.getElementById("reel-generate")?.disabled));
  const changedProfile=tab==="profile"&&["display","username","bio"].some(id=>{const f=document.getElementById(id);return f&&f.value!==f.defaultValue;});
  const creatorDraft=tab==="studio"&&["creator-topic","creator-script","creator-caption","reel-scene-text","creator-ai-prompt","creator-ai-import"].some(id=>document.getElementById(id)?.value.trim());
- const text=!!(creatorDraft||changedProfile||businessDraftChanged(document.getElementById("business-form"))||document.getElementById("feedback-body")?.value.trim()||post?.value.trim()||msg?.value.trim()||Array.from(app.querySelectorAll("[data-comment-form] input,[data-editorial-comment-form] textarea")).some(x=>x.value.trim()));
- const files=!!(media?.files?.length||chatfile?.files?.length||voiceDraft||voiceCapture||Number(reel?.dataset.pending||0)>0||(tab==="studio"&&(document.getElementById("reel-generated")?.getAttribute("src")||Number(document.getElementById("reel-background")?.dataset.count||0)>0)));
+ const text=!!(creatorDraft||changedProfile||businessDraftChanged(document.getElementById("business-form"))||document.getElementById("feedback-body")?.value.trim()||(!uploadNav.ignoreComposer&&post?.value.trim())||msg?.value.trim()||Array.from(app.querySelectorAll("[data-comment-form] input,[data-editorial-comment-form] textarea")).some(x=>x.value.trim()));
+ const files=!!((!uploadNav.ignoreComposer&&media?.files?.length)||chatfile?.files?.length||voiceDraft||voiceCapture||Number(reel?.dataset.pending||0)>0||(tab==="studio"&&(document.getElementById("reel-generated")?.getAttribute("src")||Number(document.getElementById("reel-background")?.dataset.count||0)>0)));
  return {busy,text,files};
 }
 function confirmNavigationDraft(keepPost=false){
- const state=navigationDraftState();
+ const state=navigationDraftState(keepPost);
  if(state.busy){say("Hay un envío en curso. Espera a que termine antes de cambiar de sección.",true);return false;}
  if(keepPost&&tab==="feed"&&(state.text||state.files)){
  const other=Boolean(document.getElementById("msg")?.value.trim()||document.getElementById("chatfile")?.files?.length||voiceDraft||voiceCapture||document.getElementById("feedback-body")?.value.trim()||businessDraftChanged(document.getElementById("business-form"))||Array.from(app.querySelectorAll("[data-comment-form] input,[data-editorial-comment-form] textarea")).some(x=>x.value.trim()));
@@ -3233,13 +3239,15 @@ async function paintPending(){
  const b=document.getElementById("pending-link"),uid=me?.id;if(!b||!uid)return;
  try{const jobs=await pendingList(uid);if(b.isConnected&&pendingAccount(uid)){b.hidden=!jobs.length;b.textContent="📤 Archivos pendientes ("+jobs.length+")";}}catch{}
 }
-async function processPending(job,progress,viewActive,existing=false){
- const uid=job.uid,active=()=>pendingAccount(uid)&&viewActive();
+async function processPending(job,progress,viewActive,existing=false,onSaved=null){
+ let detached=false;const uid=job.uid,active=()=>pendingAccount(uid)&&(detached||viewActive());
  return pendingLock(job.id,async()=>{
   if(!active())throw Error("Cuenta cambiada");
   const old=await pendingGet(job.id);
   if(old){if(old.uid!==uid)throw Error("Cuenta incorrecta");job=old;}
   else{if(existing)throw Error("Copia ya retirada");await pendingSave(job);}
+  if(!active())throw Error("Cuenta cambiada");
+  if(job.kind==="post"&&typeof onSaved==="function")detached=onSaved(job)===true;
   void paintPending();
   if(navigator.onLine===false)throw Error("Sin conexión; copia guardada");
   const confirm=j=>j.kind==="post"?confirmPublishedPost(uid,j.id):checkSentMessage(uid,j.row.recipient_id,j.id,j.row.media_path,j.row.media_type);
@@ -3267,7 +3275,7 @@ async function pendingView(){
  shell('<section class="panel"><h2>Archivos pendientes</h2><p class="muted">Cierra y vuelve a abrir Gyste para recuperar las copias guardadas en este dispositivo. Solo se reanuda cuando tú lo decides. Si caduca la transferencia, puede comenzar desde cero. No borres los datos del navegador. En dispositivos compartidos, evita guardar archivos privados.</p><p id="pending-status" role="status"></p><div id="pending-list"></div><button type="button" class="secondary" id="pending-refresh">Actualizar lista</button></section>');
  const host=document.getElementById("pending-list"),status=document.getElementById("pending-status"),refresh=document.getElementById("pending-refresh");
  const active=()=>pendingAccount(uid)&&tab==="pending"&&host.isConnected;
- refresh.onclick=()=>{if(active()&&!pendingBusy.size)void pendingView();};
+ refresh.onclick=()=>{if(active())void pendingView();};
  try{
   const jobs=await pendingList(uid);if(!active())return;
   if(!jobs.length){host.textContent="No tienes archivos pendientes en este dispositivo.";return;}
@@ -3280,7 +3288,7 @@ async function pendingView(){
    const resume=document.createElement("button");resume.type="button";resume.className="primary";resume.textContent="Reanudar";
    const discard=document.createElement("button");discard.type="button";discard.className="secondary";discard.textContent="Cancelar pendiente";
    const feedback=document.createElement("p");feedback.setAttribute("role","status");
-   card.append(title,meta,names,info,resume,discard,feedback);host.append(card);
+   if(pendingBusy.has(job.id)){resume.disabled=discard.disabled=true;feedback.textContent="Envío en curso. Puedes seguir navegando. Actualiza esta lista cuando termine.";}card.append(title,meta,names,info,resume,discard,feedback);host.append(card);
    const removeCard=message=>{if(active()){card.remove();status.textContent=message;if(!host.children.length)host.textContent="No tienes archivos pendientes en este dispositivo.";}};
    resume.onclick=async()=>{if(!active())return;resume.disabled=discard.disabled=true;feedback.textContent="Comprobando conexión…";try{await processPending(job,p=>{if(active())feedback.textContent=p;},active,true);removeCard("Envío confirmado.");}catch{if(active()){let saved=null;try{saved=await pendingGet(job.id);}catch{}if(active()){if(saved?.uid===uid)meta.textContent=gystePendingSummary(saved);feedback.textContent=saved?.uid===uid?(navigator.onLine===false?"Sin conexión. Tu copia local sigue guardada.":"No se confirmó el envío. Tu copia local sigue guardada. Puedes reanudarla."):"No se pudo verificar la copia local. Actualiza la lista antes de volver a enviar.";}}}finally{resume.disabled=discard.disabled=false;}};
    discard.onclick=async()=>{if(!active()||!confirm("¿Cancelar este pendiente y retirar su copia de este dispositivo? Si el envío ya llegó al servidor, seguirá publicado. Puedes eliminar una publicación existente desde tu perfil."))return;resume.disabled=discard.disabled=true;try{await pendingLock(job.id,async()=>{if(!active())throw Error("Cuenta cambiada");const current=await pendingGet(job.id);if(current?.uid===uid)await pendingRemove(job.id);});removeCard("Pendiente retirado de este dispositivo. No se han eliminado publicaciones ni mensajes del servidor.");}catch{if(active())feedback.textContent="No se pudo quitar la copia.";}finally{resume.disabled=discard.disabled=false;}};
@@ -3314,7 +3322,7 @@ async function publish(options={}){
  if(!text&&!files.length)return say("Escribe algo o elige fotos o vídeos.",true);
  if(files.length>MAX_POST_FILES||files.some(f=>postFileMode(f)==="invalid")||files.reduce((n,f)=>n+f.size,0)>MAX_POST_BYTES)
  return say("Selecciona hasta 10 archivos compatibles, con un máximo de 50 MB en total.",true);
- const b=document.getElementById("publish");if(!b||publishLocks.has(me.id)||(b.disabled&&!batch))return {ok:false};
+ const b=document.getElementById("publish");if(publishLocks.has(me.id)){say("Ya hay una publicación en curso. Puedes seguir navegando; consulta Archivos pendientes.",true);return {ok:false};}if(!b||(b.disabled&&!batch))return {ok:false};
  const uid=me.id,space=document.getElementById("postspace")?.value||null;
  const optimize=document.getElementById("post-optimize"),mode=optimize?.value==="original"?"original":optimize?.value==="light"?"light":gysteMediaMode(uid);
  const audience=document.getElementById("audience")?.value||"only_me",members=[...audienceChosen.keys()],bucket=audience==="public"?BUCKET:PRIVATE_BUCKET;
@@ -3359,11 +3367,11 @@ async function publish(options={}){
    if(spacesReady)row.space_id=space;
    const job={id:postId,uid,kind:"post",bucket,files:prepared,transfers:draft.transfers,members,row,created:Date.now()};
    b.textContent="Guardando copia local…";
-   await processPending(job,p=>{if(active())b.textContent=p;},active);
+   await processPending(job,p=>{if(active())b.textContent=p;},active,false,batch?null:saved=>{if(!active()||!pendingAccount(uid)||saved.id!==postId)return false;savedPostUploads.set(uid,{jobId:saved.id,media:mediaInput});return true;});
    postCommitted=true;pendingPostTransfers.delete(mediaInput);
    if(me?.id===uid&&readPostDraft(uid).trim()===text)writePostDraft(uid,"");
    if(batch)return {ok:true};
-   if(active()){sharedPostId=null;say("Publicación compartida.");try{resetFeedPage();await feedView();}catch{say("Publicación guardada. Actualiza Inicio para verla.");}}
+   if(active()){sharedPostId=null;say("Publicación compartida.");try{resetFeedPage();await feedView();}catch{say("Publicación guardada. Actualiza Inicio para verla.");}}else if(pendingAccount(uid))say("Publicación compartida. Puedes verla en Inicio o en tu perfil.");
    return {ok:true};
   }
   for(let i=uploaded.length;i<prepared.length;i++){
@@ -3395,8 +3403,9 @@ async function publish(options={}){
   if(active())gysteFault("publicaciones",e);
   // Se conservan los archivos confirmados y las URL temporales para reintentar el mismo borrador sin duplicarlos.
   if(active())say(videoPreparationError?"Este teléfono no puede abrir uno de los vídeos seleccionados. Usa MP4 con H.264 y AAC. No se ha publicado nada.":preparationError?"No se pudieron preparar las fotos en este teléfono o se superaron los 50 MB. Usa JPG o PNG, o selecciona menos fotos. No se ha publicado nada.":postCommitted?"Publicación guardada; revisa su visibilidad y actualiza Inicio.":insertAttempted?"No se pudo confirmar la publicación. Revisa Inicio antes de volver a compartir.":"No se pudo confirmar el envío. Si se guardó la copia, aparecerá en Archivos pendientes. Si no aparece, conserva esta pantalla y vuelve a intentarlo.",true);
-  if(batch)return {ok:postCommitted,warning:postCommitted};
-   }finally{publishLocks.delete(uid);controls.forEach((c,i)=>c.disabled=previous[i]);if(b.isConnected&&!batch){b.disabled=false;b.textContent="Compartir publicación";}}
+  if(!active()&&pendingAccount(uid)&&savedPostUploads.has(uid))say("No se confirmó la publicación. Consulta Archivos pendientes para recuperar o reanudar el envío.",true);
+   if(batch)return {ok:postCommitted,warning:postCommitted};
+   }finally{savedPostUploads.delete(uid);publishLocks.delete(uid);controls.forEach((c,i)=>c.disabled=previous[i]);if(b.isConnected&&!batch){b.disabled=false;b.textContent="Compartir publicación";}}
 }
 
 // Primero borra la fila protegida por RLS; después intenta limpiar el objeto.
