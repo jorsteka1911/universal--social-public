@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-06-profile-composer-r86">
+<meta name="gyste-build" content="2026-12-07-home-stories-r87">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -767,11 +767,11 @@ function postUploadNavigationState(uid,media,allow,uploads,locks,jobs){
 function navigationDraftState(allowPostUpload=false){
  const post=document.getElementById("posttext"),media=document.getElementById("media"),msg=document.getElementById("msg"),chatfile=document.getElementById("chatfile"),reel=document.getElementById("reel-upload-status");
  const uploadNav=postUploadNavigationState(me?.id,media,allowPostUpload,savedPostUploads,publishLocks,pendingBusy);
- const busy=!!me?.id&&(gysteLogoutBusy||uploadNav.busy||chatSendLocks.has(me.id+":"+chatUser)||reel?.dataset.busy==="true"||profileImageBusy||profileSaveLocks.has(me.id)||feedbackSendLocks.has(me.id)||document.getElementById("business-form")?.dataset.busy==="true"||Boolean(document.getElementById("reel-generate")?.disabled));
+ const busy=!!me?.id&&(gysteLogoutBusy||storyPublishLocks.has(me.id)||uploadNav.busy||chatSendLocks.has(me.id+":"+chatUser)||reel?.dataset.busy==="true"||profileImageBusy||profileSaveLocks.has(me.id)||feedbackSendLocks.has(me.id)||document.getElementById("business-form")?.dataset.busy==="true"||Boolean(document.getElementById("reel-generate")?.disabled));
  const changedProfile=tab==="profile"&&["display","username","bio"].some(id=>{const f=document.getElementById(id);return f&&f.value!==f.defaultValue;});
  const creatorDraft=tab==="studio"&&["creator-topic","creator-script","creator-caption","reel-scene-text","creator-ai-prompt","creator-ai-import"].some(id=>document.getElementById(id)?.value.trim());
- const text=!!(creatorDraft||changedProfile||businessDraftChanged(document.getElementById("business-form"))||document.getElementById("feedback-body")?.value.trim()||(!uploadNav.ignoreComposer&&post?.value.trim())||msg?.value.trim()||Array.from(app.querySelectorAll("[data-comment-form] input,[data-editorial-comment-form] textarea")).some(x=>x.value.trim()));
- const files=!!((!uploadNav.ignoreComposer&&media?.files?.length)||chatfile?.files?.length||voiceDraft||voiceCapture||Number(reel?.dataset.pending||0)>0||(tab==="studio"&&(document.getElementById("reel-generated")?.getAttribute("src")||Number(document.getElementById("reel-background")?.dataset.count||0)>0)));
+ const text=!!(document.getElementById("story-text")?.value.trim()||creatorDraft||changedProfile||businessDraftChanged(document.getElementById("business-form"))||document.getElementById("feedback-body")?.value.trim()||(!uploadNav.ignoreComposer&&post?.value.trim())||msg?.value.trim()||Array.from(app.querySelectorAll("[data-comment-form] input,[data-editorial-comment-form] textarea")).some(x=>x.value.trim()));
+ const files=!!(document.getElementById("story-file")?.files?.length||(!uploadNav.ignoreComposer&&media?.files?.length)||chatfile?.files?.length||voiceDraft||voiceCapture||Number(reel?.dataset.pending||0)>0||(tab==="studio"&&(document.getElementById("reel-generated")?.getAttribute("src")||Number(document.getElementById("reel-background")?.dataset.count||0)>0)));
  return {busy,text,files};
 }
 function confirmNavigationDraft(keepPost=false){
@@ -845,6 +845,7 @@ function timingSummary(){
 function goTab(next,pageId=null,guarded=false){
 if(!guarded&&!confirmNavigationDraft(true))return;
 if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
+ if(next==="stories")selectedHomeStory=pageId||null;
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
 if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
@@ -1611,31 +1612,32 @@ function professionalWorkshop(){
  return `<section class="panel"><h2>Escuela de oficios y artes · Talleres completos</h2><p class="muted">Guías escritas por proyectos, materiales, métodos, ejercicios y control de calidad. Estas guías escritas no sustituyen una demostración filmada por un profesional.</p><label for="pro-group">Área de formación</label><select class="field" id="pro-group">${groups.map(g=>`<option>${esc(g)}</option>`).join("")}</select><div id="pro-list"></div></section>`;
 }
 const STORY_BUCKET="gyste-story-media";
-let storyExpiryTimer=null;
+let storyExpiryTimer=null,selectedHomeStory=null;const storyPublishLocks=new Set();
 function stopStoryTimer(){if(storyExpiryTimer!==null){clearInterval(storyExpiryTimer);storyExpiryTimer=null;}}
 async function storiesView(){
  stopStoryTimer();
- const uid=me.id;
+ const uid=me.id,requestedStory=selectedHomeStory;selectedHomeStory=null;
  const {data,error}=await db.from("gyste_stories").select("id,user_id,content,audience,media_path,media_type,created_at,expires_at").order("created_at",{ascending:false}).limit(80);
  if(tab!=="stories"||me?.id!==uid)return;
  if(error){shell(`<section class="panel"><h2>Historias</h2><p class="error">${esc(error.message)}</p></section>`);return;}
- const items=data||[],ids=[...new Set(items.map(s=>s.user_id))],names={},urls={};
+ const items=(data||[]).filter(s=>Date.parse(s.expires_at)>Date.now()),ids=[...new Set(items.map(s=>s.user_id))],names={},urls={};
  if(ids.length){const {data:p}=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);(p||[]).forEach(x=>names[x.user_id]=x);}
  const paths=items.map(x=>x.media_path).filter(Boolean);
  if(paths.length){const {data:m}=await db.storage.from(STORY_BUCKET).createSignedUrls(paths,60);(m||[]).forEach(x=>{if(x.path&&x.signedUrl)urls[x.path]=x.signedUrl;});}
  if(tab!=="stories"||me?.id!==uid)return;
  shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}</article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
  bindMediaActions();
- document.getElementById("refresh-stories").onclick=storiesView;
+ document.getElementById("refresh-stories").onclick=()=>{if(confirmNavigationDraft())storiesView();};
+ if(requestedStory){const card=Array.from(app.querySelectorAll("[data-story]")).find(n=>n.dataset.story===requestedStory);if(card)card.scrollIntoView({block:"start"});else say("Esta historia ya no está disponible.",true);}
  storyExpiryTimer=setInterval(()=>{if(tab!=="stories"||!document.getElementById("story-form")){stopStoryTimer();return;}app.querySelectorAll("[data-expires]").forEach(n=>{if(Date.parse(n.dataset.expires)<=Date.now())n.remove();});},10000);
  app.querySelectorAll("[data-delete-story]").forEach(b=>b.onclick=async()=>{if(!confirm("¿Eliminar esta historia?"))return;const s=items.find(x=>x.id===b.dataset.deleteStory);if(!s)return;b.disabled=true;const {error}=await db.from("gyste_stories").delete().eq("id",s.id).eq("user_id",uid);if(error){say("No se pudo eliminar.",true);b.disabled=false;return;}if(s.media_path)await db.storage.from(STORY_BUCKET).remove([s.media_path]);say("Historia eliminada.");await storiesView();});
  document.getElementById("story-form").onsubmit=async e=>{
  e.preventDefault();const b=document.getElementById("story-publish"),status=document.getElementById("story-status"),content=document.getElementById("story-text").value.trim(),audience=document.getElementById("story-audience").value,file=document.getElementById("story-file").files[0];
- if(b.disabled||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
- b.disabled=true;let path=null,committed=false;try{const id=crypto.randomUUID();
+ if(b.disabled||storyPublishLocks.has(uid)||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
+ b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false;try{const id=crypto.randomUUID();
  if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
  const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
- }catch(e){if(path&&!committed)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="No se pudo publicar la historia.";}finally{b.disabled=false;}
+ }catch(e){if(path&&!committed)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="No se pudo publicar la historia.";}finally{storyPublishLocks.delete(uid);b.disabled=false;}
  };
 }
 const GYSTE_PAGES=[
@@ -3022,6 +3024,44 @@ const ids=pageFollows(),items=GYSTE_PAGES.filter(p=>ids.has(p[0]));
 if(!items.length)return "";
 return '<section class="panel home-followed" aria-label="Páginas que sigues"><div class="section-heading"><h2>Tus páginas</h2><button class="text-link" data-tab="pages">Ver todas</button></div><div class="shortcut-row">'+items.map(p=>'<button type="button" class="shortcut" data-open-page="'+esc(p[0])+'" title="'+esc(p[2])+'"><span class="shortcut-circle" aria-hidden="true">'+esc(p[1])+'</span><span class="shortcut-label">'+esc(p[2])+'</span></button>').join("")+'</div></section>';
 }
+function groupActiveStories(items,uid,now=Date.now()){
+ const groups=new Map();
+ for(const story of items||[]){if(!story?.id||!story.user_id||!(Date.parse(story.expires_at)>now))continue;if(story.audience==="only_me"&&story.user_id!==uid)continue;const list=groups.get(story.user_id)||[];list.push(story);groups.set(story.user_id,list);}
+ return [...groups.entries()].map(([author,stories])=>({author,stories:stories.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))})).sort((a,b)=>Number(b.author===uid)-Number(a.author===uid)||Date.parse(b.stories[0].created_at)-Date.parse(a.stories[0].created_at));
+}
+function homeStoriesHTML(){return '<section class="panel" aria-label="Historias de 24 horas"><div class="section-heading"><h2>Historias</h2><button class="text-link" data-tab="stories">Ver todas</button></div><div id="home-story-rail" style="display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:3px 1px 9px" aria-label="Historias de usuarios"><button type="button" class="secondary" id="home-story-create" style="flex:0 0 112px;min-height:168px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px"><span class="face lg">'+avatarContent(me)+'</span><span style="font-size:28px;line-height:1">＋</span><strong>Crear historia</strong></button></div><p id="home-story-status" class="muted" role="status" style="font-size:12px;margin:0">Cargando historias…</p></section>'}
+async function loadHomeStories(valid){
+ const uid=me?.id,rail=document.getElementById("home-story-rail"),status=document.getElementById("home-story-status"),create=document.getElementById("home-story-create");
+ if(!uid||!rail||!status||!create)return;
+ const active=()=>valid()&&me?.id===uid&&session?.user?.id===uid&&rail.isConnected;
+ create.onclick=()=>goTab("stories");
+ try{
+ const {data,error}=await db.from("gyste_stories").select("id,user_id,content,audience,media_path,media_type,created_at,expires_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(80);
+ if(!active())return;if(error)throw error;
+ const groups=groupActiveStories(data,uid).slice(0,24);
+ if(!groups.length){status.textContent="Aún no hay historias activas. Comparte un momento.";return;}
+ const ids=groups.map(g=>g.author),people=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);
+ if(!active())return;
+ const profiles=new Map((people.data||[]).map(p=>[p.user_id,p]));
+ const paths=groups.map(g=>g.stories[0]).filter(st=>st.media_path&&st.media_type?.startsWith("image/")).map(st=>st.media_path);
+ let urls=new Map();
+ if(paths.length){try{const signed=await db.storage.from(STORY_BUCKET).createSignedUrls(paths,60);if(!active())return;urls=new Map((signed.data||[]).filter(x=>x.path&&x.signedUrl).map(x=>[x.path,safeMediaUrl(x.signedUrl)]));}catch{}}
+ if(!active())return;
+ for(const g of groups){
+ const st=g.stories[0],person=profiles.get(g.author)||(g.author===uid?me:null);
+ const button=document.createElement("button");button.type="button";button.className="secondary";button.style.cssText="flex:0 0 112px;height:168px;position:relative;overflow:hidden;padding:0;scroll-snap-align:start;border-radius:12px;isolation:isolate;text-align:left;background:var(--panel);color:var(--txt)";
+ const name=g.author===uid?"Tu historia":person?.display_name||"Miembro";
+ button.setAttribute("aria-label","Ver "+name+(g.stories.length>1?", "+g.stories.length+" historias":""));
+ const imageURL=urls.get(st.media_path);if(imageURL){const img=document.createElement("img");img.src=imageURL;img.alt="";img.loading="lazy";img.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1";img.onerror=()=>img.remove();button.append(img);}
+ const face=document.createElement("span");face.className="face";face.style.cssText="position:absolute;top:8px;left:8px;border:2px solid #34c5b3;width:34px;height:34px";face.innerHTML=avatarContent(person||{});button.append(face);
+ const preview=document.createElement("span");preview.style.cssText="position:absolute;inset:46px 8px 40px;display:grid;place-items:center;overflow:hidden;font-size:13px;text-align:center;overflow-wrap:anywhere";
+ if(st.media_type?.startsWith("video/")){preview.textContent="▶ Vídeo";preview.style.fontSize="20px";}else if(!imageURL){preview.textContent=st.content?.slice(0,85)||"Historia";}button.append(preview);
+ const label=document.createElement("span");label.style.cssText="position:absolute;bottom:0;left:0;right:0;padding:16px 8px 8px;background:linear-gradient(transparent,rgba(0,0,0,.92));color:#fff;font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";label.textContent=name+(g.stories.length>1?" · "+g.stories.length:"");button.append(label);
+ button.onclick=()=>{if(!active())return;const latest=g.stories.find(x=>Date.parse(x.expires_at)>Date.now());if(!latest){button.remove();return;}goTab("stories",latest.id);};rail.append(button);
+ }
+ status.textContent="Desliza para ver más historias.";
+ }catch{if(active())status.textContent="No se pudieron cargar las historias. Puedes abrir Ver todas y reintentar.";}
+}
 function homeCircleHTML(){
  return '<section class="panel home-circle-panel" aria-label="Tu círculo"><div class="section-heading"><h2>Tu círculo</h2><button class="text-link" data-tab="explore">Buscar personas</button></div><div id="home-circle" style="display:flex;gap:12px;overflow-x:auto;padding:4px 2px 8px" aria-label="Personas que sigues"></div><p id="home-circle-status" class="muted" role="status" style="font-size:12px;margin:4px 0">Cargando tu círculo…</p></section>';
 }
@@ -3140,6 +3180,7 @@ const composerHTML=postComposerHTML(contentFirst,selectOptions);
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
 shell(`
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
+${contentFirst?homeStoriesHTML():""}
 ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
@@ -3152,7 +3193,7 @@ ${!contentFirst?composerHTML:""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
  bindPostActions();
- if(contentFirst)void loadHomeCircle(valid);
+ if(contentFirst){void loadHomeStories(valid);void loadHomeCircle(valid);}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
