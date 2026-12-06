@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-06-post-video-diagnostics-r84">
+<meta name="gyste-build" content="2026-12-06-large-video-compression-r85">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2960,6 +2960,45 @@ function postPublishValidation(files,text,maxFiles,maxBytes,fileMode){
  return "";
 }
 function postPublishStatus(message,error=false){const node=document.getElementById("post-publish-status");if(node){node.textContent=message;node.className=error?"error":"muted";}if(error)say(message,true);}
+async function compressLargePostVideo(file, active, report=()=>{}) {
+ const limit=50*1048576;
+ if(!file||file.size<=limit||file.size>200*1048576||!['video/mp4','video/webm'].includes(file.type))throw Error('Elige un vídeo MP4 o WebM de entre 50 y 200 MB.');
+ if(typeof MediaRecorder==='undefined'||typeof HTMLMediaElement.prototype.captureStream!=='function')throw Error('Este navegador no permite comprimir vídeo localmente.');
+ const mime=['video/webm;codecs=vp8,opus'].find(t=>MediaRecorder.isTypeSupported(t));
+ if(!mime)throw Error('No hay un codificador compatible.');
+ const video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
+ let source=URL.createObjectURL(file),outURL='',stream,rec,verify,checkStream;
+ const metadata=(v,url)=>new Promise((resolve,reject)=>{let timer;const clean=()=>{clearTimeout(timer);v.removeEventListener('loadedmetadata',ok);v.removeEventListener('error',bad);};const ok=()=>{clean();resolve();},bad=()=>{clean();reject(Error('No se pudo leer el vídeo.'));};v.addEventListener('loadedmetadata',ok);v.addEventListener('error',bad);timer=setTimeout(bad,12000);v.src=url;});
+ try{
+  await metadata(video,source);const duration=video.duration,w=video.videoWidth,h=video.videoHeight;
+  if(!Number.isFinite(duration)||duration<1||duration>180||!w||!h||w*h>1920*1080)throw Error('Compresión disponible para vídeos de hasta 3 minutos y 1080p.');
+  if(!active()||document.hidden)throw Error('Compresión cancelada.');
+  stream=video.captureStream();
+  if(stream.getVideoTracks().length!==1||stream.getAudioTracks().length!==1)throw Error('No se pudo confirmar una pista de vídeo y una de sonido. Se conserva el original.');
+  const videoBits=Math.min(1800000,Math.floor(42*1048576*8/duration)-128000);
+  rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:videoBits,audioBitsPerSecond:128000});
+  const blob=await new Promise((resolve,reject)=>{
+   let chunks=[],size=0,done=false,ended=false,timer,tick;
+   const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);clearInterval(tick);video.removeEventListener('ended',end);if(error)reject(error);else resolve(result);};
+   const end=()=>{ended=true;if(rec.state!=='inactive')rec.stop();};
+   video.addEventListener('ended',end,{once:true});
+   timer=setTimeout(()=>finish(Error('Tiempo de compresión agotado.')),duration*1000+20000);
+   tick=setInterval(()=>{if(!active()||document.hidden)finish(Error('Compresión cancelada.'));else report('Comprimiendo vídeo: '+Math.min(99,Math.floor(100*video.currentTime/duration))+' %');},400);
+   rec.ondataavailable=e=>{if(e.data.size){size+=e.data.size;if(size>limit){finish(Error('El resultado supera 50 MB.'));return;}chunks.push(e.data);}};
+   rec.onerror=()=>finish(Error('No se pudo codificar el vídeo.'));
+   rec.onstop=()=>{if(!ended||!video.ended)return finish(Error('Grabación incompleta.'));finish(null,new Blob(chunks,{type:mime.split(';')[0]}));};
+   try{rec.start(500);video.play().catch(e=>finish(e));}catch(e){finish(e);}
+  });
+  if(!active()||!blob.size||blob.size>limit)throw Error('La compresión no se pudo confirmar.');
+  verify=document.createElement('video');verify.preload='metadata';outURL=URL.createObjectURL(blob);await metadata(verify,outURL);
+  if(!Number.isFinite(verify.duration)){await new Promise((ok,no)=>{const end=()=>{clearTimeout(timer);verify.removeEventListener('durationchange',end);ok();};const timer=setTimeout(()=>{verify.removeEventListener('durationchange',end);no(Error('No se pudo verificar duración.'));},5000);verify.addEventListener('durationchange',end);verify.currentTime=1e8;});verify.currentTime=0;}
+  if(!Number.isFinite(verify.duration)||Math.abs(verify.duration-duration)>0.6||verify.videoWidth!==w||verify.videoHeight!==h)throw Error('No se pudo confirmar la duración y resolución del resultado.');
+  checkStream=verify.captureStream();if(checkStream.getAudioTracks().length!==1||checkStream.getVideoTracks().length!==1)throw Error('No se pudo confirmar el sonido del resultado.');
+  if(!active())throw Error('Compresión cancelada.');
+  return new File([blob],file.name.replace(/\.[^.]+$/,'')+'-gyste.'+(blob.type==='video/mp4'?'mp4':'webm'),{type:blob.type});
+ }finally{if(rec&&rec.state!=='inactive'){try{rec.stop();}catch{}}for(const st of [stream,checkStream])st?.getTracks().forEach(t=>t.stop());for(const v of [video,verify])if(v){v.pause();v.removeAttribute('src');v.load();}URL.revokeObjectURL(source);if(outURL)URL.revokeObjectURL(outURL);}
+}
+function canCompressLargePost(files,videoType,maxBytes){return files.length===1&&files[0].size>maxBytes&&files[0].size<=200*1048576&&!!videoType(files[0]);}
 function postFileMode(f){
  if(!f||!f.size||f.size>MAX_POST_BYTES)return "invalid";
  if(MEDIA_TYPES.includes(f.type))return "direct";
@@ -3053,7 +3092,7 @@ const composerHTML=`<section class="panel composer" id="composer" ${contentFirst
 <label>Publicar en<select id="postspace" class="field" ${spacesReady?"":"disabled"}>${selectOptions}</select></label>
 <label>Quién puede ver esta publicación<select id="audience" class="field"><option value="public" selected>Público · Todos</option><option value="friends">Amigos (seguimiento mutuo)</option><option value="except">Todos excepto…</option><option value="selected">Personas específicas</option><option value="only_me">Solo yo</option></select></label><div id="audience-picker" hidden><label>Buscar personas<input id="audience-search" class="field" placeholder="Nombre o usuario"></label><div id="audience-chosen"></div><div id="audience-results"></div></div><label>Fotos y vídeos (hasta 10 archivos, 50 MB en total)<input id="media" class="field" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm"><span class="media-selection" id="media-selection" aria-live="polite">Puedes seleccionar varias fotos de una vez.</span></label><div id="post-preview" aria-label="Vista previa local de los archivos"></div><label>Optimización de fotos y vídeos<select id="post-optimize" class="field"><option value="auto">Automática según conexión</option><option value="original">Conservar original</option><option value="light">Ligero · ahorrar datos</option></select></label><p id="post-optimize-status" class="muted" role="status">Las fotos JPG se optimizan en el teléfono. Los vídeos cortos compatibles se pueden reducir en modo Ligero; el original se conserva si la prueba falla.</p>
 </div>
-<button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
+<button id="compress-large-post" type="button" class="secondary full" hidden>Comprimir vídeo grande (hasta 200 MB)</button><button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
 ${!spacesReady?'<p class="muted" style="font-size:12px">Los espacios se activarán cuando apliques el archivo SQL. Los estados personales siguen funcionando.</p>':""}
 </section>`;
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
@@ -3080,9 +3119,29 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  document.getElementById("open-creator-studio").onclick=()=>goTab("studio");
  bindAudiencePicker();
  bindPostDraft();
+ const compressionInput=document.getElementById("media"),compressionButton=document.getElementById("compress-large-post");
+ let compressionCancelled=false,compressionRunning=false;
+ const updateCompressionButton=()=>{compressionButton.hidden=!canCompressLargePost(Array.from(compressionInput.files||[]),postVideoType,MAX_POST_BYTES);};
+ compressionButton.onclick=async()=>{
+ if(compressionRunning){compressionCancelled=true;compressionButton.textContent="Cancelando…";return;}
+ const files=Array.from(compressionInput.files||[]),uid=me?.id;if(!uid||session?.user?.id!==uid||publishLocks.has(uid)||!canCompressLargePost(files,postVideoType,MAX_POST_BYTES))return;
+ const original=files[0],publishButton=document.getElementById("publish"),wasDisabled=publishButton.disabled,wasInputDisabled=compressionInput.disabled;
+ if(!confirm("Se creará una copia comprimida en WebM, con menor calidad, para publicarla dentro del límite de 50 MB. El vídeo original seguirá en tu teléfono. ¿Continuar?"))return;
+ compressionRunning=true;compressionCancelled=false;publishLocks.add(uid);compressionInput.disabled=true;publishButton.disabled=true;compressionButton.textContent="Cancelar compresión";
+ const active=()=>!compressionCancelled&&me?.id===uid&&session?.user?.id===uid&&compressionInput.isConnected&&compressionInput.files?.[0]===original;
+ try{
+ postPublishStatus("Preparando compresión local…");
+ const video=await normalizePostVideo(original),result=await compressLargePostVideo(video,active,p=>{if(active())postPublishStatus(p);});
+ if(!active()||result.size>MAX_POST_BYTES||!result.size)throw Error("Compresión no confirmada.");
+ const transfer=new DataTransfer();transfer.items.add(result);compressionInput.files=transfer.files;
+ compressionInput.dispatchEvent(new Event("change"));
+ postPublishStatus("Vídeo comprimido a "+(result.size/1048576).toFixed(2)+" MB. Revisa la vista previa y pulsa Compartir publicación.");
+ }catch(error){if(compressionInput.isConnected&&me?.id===uid)postPublishStatus((compressionCancelled?"Compresión cancelada.":error.message||"No se pudo comprimir.")+" Se conserva la selección original.",true);}
+ finally{compressionRunning=false;publishLocks.delete(uid);if(compressionInput.isConnected){compressionInput.disabled=wasInputDisabled;publishButton.disabled=wasDisabled;compressionButton.textContent="Comprimir vídeo grande (hasta 200 MB)";updateCompressionButton();}}
+ };
  document.getElementById("media").onchange=e=>{
  const files=Array.from(e.target.files||[]),bytes=files.reduce((n,f)=>n+f.size,0);postPublishStatus(postPublishValidation(files,document.getElementById("posttext").value.trim(),MAX_POST_FILES,MAX_POST_BYTES,postFileMode)||"Archivos seleccionados. Pulsa Compartir publicación.");
- renderPostPreviews(files);if(files.length)document.getElementById("publish")?.scrollIntoView({block:"center",behavior:"auto"});
+ updateCompressionButton();if(!compressionButton.hidden)postPublishStatus("Este vídeo supera 50 MB. Pulsa Comprimir vídeo grande para preparar una copia de hasta 50 MB (máximo 3 minutos, 1080p, con audio y navegador compatible).");renderPostPreviews(files);if(files.length)document.getElementById("publish")?.scrollIntoView({block:"center",behavior:"auto"});
  document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":files.some(f=>postFileMode(f)==="normalize_video")?" · Se verificará el formato del vídeo.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 restorePostNavigationDraft();
