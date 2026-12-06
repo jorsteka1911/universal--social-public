@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-06-saved-upload-navigation-r83">
+<meta name="gyste-build" content="2026-12-06-post-video-diagnostics-r84">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2935,9 +2935,35 @@ async function gysteOptimizeVideo(file,mode,active,report){
  finally{if(recorder&&recorder.state!=="inactive"){try{recorder.stop();}catch{}}stream?.getTracks().forEach(t=>t.stop());for(const v of [video,verify])if(v){v.pause();v.removeAttribute("src");v.load();}if(source)URL.revokeObjectURL(source);if(resultURL)URL.revokeObjectURL(resultURL);}
 }
 
+function postVideoType(file){
+ if(!file)return "";
+ const type=String(file.type||"").toLowerCase();
+ if(type==="video/mp4"||type==="video/webm")return type;
+ if(type!==""&&type!=="application/octet-stream")return "";
+ return /\.mp4$/i.test(file.name||"")?"video/mp4":/\.webm$/i.test(file.name||"")?"video/webm":"";
+}
+async function normalizePostVideo(file){
+ const type=postVideoType(file);if(!type)throw Error("Formato de vídeo no admitido");
+ if(file.type===type)return file;
+ const bytes=new Uint8Array(await file.slice(0,32).arrayBuffer());
+ const mp4=bytes.length>=12&&bytes[4]===102&&bytes[5]===116&&bytes[6]===121&&bytes[7]===112;
+ const webm=bytes.length>=4&&bytes[0]===0x1a&&bytes[1]===0x45&&bytes[2]===0xdf&&bytes[3]===0xa3;
+ if(type==="video/mp4"&&!mp4||type==="video/webm"&&!webm)throw Error("El archivo no coincide con su extensión");
+ return new File([file],file.name,{type,lastModified:file.lastModified});
+}
+function postPublishValidation(files,text,maxFiles,maxBytes,fileMode){
+ if(!text&&!files.length)return "Escribe algo o elige fotos o vídeos.";
+ if(files.length>maxFiles)return "Selecciona un máximo de "+maxFiles+" archivos.";
+ if(files.some(f=>!f||!f.size))return "Hay un archivo vacío. Retíralo y vuelve a elegirlo.";
+ if(files.reduce((n,f)=>n+f.size,0)>maxBytes)return "Los archivos superan el límite de "+Math.floor(maxBytes/1048576)+" MB. Reduce el tamaño del vídeo o elige uno más corto.";
+ if(files.some(f=>fileMode(f)==="invalid"))return "Formato no admitido. Utiliza vídeos MP4 o WebM, o imágenes compatibles.";
+ return "";
+}
+function postPublishStatus(message,error=false){const node=document.getElementById("post-publish-status");if(node){node.textContent=message;node.className=error?"error":"muted";}if(error)say(message,true);}
 function postFileMode(f){
  if(!f||!f.size||f.size>MAX_POST_BYTES)return "invalid";
  if(MEDIA_TYPES.includes(f.type))return "direct";
+ if(postVideoType(f))return "normalize_video";
  return chatPhotoCompatibility(f)!=="none"?"convert":"invalid";
 }
 function renderPostPreviews(files){
@@ -3027,7 +3053,7 @@ const composerHTML=`<section class="panel composer" id="composer" ${contentFirst
 <label>Publicar en<select id="postspace" class="field" ${spacesReady?"":"disabled"}>${selectOptions}</select></label>
 <label>Quién puede ver esta publicación<select id="audience" class="field"><option value="public" selected>Público · Todos</option><option value="friends">Amigos (seguimiento mutuo)</option><option value="except">Todos excepto…</option><option value="selected">Personas específicas</option><option value="only_me">Solo yo</option></select></label><div id="audience-picker" hidden><label>Buscar personas<input id="audience-search" class="field" placeholder="Nombre o usuario"></label><div id="audience-chosen"></div><div id="audience-results"></div></div><label>Fotos y vídeos (hasta 10 archivos, 50 MB en total)<input id="media" class="field" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm"><span class="media-selection" id="media-selection" aria-live="polite">Puedes seleccionar varias fotos de una vez.</span></label><div id="post-preview" aria-label="Vista previa local de los archivos"></div><label>Optimización de fotos y vídeos<select id="post-optimize" class="field"><option value="auto">Automática según conexión</option><option value="original">Conservar original</option><option value="light">Ligero · ahorrar datos</option></select></label><p id="post-optimize-status" class="muted" role="status">Las fotos JPG se optimizan en el teléfono. Los vídeos cortos compatibles se pueden reducir en modo Ligero; el original se conserva si la prueba falla.</p>
 </div>
-<button id="publish" class="primary full">Compartir publicación</button><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
+<button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
 ${!spacesReady?'<p class="muted" style="font-size:12px">Los espacios se activarán cuando apliques el archivo SQL. Los estados personales siguen funcionando.</p>':""}
 </section>`;
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
@@ -3055,9 +3081,9 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  bindAudiencePicker();
  bindPostDraft();
  document.getElementById("media").onchange=e=>{
- const files=Array.from(e.target.files||[]),bytes=files.reduce((n,f)=>n+f.size,0);
+ const files=Array.from(e.target.files||[]),bytes=files.reduce((n,f)=>n+f.size,0);postPublishStatus(postPublishValidation(files,document.getElementById("posttext").value.trim(),MAX_POST_FILES,MAX_POST_BYTES,postFileMode)||"Archivos seleccionados. Pulsa Compartir publicación.");
  renderPostPreviews(files);if(files.length)document.getElementById("publish")?.scrollIntoView({block:"center",behavior:"auto"});
- document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":""):"Puedes seleccionar varias fotos de una vez.";
+ document.getElementById("media-selection").textContent=files.length?files.length+" archivo(s) · "+(bytes/1024/1024).toFixed(1)+" MB"+(files.length>MAX_POST_FILES||bytes>MAX_POST_BYTES?" · Supera el límite":files.some(f=>postFileMode(f)==="invalid")?" · Hay formatos no admitidos. Usa JPG, PNG, WebP o MP4.":files.some(f=>postFileMode(f)==="convert")?" · Se intentará convertir las fotos compatibles a JPG antes de publicar.":files.some(f=>postFileMode(f)==="normalize_video")?" · Se verificará el formato del vídeo.":""):"Puedes seleccionar varias fotos de una vez.";
  };
 restorePostNavigationDraft();
  bindPostActions();
@@ -3319,9 +3345,7 @@ async function publish(options={}){
  const textInput=document.getElementById("posttext"),mediaInput=document.getElementById("media");if(!me?.id||!textInput||!mediaInput)return {ok:false};
  const text=textInput.value.trim();
  const files=batch?[options.reelFile]:Array.from(mediaInput.files||[]);
- if(!text&&!files.length)return say("Escribe algo o elige fotos o vídeos.",true);
- if(files.length>MAX_POST_FILES||files.some(f=>postFileMode(f)==="invalid")||files.reduce((n,f)=>n+f.size,0)>MAX_POST_BYTES)
- return say("Selecciona hasta 10 archivos compatibles, con un máximo de 50 MB en total.",true);
+ const validation=postPublishValidation(files,text,MAX_POST_FILES,MAX_POST_BYTES,postFileMode);if(validation){postPublishStatus(validation,true);return {ok:false};}
  const b=document.getElementById("publish");if(publishLocks.has(me.id)){say("Ya hay una publicación en curso. Puedes seguir navegando; consulta Archivos pendientes.",true);return {ok:false};}if(!b||(b.disabled&&!batch))return {ok:false};
  const uid=me.id,space=document.getElementById("postspace")?.value||null;
  const optimize=document.getElementById("post-optimize"),mode=optimize?.value==="original"?"original":optimize?.value==="light"?"light":gysteMediaMode(uid);
@@ -3329,7 +3353,7 @@ async function publish(options={}){
  if(!["public","friends","selected","except","only_me"].includes(audience))return say("Selecciona una audiencia válida.",true);
  if(["selected","except"].includes(audience)&&!members.length)return say("Elige al menos una persona.",true);
  const active=()=>me?.id===uid&&b.isConnected&&document.getElementById("publish")===b;
- publishLocks.add(uid);b.disabled=true;b.textContent="Publicando…";
+ publishLocks.add(uid);b.disabled=true;b.textContent="Publicando…";postPublishStatus("Preparando publicación…");
  const controls=[textInput,mediaInput,optimize,document.getElementById("postspace"),document.getElementById("audience"),document.getElementById("audience-search"),...document.querySelectorAll("#audience-chosen button,#audience-results button")].filter(Boolean),previous=controls.map(c=>c.disabled);
  controls.forEach(c=>c.disabled=true);
  let draft=pendingPostTransfers.get(mediaInput);
@@ -3337,7 +3361,7 @@ async function publish(options={}){
  const same=draft&&draft.signature===signature&&draft.files.length===files.length&&files.every((f,i)=>f===draft.files[i]);
  if(!same){draft={signature,files,postId:crypto.randomUUID(),prepared:null,uploaded:[],transfers:[],insertAttempted:false};pendingPostTransfers.set(mediaInput,draft);}
  const postId=draft.postId,uploaded=draft.uploaded;
- let postCommitted=false,insertAttempted=draft.insertAttempted,preparationError=false,videoPreparationError=false;
+ let postCommitted=false,insertAttempted=draft.insertAttempted,preparationError=false,videoPreparationError=false,stage="preparación de archivos";
  try{
   if(!draft.prepared){
   const prepared=[];
@@ -3346,10 +3370,12 @@ async function publish(options={}){
    if(postFileMode(original)==="convert"||original.type.startsWith("image/")){
     b.textContent="Preparando foto "+(i+1)+" de "+files.length+"…";
     try{prepared.push(await gysteOptimizePhoto(original,mode,postFileMode(original)==="convert"));}catch{preparationError=true;throw Error("Conversión no disponible");}
-   }else if(original.type.startsWith("video/")){
-    b.textContent="Comprobando vídeo "+(i+1)+" de "+files.length+"…";const result=await probeLocalVideo(original);
+   }else if(postVideoType(original)){
+    b.textContent="Comprobando vídeo "+(i+1)+" de "+files.length+"…";postPublishStatus(b.textContent);
+    let video;try{video=await normalizePostVideo(original);}catch{videoPreparationError=true;throw Error("Vídeo incompatible");}
+    const result=await probeLocalVideo(video);
     if(result==="unsupported"){videoPreparationError=true;throw Error("Vídeo incompatible");}
-    prepared.push(await gysteOptimizeVideo(original,mode,active,p=>{if(active())b.textContent=p;}));
+    prepared.push(await gysteOptimizeVideo(video,mode,active,p=>{if(active()){b.textContent=p;postPublishStatus(p);}}));
    }else prepared.push(original);
   }
   if(!active())throw Error("Sección cerrada");
@@ -3366,8 +3392,8 @@ async function publish(options={}){
    const row={id:postId,content:text,user_id:uid,audience,media_url:url,media_type:first.type,media_path:first.path};
    if(spacesReady)row.space_id=space;
    const job={id:postId,uid,kind:"post",bucket,files:prepared,transfers:draft.transfers,members,row,created:Date.now()};
-   b.textContent="Guardando copia local…";
-   await processPending(job,p=>{if(active())b.textContent=p;},active,false,batch?null:saved=>{if(!active()||!pendingAccount(uid)||saved.id!==postId)return false;savedPostUploads.set(uid,{jobId:saved.id,media:mediaInput});return true;});
+   stage="guardar copia local";b.textContent="Guardando copia local…";postPublishStatus(b.textContent);
+   await processPending(job,p=>{if(active()){stage=p.startsWith("Confirmando")?"confirmación del servidor":"subida del archivo";b.textContent=p;postPublishStatus(p);}},active,false,batch?null:saved=>{if(!active()||!pendingAccount(uid)||saved.id!==postId)return false;savedPostUploads.set(uid,{jobId:saved.id,media:mediaInput});stage="subida del archivo";postPublishStatus("Copia guardada. Puedes cambiar de sección durante el envío.");return true;});
    postCommitted=true;pendingPostTransfers.delete(mediaInput);
    if(me?.id===uid&&readPostDraft(uid).trim()===text)writePostDraft(uid,"");
    if(batch)return {ok:true};
@@ -3402,7 +3428,7 @@ async function publish(options={}){
  }catch(e){
   if(active())gysteFault("publicaciones",e);
   // Se conservan los archivos confirmados y las URL temporales para reintentar el mismo borrador sin duplicarlos.
-  if(active())say(videoPreparationError?"Este teléfono no puede abrir uno de los vídeos seleccionados. Usa MP4 con H.264 y AAC. No se ha publicado nada.":preparationError?"No se pudieron preparar las fotos en este teléfono o se superaron los 50 MB. Usa JPG o PNG, o selecciona menos fotos. No se ha publicado nada.":postCommitted?"Publicación guardada; revisa su visibilidad y actualiza Inicio.":insertAttempted?"No se pudo confirmar la publicación. Revisa Inicio antes de volver a compartir.":"No se pudo confirmar el envío. Si se guardó la copia, aparecerá en Archivos pendientes. Si no aparece, conserva esta pantalla y vuelve a intentarlo.",true);
+  if(active())postPublishStatus(videoPreparationError?"Este teléfono no puede abrir uno de los vídeos seleccionados. Usa MP4 con H.264 y AAC. No se ha publicado nada.":preparationError?"No se pudieron preparar las fotos en este teléfono o se superaron los 50 MB. Usa JPG o PNG, o selecciona menos fotos. No se ha publicado nada.":postCommitted?"Publicación guardada; revisa su visibilidad y actualiza Inicio.":insertAttempted?"No se pudo confirmar la publicación. Revisa Inicio antes de volver a compartir.":"No se pudo completar: "+stage+". Si aparece en Archivos pendientes, reanuda desde allí. Si no aparece, conserva la selección y vuelve a intentarlo.",true);
   if(!active()&&pendingAccount(uid)&&savedPostUploads.has(uid))say("No se confirmó la publicación. Consulta Archivos pendientes para recuperar o reanudar el envío.",true);
    if(batch)return {ok:postCommitted,warning:postCommitted};
    }finally{savedPostUploads.delete(uid);publishLocks.delete(uid);controls.forEach((c,i)=>c.disabled=previous[i]);if(b.isConnected&&!batch){b.disabled=false;b.textContent="Compartir publicación";}}
