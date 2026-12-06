@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-05-push-r78">
+<meta name="gyste-build" content="2026-12-06-letters-r79">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -616,7 +616,7 @@ const d=new Date(s);
 return Number.isNaN(d.getTime())?"":d.toLocaleString("es-ES",{dateStyle:"short",timeStyle:"short"});
 };
 
-function initials(name){return String(name||"G").trim().slice(0,1).toUpperCase();}
+function initials(name){return Array.from(String(name||"G").normalize("NFKC").trim())[0]?.toUpperCase()||"G";}
 const PROFILE_BUCKET="gyste-profile-images";
 const PROFILE_MAX_BYTES=5*1024*1024;
 let profileImageBusy=false;
@@ -2478,8 +2478,8 @@ async function sendPostDialog(id){
  d.innerHTML='<form method="dialog"><h3>Enviar publicación</h3><label>Buscar persona por nombre o usuario<input class="field" id="sendpost-search" placeholder="Escribe al menos dos letras" autocomplete="off"></label><div id="sendpost-results" aria-live="polite"></div><label>Mensaje opcional<textarea class="field" maxlength="4000" id="sendpost-note"></textarea></label><p id="sendpost-status" role="status"></p><button class="secondary" value="cancel">Cerrar</button></form>';
  document.body.appendChild(d);d.addEventListener("close",()=>d.remove(),{once:true});d.showModal();
  const search=d.querySelector("#sendpost-search"),results=d.querySelector("#sendpost-results"),status=d.querySelector("#sendpost-status");let serial=0,busy=false;
- search.oninput=async()=>{const n=++serial,q=search.value.trim().replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%_,]/g,"");results.replaceChildren();if(q.length<2)return;results.textContent="Buscando…";
- const [a,b]=await Promise.all([db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name","%"+q+"%").neq("user_id",me.id).limit(20),db.from("gyste_profiles").select("user_id,display_name,username").ilike("username","%"+q+"%").neq("user_id",me.id).limit(20)]);
+ search.oninput=async()=>{const n=++serial,q=search.value.normalize("NFKC").trim().replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%_,]/g,"");results.replaceChildren();if(q.length<2)return;results.textContent="Buscando…";
+ const [a,b]=await Promise.all([db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name_plain","%"+q+"%").neq("user_id",me.id).limit(20),db.from("gyste_profiles").select("user_id,display_name,username").ilike("username","%"+q+"%").neq("user_id",me.id).limit(20)]);
  if(n!==serial||!d.isConnected)return;results.replaceChildren();if(a.error&&b.error){results.textContent="No se pudo buscar.";return;}
  const members=[...new Map([...(a.data||[]),...(b.data||[])].map(p=>[p.user_id,p])).values()];
  if(!members.length){results.textContent="No se encontraron personas.";return;}
@@ -3061,7 +3061,7 @@ function bindAudiencePicker(){
  const editable=()=>me?.id===uid&&mode.isConnected&&!mode.disabled&&!publishLocks.has(uid);
  const draw=()=>{const node=document.getElementById("audience-chosen");node.replaceChildren();for(const [id,name] of audienceChosen){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=name+" ×";b.onclick=()=>{if(!editable())return;audienceChosen.delete(id);draw();};node.append(b);}};
  mode.onchange=()=>{picker.hidden=!["selected","except"].includes(mode.value);};
- search.oninput=async()=>{if(!editable())return;const n=++serial,q=search.value.trim().replace(/[%_,]/g,""),out=document.getElementById("audience-results");out.replaceChildren();if(q.length<2)return;const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name","%"+q+"%").neq("user_id",me.id).limit(20);if(n!==serial||!out.isConnected||!editable())return;if(error){out.textContent="No se pudo buscar.";return;}for(const p of data||[]){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=(p.display_name||"Miembro")+" @"+(p.username||"");b.onclick=()=>{if(!editable()||audienceChosen.size>=100)return;audienceChosen.set(p.user_id,b.textContent);draw();};out.append(b);}};
+ search.oninput=async()=>{if(!editable())return;const n=++serial,q=search.value.normalize("NFKC").trim().replace(/[%_,]/g,""),out=document.getElementById("audience-results");out.replaceChildren();if(q.length<2)return;const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name_plain","%"+q+"%").neq("user_id",me.id).limit(20);if(n!==serial||!out.isConnected||!editable())return;if(error){out.textContent="No se pudo buscar.";return;}for(const p of data||[]){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=(p.display_name||"Miembro")+" @"+(p.username||"");b.onclick=()=>{if(!editable()||audienceChosen.size>=100)return;audienceChosen.set(p.user_id,b.textContent);draw();};out.append(b);}};
 }
 
 let gysteTusLoading=null;
@@ -3588,7 +3588,7 @@ async function searchPostsView(){
  more.hidden=items.length<state.limit||state.limit>=150;bindPostActions();bindSpaceButtons();
  }catch{if(valid())box.textContent="No se pudo completar la búsqueda. Pulsa Buscar para reintentar.";}
 }
-function peopleSearchKey(value){return String(value||"").toLocaleLowerCase("es").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
+function peopleSearchKey(value){return String(value||"").normalize("NFKD").toLocaleLowerCase("es").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
 function peopleSearchDistance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=next;}return prev[b.length];}
 function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSearchKey(p.display_name),peopleSearchKey(p.username)];if(!q)return 0;if(names.includes(q))return 100;if(names.some(n=>n.startsWith(q)))return 80;if(names.some(n=>n.includes(q)))return 60;const words=q.split(" "),parts=names.flatMap(n=>n.split(" "));return words.every(w=>parts.some(v=>v.startsWith(w)||(w.length>=4&&peopleSearchDistance(w,v)<=1)))?40:0;}
 async function exploreView(){
@@ -3601,7 +3601,7 @@ const syncPeopleSearchMode=()=>{const active=Boolean(input.value.trim());if(disc
 input.addEventListener("input",syncPeopleSearchMode);input.addEventListener("search",syncPeopleSearchMode);syncPeopleSearchMode();
 let serial=0,timer=null,offset=0;const size=30,valid=()=>tab==="explore"&&me?.id===uid&&input.isConnected;
 async function search(append=false){
- const n=++serial,term=input.value.trim().replace(/^@/,"").replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%,]/g,"").trim();
+ const n=++serial,term=input.value.normalize("NFKC").trim().replace(/^@/,"").replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%,]/g,"").trim();
  if(!valid())return;
  if(!append){offset=0;box.replaceChildren();profiles=[];}
  more.hidden=true;
@@ -3614,7 +3614,7 @@ async function search(append=false){
  let query=base();
  for(const word of words){
  const variants=[...new Set([word,word.replace(/y/gi,"i"),word.replace(/i/gi,"y")])];
- const filters=variants.flatMap(v=>{const pattern=v.replace(/_/g,"\\_");return ["display_name.ilike.%"+pattern+"%","username.ilike.%"+pattern+"%"];});
+ const filters=variants.flatMap(v=>{const pattern=v.replace(/_/g,"\\_");return ["display_name_plain.ilike.%"+pattern+"%","username.ilike.%"+pattern+"%"];});
  query=query.or(filters.join(","));
  }
  const {data,error}=await query.range(offset,offset+size-1);
@@ -3775,6 +3775,25 @@ function bindProfileMosaic(box,filters,valid){
  const showPosts=document.getElementById("profile-show-publications");if(showPosts)showPosts.addEventListener("click",()=>setMode("list"));
 }
 function profilePostMatches(p,kind){const items=postMediaItems(p);return kind==="all"||(kind==="photos"&&items.some(m=>m.type?.startsWith("image/")))||(kind==="videos"&&items.some(m=>m.type?.startsWith("video/")))||(kind==="text"&&!items.length&&!p.repost_of&&Boolean(p.content?.trim()));}
+function gysteLetterStyle(value,style){
+ const plain=String(value??"").normalize("NFKC");
+ const ranges={bold:[0x1D400,0x1D41A],script:[0x1D4D0,0x1D4EA],modern:[0x1D5D4,0x1D5EE],gothic:[0x1D56C,0x1D586],italic:[0x1D468,0x1D482],circle:[0x24B6,0x24D0]};
+ if(style==="normal")return plain;
+ const pair=ranges[style];if(!Array.isArray(pair))return plain;
+ return Array.from(plain,c=>{const n=c.codePointAt(0);return n>=65&&n<=90?String.fromCodePoint(pair[0]+n-65):n>=97&&n<=122?String.fromCodePoint(pair[1]+n-97):c;}).join("");
+}
+function bindGysteLetters(){
+ const field=document.getElementById("display"),panel=document.getElementById("gyste-letter-styles"),preview=document.getElementById("gyste-letter-preview"),status=document.getElementById("gyste-letter-status");
+ if(!field||!panel||!preview||!status)return;
+ const styles=[["normal","Normal"],["script","Elegante"],["bold","Negrita"],["modern","Moderna"],["gothic","Gótica"],["italic","Cursiva"],["circle","Círculos"]];
+ let chosen=null;
+ function draw(){preview.replaceChildren();for(const [key,label] of styles){const b=document.createElement("button"),title=document.createElement("span"),sample=document.createElement("span"),value=gysteLetterStyle(field.value,key);
+ b.type="button";b.className="secondary";b.style.cssText="display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:4px;text-align:left;overflow-wrap:anywhere";
+ title.textContent=label;title.style.fontSize="12px";sample.textContent=value||"Tu nombre";sample.style.fontSize="18px";b.append(title,sample);b.setAttribute("aria-pressed",String(chosen===key));b.disabled=field.disabled||!value.trim()||value.length>60;
+ b.onclick=()=>{if(field.disabled||!value.trim()||value.length>60)return;field.value=value;chosen=key;status.textContent="Estilo seleccionado: "+label+". Pulsa Guardar cambios para aplicarlo.";draw();};preview.append(b);}}
+ field.addEventListener("input",()=>{chosen=null;status.textContent="Elige un estilo. Las tildes y la ñ se conservan; tu @usuario no cambia.";if(panel.open)draw();});
+ panel.addEventListener("toggle",()=>{if(panel.open)draw();});if(panel.open)draw();
+}
 async function profileView(){
 const uid=me?.id;if(!uid)return;const valid=()=>tab==="profile"&&me?.id===uid;
 const {data:p,error}=await db.from("gyste_profiles").select("*").eq("user_id",uid).single();
@@ -3802,6 +3821,7 @@ ${[ ["avatar","Foto de perfil",p?.avatar_url], ["cover","Foto de portada",p?.cov
 <div id="profile-photo-status" class="profile-photo-status" role="status" aria-live="polite"></div>
 </div>
 <label>Nombre visible<input id="display" class="field" maxlength="60" value="${esc(p?.display_name||"")}"></label>
+<details id="gyste-letter-styles" style="border:1px solid var(--line);border-radius:12px;padding:12px"><summary>✨ Estilos de letras para tu nombre</summary><p class="muted" id="gyste-letter-status" role="status">Elige un estilo. Las tildes y la ñ se conservan; tu @usuario no cambia.</p><div id="gyste-letter-preview" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"></div><small class="muted">Después pulsa Guardar cambios. Algunos dispositivos pueden mostrar las letras de otra forma.</small></details>
 <label>Nombre de usuario<input id="username" class="field" maxlength="30" value="${esc(p?.username||"")}"></label>
 <label>Biografía<textarea id="bio" class="field" maxlength="300">${esc(p?.bio||"")}</textarea></label>
 <div class="profile-actions"><button class="secondary" data-tab="appearance">🎨 Personalizar fondo</button><button class="secondary" data-tab="business">🏪 Mi negocio</button><button class="secondary" data-tab="saved">🔖 Guardados</button><button id="saveprofile" class="primary">Guardar cambios</button><button class="secondary" id="logout">Salir de mi cuenta</button></div>
@@ -3813,6 +3833,7 @@ let peopleRequest=0;
 app.querySelectorAll("[data-profile-people]").forEach(b=>b.onclick=async event=>{event.preventDefault();event.stopPropagation();const request=++peopleRequest;const isFollowing=b.dataset.profilePeople==="following";const label=isFollowing?"Personas que sigues":"Tus seguidores";const active=()=>valid()&&peopleDialog.isConnected&&peopleDialog.open&&request===peopleRequest;peoplePanel.textContent="Cargando "+label.toLowerCase()+"…";if(!peopleDialog.open)peopleDialog.showModal();try{const col=isFollowing?"followed_id":"follower_id";const rel=await db.from("gyste_follows").select(col).eq(isFollowing?"follower_id":"followed_id",uid).limit(100);if(!active())return;if(rel.error)throw rel.error;const ids=[...new Set((rel.data||[]).map(x=>x[col]))];if(!ids.length){peoplePanel.textContent=isFollowing?"Todavía no sigues a nadie.":"Todavía no tienes seguidores.";return;}const result=await db.from("gyste_profiles").select("user_id,display_name,username").in("user_id",ids);if(!active())return;if(result.error)throw result.error;peoplePanel.innerHTML="<h3>"+label+"</h3>"+(result.data||[]).map(person=>`<div class="userrow"><button type="button" class="secondary full" data-person-id="${esc(person.user_id)}">${esc(person.display_name||person.username||"Miembro")}</button></div>`).join("")+((result.data||[]).length<ids.length?"<p>Algunos perfiles no están disponibles.</p>":"")+(ids.length===100?"<p>Mostrando hasta 100 personas.</p>":"");peoplePanel.querySelectorAll("[data-person-id]").forEach(btn=>btn.onclick=()=>{peopleDialog.close();openMemberProfile(btn.dataset.personId);});}catch(e){if(active())peoplePanel.textContent="No se pudo cargar la lista. Cierra esta ventana y vuelve a intentarlo.";}}); 
 const retryProfilePosts=document.getElementById("retry-profile-posts");if(retryProfilePosts)retryProfilePosts.onclick=()=>profileView();
 document.getElementById("saveprofile").onclick=saveProfile;
+bindGysteLetters();
 document.getElementById("profile-change-password").onclick=async e=>{
  const button=e.currentTarget, uid=session?.user?.id, email=session?.user?.email;
  const status=document.getElementById("profile-password-status");
@@ -4227,10 +4248,10 @@ async function messagesView(page=0){
    panel.insertBefore(finder,panel.children[2]||null);
    let searchSerial=0;
    document.getElementById("chatfind").addEventListener("input",async function(){
-    const q=this.value.trim();const results=document.getElementById("chatresults");const serial=++searchSerial;
+    const q=this.value.normalize("NFKC").trim();const results=document.getElementById("chatresults");const serial=++searchSerial;
     if(q.length<2){results.textContent="";return;}
     results.textContent="Buscando…";
-    const {data:people,error:searchError}=await db.from("gyste_profiles").select("user_id,display_name").ilike("display_name","%"+q.replace(/[%_,]/g,"")+"%").neq("user_id",me.id).limit(15);
+    const {data:people,error:searchError}=await db.from("gyste_profiles").select("user_id,display_name").ilike("display_name_plain","%"+q.replace(/[%_,]/g,"")+"%").neq("user_id",me.id).limit(15);
     if(serial!==searchSerial||!valid()||!results.isConnected)return;
     results.replaceChildren();
     if(searchError){results.textContent="No se pudo buscar: "+searchError.message;return;}
