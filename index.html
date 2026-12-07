@@ -3524,7 +3524,7 @@ async function search(append=false){
  const n=++serial,term=input.value.trim().replace(/^@/,"").replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%,]/g,"").trim();
  if(!valid())return;
  if(!append){offset=0;box.replaceChildren();profiles=[];}
- more.hidden=true;
+ more.hidden=true;more.textContent="Ver más";more.onclick=()=>search(true);
  if(input.value.trim()&&term.length<2){status.textContent="Escribe al menos dos letras o números.";return;}
  status.textContent="Buscando…";
  try{
@@ -3543,7 +3543,7 @@ async function search(append=false){
  box.innerHTML=peopleHTML(profiles);bindPeople();
  status.textContent=profiles.length?profiles.length+" personas encontradas":"No se encontraron personas.";
  more.hidden=batch.length<size;
- }catch{if(valid()&&n===serial){status.textContent="No se pudo buscar. Comprueba la conexión y vuelve a intentarlo.";more.hidden=false;}}
+ }catch{if(valid()&&n===serial){status.textContent="No se pudo buscar. Comprueba la conexión y vuelve a intentarlo.";more.hidden=false;more.textContent="Reintentar";more.onclick=()=>search(append);}}
 }
 input.oninput=()=>{clearTimeout(timer);++serial;offset=0;profiles=[];box.replaceChildren();more.hidden=true;status.textContent="Buscando…";timer=setTimeout(()=>search(),300);};
 more.onclick=()=>search(true);
