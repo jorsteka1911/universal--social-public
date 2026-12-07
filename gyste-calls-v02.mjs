@@ -11,7 +11,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
   const c=call;const busy=!!c||opening;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
   local.hidden=!c?.stream?.getVideoTracks().length;remote.hidden=!remote.srcObject;extra.hidden=!extra.srcObject;
-  add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
+  add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&!c?.guest&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
   pick.hidden=add.hidden||!c?.picking;approve.hidden=deny.hidden=!c?.proposal;
  }
  function channel(other){
@@ -35,11 +35,11 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
  function clearPending(c){clearTimeout(c.pendingTimer);c.pendingTimer=null;}
  function finish(message,notify=false){
   const c=call;call=null;if(c){clearTimeout(c.timer);clearPending(c);if(notify){for(const other of new Set([...c.allowed,...(c.guest?[c.guest]:[])]))if(other!==uid)tell(c,other,"end");}for(const l of c.legs.values()){clearInterval(l.retry);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
-  local.srcObject=remote.srcObject=extra.srcObject=null;note.textContent="";say(message);ui();
+  local.srcObject=remote.srcObject=extra.srcObject=null;mute.textContent="Silenciar";cam.textContent="Apagar cámara";note.textContent="";say(message);ui();
  }
  function leaveLeg(other,message){
   const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);l.pc.close();l.el.srcObject=null;c.legs.delete(other);}c.allowed.delete(other);
-  if(c.owner===uid&&c.roster){c.roster.remove(other);for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
+  if(c.owner===uid&&c.roster){if(other===c.initial){finish("La llamada principal terminó.",true);return;}c.roster.remove(other);if(other===c.guest)c.guest=null;for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
   if(other===c.owner||c.legs.size===0)finish(message,false);else {say(message);ui();}
  }
  async function media(c){
@@ -51,7 +51,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
  function leg(c,other){
   if(call!==c||!c.stream||!c.allowed.has(other)||other===uid||c.legs.size>=2&&!c.legs.has(other))throw Error("Participante no autorizado");
   if(c.legs.has(other))return c.legs.get(other);
-  const el=c.legs.size===0&&!remote.srcObject?remote:extra;
+  const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
   const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false};c.legs.set(other,l);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;el.srcObject=e.streams[0]||new MediaStream([e.track]);ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
@@ -63,8 +63,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
  async function remoteDesc(l,type,sdp){await l.pc.setRemoteDescription({type,sdp});l.remoteSet=true;for(const x of l.in.splice(0))await l.pc.addIceCandidate(x).catch(()=>{});}
  async function offer(c,l){if(l.offered)return;l.offered=true;await l.pc.setLocalDescription(await l.pc.createOffer());await desc(c,l,"offer");}
  async function connect(c,other){
-  const l=leg(c,other);await channel(other).promise;if(call!==c)return;
-  l.localReady=true;
+  const l=leg(c,other);if(l.localReady||l.connecting)return;l.connecting=true;await channel(other).promise;if(call!==c)return;
+  l.localReady=true;l.connecting=false;
   const ping=()=>{if(call!==c||!c.legs.has(other)||++l.attempts>15){clearInterval(l.retry);if(call===c&&l.pc.connectionState!=="connected")leaveLeg(other,"No se pudo conectar con un participante.");return;}tell(c,other,"ready");};
   ping();l.retry=setInterval(ping,2500);
   if(l.remoteReady&&uid<other)await offer(c,l);
@@ -90,11 +90,11 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
  approve.onclick=()=>{const c=call,g=c?.proposal;if(!g)return;c.proposal=null;c.guest=g;note.textContent="Has autorizado la invitación. Esperando al contacto.";tell(c,c.owner,"approve",{guest:g,allow:true});ui();};
  deny.onclick=()=>{const c=call,g=c?.proposal;if(!g)return;c.proposal=null;note.textContent="";tell(c,c.owner,"approve",{guest:g,allow:false});ui();};
  async function receive(other,p){
-  if(!alive()||!p||p.from!==other||p.to!==uid||!uuid(p.id))return;
+  if(!alive()||!p||p.from!==other||p.to!==uid||!uuid(p.id)||!["invite","accept","end","propose","approve","cancel-add","commit","left","ready","offer","answer","ice"].includes(p.kind))return;
   if(p.kind==="invite"){
    if(call||opening||other!==peer||typeof p.video!=="boolean"||p.owner!==other||!uuid(p.initial)||p.initial===other)return;
    const group=p.initial!==uid;if(group&&p.guest!==uid)return;
-   const c=call=create(p.id,other,p.initial,p.video,"incoming");if(group){c.guest=uid;c.allowed.add(uid);note.textContent="Invitación grupal con "+await profileName(p.initial);}
+   const c=call=create(p.id,other,p.initial,p.video,"incoming");if(group){c.guest=uid;c.allowed.delete(c.initial);c.allowed.add(uid);note.textContent="Invitación grupal con "+await profileName(p.initial);}
    if(call!==c)return;say(group?"Invitación a llamada de tres personas":p.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);ui();return;
   }
   const c=call;if(!c||c.id!==p.id||++c.count>1500)return;
@@ -105,7 +105,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
   }
   if(p.kind==="accept"&&c.owner===uid){
    if(other===c.initial&&c.phase==="outgoing"){c.phase="joining";await connect(c,other);return;}
-   if(other===c.guest&&c.roster?.snapshot().pending){if(!c.roster.consent(other,true)||c.roster.snapshot().members.length!==3)return;clearPending(c);c.allowed.add(other);await send(c,c.initial,"commit",{guest:other});await send(c,other,"commit",{guest:other});await connect(c,other);note.textContent="";say("Conectando al tercer participante…");ui();return;}
+   if(other===c.guest&&c.roster?.snapshot().pending){if(!c.roster.consent(other,true)||c.roster.snapshot().members.length!==3)return;clearPending(c);c.allowed.add(other);try{await send(c,c.initial,"commit",{guest:other});await send(c,other,"commit",{guest:other});await connect(c,other);}catch{tell(c,c.initial,"left",{member:other});tell(c,other,"end");c.allowed.delete(other);c.roster.remove(other);c.guest=null;say("No se pudo incorporar al contacto.");ui();return;}note.textContent="";say("Conectando al tercer participante…");ui();return;}
   }
   if(p.kind==="propose"&&other===c.owner&&c.initial===uid&&c.phase==="active"&&uuid(p.guest)&&!c.allowed.has(p.guest)&&!c.guest&&!c.proposal){c.proposal=p.guest;note.textContent="¿Permitir que "+await profileName(p.guest)+" se una a la llamada?";ui();return;}
   if(p.kind==="approve"&&c.owner===uid&&other===c.initial&&p.guest===c.guest&&typeof p.allow==="boolean"){
@@ -113,12 +113,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
    if(!c.roster.consent(other,true))return;
    try{await send(c,c.guest,"invite",{owner:uid,initial:c.initial,guest:c.guest,video:c.video});say("Invitación enviada al tercer contacto. Debe abrir tu chat.");}catch{cancelGuest(c,"El tercer contacto no está disponible.");}return;
   }
-  if(p.kind==="cancel-add"&&other===c.owner&&p.guest===(c.proposal||c.guest)){c.proposal=null;c.guest=null;note.textContent="";ui();return;}
-  if(p.kind==="commit"&&other===c.owner&&p.guest===c.guest&&c.stream){
+  if(p.kind==="cancel-add"&&other===c.owner&&p.guest===(c.proposal||c.guest)){c.proposal=null;c.guest=null;c.committed=false;note.textContent="";ui();return;}
+  if(p.kind==="commit"&&other===c.owner&&p.guest===c.guest&&c.stream&&!c.committed){
+   c.committed=true;
    const otherGuest=uid===c.guest?c.initial:c.guest;
-   c.allowed.add(c.guest);await connect(c,c.owner);if(otherGuest!==uid&&!c.legs.has(otherGuest))await connect(c,otherGuest);note.textContent="";return;
+   c.allowed.add(c.guest);c.allowed.add(c.initial);await connect(c,c.owner);if(otherGuest!==uid&&!c.legs.has(otherGuest))await connect(c,otherGuest);note.textContent="";return;
   }
-  if(p.kind==="left"&&other===c.owner&&uuid(p.member)&&p.member!==uid&&p.member!==c.owner){if(c.allowed.has(p.member))leaveLeg(p.member,"Un participante salió.");c.guest=null;ui();return;}
+  if(p.kind==="left"&&other===c.owner&&uuid(p.member)&&p.member!==uid&&p.member!==c.owner){if(c.allowed.has(p.member))leaveLeg(p.member,"Un participante salió.");c.guest=null;c.committed=false;ui();return;}
   if(!c.allowed.has(other)||!c.stream||!["joining","active"].includes(c.phase))return;
   const l=leg(c,other);
   if(p.kind==="ready"){l.remoteReady=true;if(l.localReady&&uid<other)await offer(c,l);}
