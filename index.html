@@ -19,6 +19,7 @@
 <script src="/gyste-transparent-feed.js"></script>
 <script src="/gyste-subtitles.js"></script>
 <script src="/gyste-guardian-media.js"></script>
+<script src="/gyste-guardian-braid.js"></script>
 <style>
 :root{--bg:#091827;--panel:#122d49;--line:#244866;--mint:#36c7b2;--txt:#f3f6f9;--muted:#aab8c5;--red:#ff7c88}
 *{box-sizing:border-box}
@@ -3328,7 +3329,15 @@ async function gysteResumableTransfer({client,endpoint,key,uid,bucket,path,file,
   try{upload.start();}catch(error){remember();reject(error);}
  });
 }
-async function guardianCheckMedia(file){if(typeof window.inspectGysteMedia!=="function")throw Error("Protección de archivos no disponible. Actualiza Gyste.");const result=await window.inspectGysteMedia(file);if(!result.ok)throw Error("Archivo rechazado: formato o cabecera no compatible. Conserva el original.");}
+async function guardianCheckMedia(file){
+ if(typeof window.inspectGysteMedia!=="function"||typeof window.createBraidedDefense!=="function")throw Error("Protección de archivos no disponible. Actualiza Gyste.");
+ const guardian=window.createBraidedDefense({mandatory:[4],checks:[
+ {id:4,run:()=>({status:me?.id&&session?.user?.id===me.id?"pass":"block",reason:"session"})},
+ {id:1,run:async f=>{const r=await window.inspectGysteMedia(f);return {status:r.ok?"pass":"block",reason:r.reason||"header_only"};}}
+ ]});
+ const r=await guardian.inspect(file,{mode:"direct"});
+ if(r.decision!=="allow")throw Error("Archivo rechazado: sesión o formato no válido. Conserva el original.");
+}
 async function uploadGysteMedia(uid,bucket,path,file,state,active,progress,checkpoint){
  await guardianCheckMedia(file);if(!active())throw Error("Cuenta cambiada");
  const endpoint=URL_DB.replace(".supabase.co",".storage.supabase.co")+"/storage/v1/upload/resumable";
