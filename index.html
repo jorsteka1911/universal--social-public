@@ -1208,7 +1208,7 @@ document.getElementById("confirmnewpassword").onkeydown=e=>{if(e.key==="Enter"&&
 let authBusy=false;
 function beginAuthAction(button,label){
  if(authBusy||!button||button.disabled)return null;
- authBusy=true;const ids=["login","signup","forgot","email","password","signup-confirm","signup-accept"],nodes=ids.map(id=>document.getElementById(id)).filter(Boolean),states=nodes.map(n=>n.disabled),oldLabel=button.textContent;
+ authBusy=true;const ids=["login","signup","forgot","email","password","signup-confirm","signup-accept","signup-adult"],nodes=ids.map(id=>document.getElementById(id)).filter(Boolean),states=nodes.map(n=>n.disabled),oldLabel=button.textContent;
  nodes.forEach(n=>n.disabled=true);button.textContent=label;
  return ()=>{authBusy=false;nodes.forEach((n,i)=>n.disabled=states[i]);button.textContent=oldLabel;};
 }
