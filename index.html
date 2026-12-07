@@ -20,6 +20,7 @@
 <script src="/gyste-subtitles.js"></script>
 <script src="/gyste-guardian-media.js"></script>
 <script src="/gyste-guardian-braid.js"></script>
+<script src="/gyste-calls-v01.js"></script>
 <style>
 :root{--bg:#091827;--panel:#122d49;--line:#244866;--mint:#36c7b2;--txt:#f3f6f9;--muted:#aab8c5;--red:#ff7c88}
 *{box-sizing:border-box}
@@ -4490,7 +4491,11 @@ async function messagesView(page=0){
  document.getElementById("chat-open-profile").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("chat-profile-name").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("back").onclick=()=>{if(!confirmNavigationDraft())return;stopVoiceCapture();stopChatRefresh();chatUser=null;messagesView();};
- if(canCompose){bindVoiceRecorder(target);
+ if(canCompose){
+ const callPanel=document.createElement("section");callPanel.className="panel";callPanel.setAttribute("aria-label","Llamadas privadas de prueba");callPanel.innerHTML='<div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video>';
+ document.querySelector(".chat-header").after(callPanel);
+ if(typeof window.mountGysteCalls==="function")window.mountGysteCalls({db,uid,peer:target,host:callPanel,valid});
+ bindVoiceRecorder(target);
  document.getElementById("sendmsg").onsubmit=sendMessage;
  document.getElementById("chatfile").onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
  document.getElementById("block-chat").onclick=e=>blockUser(target,e.currentTarget);
