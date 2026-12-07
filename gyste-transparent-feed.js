@@ -18,6 +18,15 @@ function rankGystePage(rows, following, options={}) {
   for(let i=1;i<pending.length;i++)if(adjusted(pending[i])>adjusted(pending[best]))best=i;
   const [x]=pending.splice(best,1);counts.set(x.post.user_id,(counts.get(x.post.user_id)||0)+1);result.push(x);
  }
+ // Optional discovery among already authorized posts; no fabricated impression counts.
+ if(options.discovery===true&&mix<1&&result.length>=4){
+  const eligible=x=>x.post.audience==="public"&&!x.post.repost_of&&typeof x.post.user_id==="string"&&x.post.user_id!==options.userId&&!friends.has(x.post.user_id)&&Number.isSafeInteger(x.post.likes)&&x.post.likes>=0&&x.post.likes<=2;
+  if(!result.slice(0,4).some(eligible)){
+   const topAuthors=new Set(result.slice(0,3).map(x=>x.post.user_id));
+   const idx=result.findIndex((x,i)=>i>=4&&eligible(x)&&!topAuthors.has(x.post.user_id));
+   if(idx>=4){const [x]=result.splice(idx,1);result.splice(3,0,{...x,reason:"Descubrimiento: publicación pública con pocas reacciones de alguien que no sigues.",discovery:true});}
+  }
+ }
  return result;
 }
 if(typeof module!=="undefined"&&module.exports)module.exports={rankGystePage};
