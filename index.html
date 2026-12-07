@@ -550,11 +550,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
 
 /* Compact reactions on mobile and desktop, including individual album photos. */
-[data-post-card] .reaction-bar{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;margin:6px 0 3px}
-[data-post-card] .reaction-bar button{min-width:0;width:100%;height:38px;min-height:38px;max-height:38px;padding:0;display:flex;align-items:center;justify-content:center;font-size:19px;line-height:1;border-radius:8px;overflow:hidden}
+[data-post-card] .reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:3px;margin:5px 0 3px}
+[data-post-card] .reaction-bar button{min-width:30px;width:30px;height:30px;min-height:30px;max-height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;border-radius:50%;border:1px solid transparent;background:transparent;overflow:hidden}
 [data-post-card] .reaction-bar button [data-reaction-label]{display:none}
 [data-post-card] [data-photo-count]{appearance:none;background:transparent;color:var(--muted);border:0;font:inherit;font-size:12px;padding:6px 4px;min-height:30px;text-align:left}
-@media(max-width:350px){[data-post-card] .reaction-bar button{font-size:16px}}
+@media(max-width:350px){[data-post-card] .reaction-bar button{font-size:14px;width:28px;min-width:28px}}
 .profile-layout-switch{display:flex;gap:8px;margin:12px 0}.profile-layout-switch button{flex:1;min-height:44px}.profile-layout-switch button[aria-pressed=true]{outline:2px solid var(--mint)}.profile-mosaic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0}.profile-mosaic[hidden],.profile-mosaic button[hidden]{display:none!important}.profile-mosaic button{position:relative;overflow:hidden;aspect-ratio:3/4;min-width:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--txt)}.profile-mosaic img{width:100%;height:100%;object-fit:cover}.profile-mosaic span{display:block;padding:8px;overflow-wrap:anywhere;font-size:12px}.profile-mosaic .tile-label{position:absolute;bottom:0;left:0;right:0;background:#000b;color:white;text-align:left}.profile-list-hidden{display:none!important}
 </style>
 <script>
