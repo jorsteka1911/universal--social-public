@@ -3374,6 +3374,7 @@ async function pendingTx(mode,fn){
 }
 const pendingGet=id=>pendingTx("readonly",s=>s.get(id)),pendingList=uid=>pendingTx("readonly",s=>s.index("uid").getAll(uid)),pendingSave=j=>pendingTx("readwrite",s=>s.put(j)),pendingRemove=id=>pendingTx("readwrite",s=>s.delete(id));
 const pendingAccount=uid=>me?.id===uid&&session?.user?.id===uid;
+const isChatVideoJob=j=>j?.kind==="chat"&&j.row?.media_type?.startsWith("video/");
 async function clearAccountPending(uid){
  if(!pendingAccount(uid)||pendingBusy.size)throw Error("Cuenta no disponible o envío en curso");
  const d=await openPending();
@@ -3405,7 +3406,7 @@ async function processPending(job,progress,viewActive,existing=false,onSaved=nul
   if(!active())throw Error("Cuenta cambiada");
   if(job.kind==="post"&&typeof onSaved==="function")detached=onSaved(job)===true;
   void paintPending();
-  if(navigator.onLine===false)throw Error("Sin conexión; copia guardada");
+  try{if(navigator.onLine===false)throw Error("Sin conexión");
   const confirm=j=>j.kind==="post"?confirmPublishedPost(uid,j.id):checkSentMessage(uid,j.row.recipient_id,j.id,j.row.media_path,j.row.media_type);
   await runPending(job,{uid,active,confirm,save:pendingSave,remove:pendingRemove,
    upload:async(j,i,checkpoint)=>{
@@ -3423,7 +3424,7 @@ async function processPending(job,progress,viewActive,existing=false,onSaved=nul
    },
    insert:async j=>{if(!active())throw Error("Cuenta cambiada");progress("Confirmando envío…");const {error}=await (j.kind==="post"?insertGystePost(j.row,j.members):db.from("gyste_messages").insert(j.row));if(error)throw error;},
    audience:async j=>{if(!active())throw Error("Cuenta cambiada");if(j.kind==="post")await ensureGysteAudience(j.row,j.members);
-   }});
+   }});}catch(error){if(isChatVideoJob(job)&&pendingAccount(uid)){try{await pendingRemove(job.id);}catch{}}throw error;}
  });
 }
 async function pendingView(){
@@ -4608,7 +4609,7 @@ async function sendMessage(e){
  if(committed){chatPendingSends.delete(form);if(active()){input.value="";fileInput.value="";clearVoiceDraft();resetVoiceUI();const fs=document.getElementById("chatfile-status");if(fs)fs.textContent="";const fileSend=document.getElementById("send-chat-file");if(fileSend)fileSend.hidden=true;const lightOption=document.getElementById("chat-light-photo-option");if(lightOption)lightOption.hidden=true;clearChatFilePreview();if(status){status.dataset.success="true";status.textContent=file?"Archivo enviado y registrado.":"Mensaje enviado y registrado.";}try{await refreshChatMessages(target,true);}catch{}}}
  }catch(error){
  if(active())gysteFault("mensajes",error);
- if(active()&&status){status.removeAttribute("data-success");status.textContent=error?.code==="42501"?"No se pudo enviar. Comprueba los permisos de mensajes del destinatario. Conservamos tu borrador.":"No se pudo completar la etapa de "+stage+". Si se guardó la copia, estará en Archivos pendientes. Si no aparece, conserva esta pantalla y vuelve a pulsar Enviar.";}
+ if(active()&&status){status.removeAttribute("data-success");status.textContent=error?.code==="42501"?"No se pudo enviar. Comprueba los permisos de mensajes del destinatario. Conservamos tu borrador.":fileType.startsWith("video/")?"No se confirmó el vídeo. No se reenviará automáticamente. Conserva el original y comprueba la conversación antes de reintentar.":"No se pudo completar la etapa de "+stage+". Si se guardó la copia, estará en Archivos pendientes. Si no aparece, conserva esta pantalla y vuelve a pulsar Enviar.";}
  // No eliminar archivos tras una respuesta incierta: podrían pertenecer a un mensaje ya registrado.
  }finally{chatSendLocks.delete(key);controls.forEach((c,i)=>c.disabled=previous[i]);button.textContent="Enviar";if(committed&&active())input.focus();}
 }
