@@ -18,6 +18,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/gyste-transparent-feed.js"></script>
 <script src="/gyste-subtitles.js"></script>
+<script src="/gyste-guardian-media.js"></script>
 <style>
 :root{--bg:#091827;--panel:#122d49;--line:#244866;--mint:#36c7b2;--txt:#f3f6f9;--muted:#aab8c5;--red:#ff7c88}
 *{box-sizing:border-box}
@@ -1637,7 +1638,7 @@ async function storiesView(){
  e.preventDefault();const b=document.getElementById("story-publish"),status=document.getElementById("story-status"),content=document.getElementById("story-text").value.trim(),audience=document.getElementById("story-audience").value,file=document.getElementById("story-file").files[0];
  if(b.disabled||storyPublishLocks.has(uid)||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
  b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false;try{const id=crypto.randomUUID();
- if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
+ if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Comprobando archivo…";await guardianCheckMedia(file);if(me?.id!==uid)return;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
  const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
  }catch(e){if(path&&!committed)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="No se pudo publicar la historia.";}finally{storyPublishLocks.delete(uid);b.disabled=false;}
  };
@@ -3327,7 +3328,9 @@ async function gysteResumableTransfer({client,endpoint,key,uid,bucket,path,file,
   try{upload.start();}catch(error){remember();reject(error);}
  });
 }
-function uploadGysteMedia(uid,bucket,path,file,state,active,progress,checkpoint){
+async function guardianCheckMedia(file){if(typeof window.inspectGysteMedia!=="function")throw Error("Protección de archivos no disponible. Actualiza Gyste.");const result=await window.inspectGysteMedia(file);if(!result.ok)throw Error("Archivo rechazado: formato o cabecera no compatible. Conserva el original.");}
+async function uploadGysteMedia(uid,bucket,path,file,state,active,progress,checkpoint){
+ await guardianCheckMedia(file);if(!active())throw Error("Cuenta cambiada");
  const endpoint=URL_DB.replace(".supabase.co",".storage.supabase.co")+"/storage/v1/upload/resumable";
  return gysteResumableTransfer({client:db,endpoint,key:KEY_DB,uid,bucket,path,file,state,active,progress,load:loadGysteTus,checkpoint});
 }
@@ -3405,7 +3408,7 @@ async function processPending(job,progress,viewActive,existing=false,onSaved=nul
     const hadURL=!!t.url;
     try{await attempt();}catch(error){if(!active()||navigator.onLine===false)throw error;
     if(hadURL&&gysteMissingTransfer(error)){t.url=null;t.urlCreatedAt=null;t.confirmedBytes=0;await checkpoint();progress("Recuperando sesión de subida…");try{await attempt();return;}catch(retryError){if(!active()||navigator.onLine===false)throw retryError;}}
-    progress("Reintentando con subida directa…");const store=db.storage.from(j.bucket);const result=await store.upload(t.path,f,{contentType:f.type,upsert:false});if(result.error){const check=await store.list(uid,{search:t.path.split("/").pop(),limit:10});if(check.error||!(check.data||[]).some(x=>x.name===t.path.split("/").pop()&&Number(x.metadata?.size)===f.size))throw result.error;}if(!active())throw Error("Cuenta cambiada");}
+    await guardianCheckMedia(f);if(!active())throw Error("Cuenta cambiada");progress("Reintentando con subida directa…");const store=db.storage.from(j.bucket);const result=await store.upload(t.path,f,{contentType:f.type,upsert:false});if(result.error){const check=await store.list(uid,{search:t.path.split("/").pop(),limit:10});if(check.error||!(check.data||[]).some(x=>x.name===t.path.split("/").pop()&&Number(x.metadata?.size)===f.size))throw result.error;}if(!active())throw Error("Cuenta cambiada");}
    },
    insert:async j=>{if(!active())throw Error("Cuenta cambiada");progress("Confirmando envío…");const {error}=await (j.kind==="post"?insertGystePost(j.row,j.members):db.from("gyste_messages").insert(j.row));if(error)throw error;},
    audience:async j=>{if(!active())throw Error("Cuenta cambiada");if(j.kind==="post")await ensureGysteAudience(j.row,j.members);
@@ -4572,7 +4575,7 @@ async function sendMessage(e){
  stage="subida del archivo";if(active()&&status)status.textContent="Subiendo archivo… No cierres esta conversación.";
  if(fileType.startsWith("image/")||fileType.startsWith("video/")){
   await uploadGysteMedia(uid,CHAT_BUCKET,draft.path,draft.payload,draft.transfer,active,p=>{if(status)status.textContent="Subiendo archivo · "+p+" %";button.textContent=p+" %";});
- }else{const {error}=await db.storage.from(CHAT_BUCKET).upload(draft.path,draft.payload,{upsert:false,contentType:fileType});if(error)throw error;}
+ }else{await guardianCheckMedia(draft.payload);if(!active())return;const {error}=await db.storage.from(CHAT_BUCKET).upload(draft.path,draft.payload,{upsert:false,contentType:fileType});if(error)throw error;}
  draft.uploaded=true;
  }
  if(!active())return;
