@@ -1,0 +1,10 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {rankGystePage}=require('../gyste-transparent-feed.js');
+const p=[{id:'a',user_id:'u1',content:'música'},{id:'b',user_id:'u2',content:'cocina'},{id:'c',user_id:'u3',content:'MÚSICA'}];
+test('social preference',()=>assert.equal(rankGystePage(p,['u2'],{socialWeight:1})[0].post.id,'b'));
+test('accent normalization',()=>assert.equal(rankGystePage(p,[],{topic:'musica',socialWeight:0})[0].post.id,'a'));
+test('empty feed',()=>assert.deepEqual(rankGystePage([],[]),[]));
+test('does not drop posts',()=>assert.deepEqual(rankGystePage(p,[]).map(x=>x.post.id).sort(),['a','b','c']));
+test('reason based on actual match',()=>assert.match(rankGystePage(p,[],{topic:'cocina',socialWeight:0})[0].reason,/tema/));
+test('finite scores',()=>assert.ok(rankGystePage(p,[],{socialWeight:0}).every(x=>Number.isFinite(x.score))));
