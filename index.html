@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-07-chat-feedback-r89">
+<meta name="gyste-build" content="2026-12-07-call-diagnostics-r90">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
 <script src="/gyste-subtitles.js"></script>
 <script src="/gyste-guardian-media.js"></script>
 <script src="/gyste-guardian-braid.js"></script>
-<script src="/gyste-calls-v01.js"></script>
+<script src="/gyste-calls-v01.js?v=90"></script>
 <style>
 :root{--bg:#091827;--panel:#122d49;--line:#244866;--mint:#36c7b2;--txt:#f3f6f9;--muted:#aab8c5;--red:#ff7c88}
 *{box-sizing:border-box}
@@ -4495,11 +4495,11 @@ async function messagesView(page=0){
  document.getElementById("back").onclick=()=>{if(!confirmNavigationDraft())return;stopVoiceCapture();stopChatRefresh();chatUser=null;messagesView();};
  if(canCompose){
  const callPanel=document.getElementById("gyste-chat-calls");
- const groupToggle=document.createElement("button");groupToggle.type="button";groupToggle.className="secondary";groupToggle.textContent="Activar llamadas de hasta 3 personas (prueba)";callPanel.append(groupToggle);
+ const groupToggle=document.createElement("button");groupToggle.type="button";groupToggle.className="secondary";groupToggle.setAttribute("data-call-group-toggle","");groupToggle.disabled=callPanel.dataset.callBusy==="true";groupToggle.textContent="Activar llamadas de hasta 3 personas (prueba)";callPanel.append(groupToggle);
  const groupHost=document.createElement("section");groupHost.className="panel call-panel";groupHost.hidden=true;callPanel.after(groupHost);
  const callOptions={db,uid,peer:target,host:callPanel,valid:()=>valid()&&!callPanel.hidden};
  try{if(typeof window.mountGysteCalls==="function")window.mountGysteCalls(callOptions);else callPanel.querySelector("[data-call-status]").textContent="No se cargó el motor de llamadas. Actualiza Gyste.";}catch{callPanel.querySelector("[data-call-status]").textContent="No se pudo iniciar el canal privado de llamadas.";}
- groupToggle.onclick=async()=>{if(!valid()||groupToggle.disabled)return;if(!confirm("Activa el modo grupal solo cuando no haya una llamada en curso. Los tres contactos deben utilizar este modo en la misma versión."))return;groupToggle.disabled=true;try{const mod=await import("/gyste-calls-v02.mjs");if(!valid()||!callPanel.isConnected)return;groupHost.innerHTML=callPanel.innerHTML;groupHost.querySelector("button:last-child");groupHost.lastElementChild.remove();const extra=document.createElement("div");extra.innerHTML='<p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video>';groupHost.append(extra);callPanel.hidden=true;callPanel.style.display="none";groupHost.hidden=false;mod.mountGysteGroupCalls({db,uid,peer:target,host:groupHost,valid:()=>valid()&&groupHost.isConnected});}catch{groupToggle.disabled=false;const msg=callPanel.querySelector("[data-call-status]");if(msg)msg.textContent="El modo grupal no se pudo cargar. Vuelve a abrir el chat.";}};
+ groupToggle.onclick=async()=>{if(!valid()||groupToggle.disabled||callPanel.dataset.callBusy==="true")return;if(!confirm("Activa el modo grupal solo cuando no haya una llamada en curso. Los tres contactos deben utilizar este modo en la misma versión."))return;groupToggle.disabled=true;try{const mod=await import("/gyste-calls-v02.mjs");if(!valid()||!callPanel.isConnected)return;if(callPanel.dataset.callBusy==="true"){groupToggle.disabled=true;return;}groupHost.innerHTML=callPanel.innerHTML;groupHost.querySelector("button:last-child");groupHost.lastElementChild.remove();const extra=document.createElement("div");extra.innerHTML='<p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video>';groupHost.append(extra);callPanel.hidden=true;callPanel.style.display="none";groupHost.hidden=false;mod.mountGysteGroupCalls({db,uid,peer:target,host:groupHost,valid:()=>valid()&&groupHost.isConnected});}catch{groupToggle.disabled=false;const msg=callPanel.querySelector("[data-call-status]");if(msg)msg.textContent="El modo grupal no se pudo cargar. Vuelve a abrir el chat.";}};
  bindVoiceRecorder(target);
  document.getElementById("sendmsg").onsubmit=sendMessage;
  document.getElementById("chatfile").onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
