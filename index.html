@@ -1220,7 +1220,7 @@ try{
 const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+window.location.pathname});
 if(error)throw error;
 say("Si existe una cuenta asociada a ese correo, recibirás un enlace de recuperación. Revisa también spam y ábrelo en este navegador.");
-}catch(e){say("No se pudo enviar el correo de recuperación. Comprueba la configuración de URL de Supabase e inténtalo de nuevo.",true);}
+}catch(e){const status=Number(e?.status),code=String(e?.code||"").toLowerCase(),message=String(e?.message||"").toLowerCase();if(status===429||code.includes("rate_limit"))say("Espera unos minutos antes de solicitar otro enlace.",true);else if(status>=500||/network|fetch|timeout/.test(message))say("No se pudo conectar con el servicio de recuperación. Inténtalo más tarde.",true);else say("No se pudo solicitar el enlace de recuperación. Revisa el correo e inténtalo de nuevo.",true);}
 finally{finish();}
 }
 
