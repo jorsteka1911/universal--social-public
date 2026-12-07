@@ -302,7 +302,7 @@ header{gap:6px;padding:8px 9px}
 .media-gallery.photo-album .media-frame .media{width:100%;height:auto;aspect-ratio:1;object-fit:cover}
 .media-gallery.photo-album .media-expand{font-size:11px;min-height:36px}
 .media-gallery.photo-album .album-index{position:absolute;top:7px;right:7px;pointer-events:none;background:#091827dc;color:white;padding:3px 7px;border-radius:20px;font-size:11px}
-@media(max-width:410px){[data-post-card] .reaction-bar{grid-template-columns:repeat(4,minmax(0,1fr))}}
+[data-post-card] .reaction-bar{display:flex;flex-wrap:nowrap;gap:3px;margin:6px 0;align-items:center;overflow-x:auto}[data-post-card] .reaction-bar button{flex:1 0 30px;min-width:30px;min-height:32px;height:32px;padding:0;font-size:16px;line-height:1;border-radius:16px;white-space:nowrap;display:flex;align-items:center;justify-content:center}[data-post-card] .reaction-bar [data-reaction-label]{display:none}[data-post-card] .reaction-bar button.chosen{border-width:2px}
 @media(prefers-reduced-motion:reduce){[data-post-card] button{transition:none}}
 /* Gyste Chat · conversación limpia y accesible */
 .chat-thread{padding:12px;max-width:650px;margin-inline:auto}
