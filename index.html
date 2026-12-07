@@ -1277,6 +1277,10 @@ function authMessage(error, mode){
     return "La contraseña debe cumplir los requisitos de seguridad del servicio (elige al menos 8 caracteres).";
   if(raw.includes("rate limit")||raw.includes("too many requests")||code.includes("rate_limit"))
     return "Has realizado demasiados intentos. Espera un poco y vuelve a intentarlo.";
+  if(Number(error?.status)===429)
+    return "Demasiados intentos. Espera unos minutos antes de volver a intentarlo.";
+  if(code==="request_timeout"||code==="unexpected_failure"||Number(error?.status)>=500)
+    return "El servicio de acceso no está disponible temporalmente. Inténtalo más tarde.";
   if(raw.includes("network")||raw.includes("fetch")||raw.includes("timeout"))
     return "No se pudo conectar. Comprueba Internet y vuelve a intentarlo.";
   return mode==="login" ? "No se pudo iniciar sesión. Comprueba tus datos e inténtalo de nuevo." : "No se pudo crear la cuenta. Revisa los datos e inténtalo de nuevo.";
