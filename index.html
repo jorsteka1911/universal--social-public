@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-08-people-search-r91">
+<meta name="gyste-build" content="2026-12-08-photo-picker-r92">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2483,7 +2483,7 @@ function bindPhotoRecovery(frame,image,button){
 }
 const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><button type="button" data-photo-toggle aria-label="Elegir reacción" aria-expanded="false" disabled style="font-size:16px;padding:4px 8px">👍</button><div class="reaction-bar" data-photo-options hidden style="display:none">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
  const photoReactionLocks=new Set(),photoReactionViews=new WeakMap();
@@ -2520,19 +2520,23 @@ function bindPhotoReactions(root=app){
  if(!uid)return;
  const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid&&photoReactionViews.get(box)===view;
  const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
+ const toggle=box.querySelector("[data-photo-toggle]"),options=box.querySelector("[data-photo-options]");
+ const closePicker=()=>{options.hidden=true;options.style.display="none";toggle.setAttribute("aria-expanded","false");};
+ toggle.onclick=()=>{if(!active()||!ready)return;if(!options.hidden){closePicker();return;}document.querySelectorAll("[data-photo-options]:not([hidden])").forEach(el=>{el.hidden=true;el.style.display="none";el.parentElement.querySelector("[data-photo-toggle]")?.setAttribute("aria-expanded","false");});options.hidden=false;options.style.display="flex";toggle.setAttribute("aria-expanded","true");};
  const query=()=>loadPhotoReactionRows(id,path,uid);
  let mine=null,ready=false,epoch=0;
  const lock=JSON.stringify([uid,id,path]);
- const view={lock,active,refresh,setBusy:()=>{const disabled=!ready||photoReactionLocks.has(lock);buttons.forEach(b=>b.disabled=disabled);count.disabled=disabled;}};
+ const view={lock,active,refresh,setBusy:()=>{const disabled=!ready||photoReactionLocks.has(lock);buttons.forEach(b=>b.disabled=disabled);toggle.disabled=disabled;count.disabled=disabled;}};
  photoReactionViews.set(box,view);
  const related=()=>[...document.querySelectorAll("[data-photo-post]")].map(b=>photoReactionViews.get(b)).filter(v=>v?.lock===lock&&v.active());
  async function refresh(){
  const ticket=++epoch;const {data,error}=await query();if(error)throw error;if(!active()||ticket!==epoch)return;ready=true;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
+ toggle.textContent=PHOTO_REACTION_TYPES.find(t=>t[0]===mine)?.[1]||"👍";
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
  count.textContent="Ver reacciones · "+data.length;names.hidden=true;
  }
- buttons.forEach(b=>b.onclick=async()=>{if(!ready||photoReactionLocks.has(lock)||!active())return;photoReactionLocks.add(lock);related().forEach(v=>v.setBusy());
+ buttons.forEach(b=>b.onclick=async()=>{if(!ready||photoReactionLocks.has(lock)||!active())return;closePicker();photoReactionLocks.add(lock);related().forEach(v=>v.setBusy());
  try{await photoReactionWrite(db,id,path,uid,b.dataset.photoReact,mine);
  if(me?.id!==uid||session?.user?.id!==uid)return;
  photoReactionPending.delete(JSON.stringify([uid,id]));
@@ -2545,6 +2549,7 @@ function bindPhotoReactions(root=app){
  try{await refresh();if(active())view.setBusy();}catch{if(active()){ready=false;view.setBusy();count.textContent="Reacciones no disponibles";}}
  });
 }
+document.addEventListener("click",e=>{document.querySelectorAll("[data-photo-options]:not([hidden])").forEach(el=>{if(!el.parentElement.contains(e.target)){el.hidden=true;el.style.display="none";el.parentElement.querySelector("[data-photo-toggle]")?.setAttribute("aria-expanded","false");}});});
 function bindMediaActions(){
  bindPhotoReactions();
  app.querySelectorAll(".load-photo").forEach(load=>{load.onclick=()=>{const frame=load.closest(".media-frame"),img=frame?.querySelector("img[data-photo-src]"),expand=frame?.querySelector(".media-expand");if(!img||!expand)return;const url=img.dataset.photoSrc;load.hidden=true;img.removeAttribute("data-photo-src");expand.hidden=false;img.src=url;bindPhotoRecovery(frame,img,expand);expand.onclick=()=>{if(!expand.disabled)openPhotoViewer(img);};img.onclick=expand.onclick;};});
