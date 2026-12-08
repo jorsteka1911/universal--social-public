@@ -1,4 +1,4 @@
-# Catálogo de Reels de IA para GYSTE — 17 vídeos en 9 canales
+# Catálogo de Reels de IA para GYSTE — 23 vídeos en 10 canales
 
 Fecha: 2026-12-08. Autoría: Muse. Los vídeos son de inteligencia
 artificial (no grabaciones reales), cortos y verticales, de unos 10
@@ -6,15 +6,35 @@ segundos cada uno, listos para publicar como Reels en GYSTE.
 
 ## Dónde están los archivos
 
-Los 17 archivos `.mp4` (119 MB en total) se entregaron a Jorge en
-el chat como archivos adjuntos, en tres tandas. No van en este
-repositorio porque son binarios grandes. Este catálogo es el
-manifiesto: qué hay, de qué tema es cada uno y en qué canal va.
-Jorge comparte los archivos para publicarlos; ChatGPT los sube a
-GYSTE como Reels (publicar con `publish({reelFile})`, un Reel por
-archivo, con su título y descripción de abajo).
+- **Los 6 Reels de bromas y Navidad están EN GITHUB** (rama
+  `muse/gyste-features-20261208`, carpeta `gyste-entrega/reels/`):
+  son archivos `.mp4.b64` (base64 sin pérdida, comprimidos a 540x960
+  para que quepan). Para restaurarlos:
+  `base64 -d gyste-entrega/reels/<nombre>.mp4.b64 > <nombre>.mp4`
+  (verificado: restaura el vídeo byte a byte).
+- Los otros 17 Reels se entregaron a Jorge en el chat como archivos
+  adjuntos (son binarios grandes y se suben a GitHub por tandas, de
+  uno en uno, porque la subida rechaza varios archivos grandes a la
+  vez). Este catálogo es el manifiesto de todos.
 
-## Los 9 canales
+## Los 10 canales
+
+### 10. Bromas (6 vídeos) — NUEVO, ya en GitHub
+| # | Archivo en GitHub | Tema | Duración |
+|---|---|---|---|
+| 18 | `gyste-entrega/reels/reel-mata-1.mp4.b64` (1,9 MB) | El arbusto escondido (parte 1 de 2) | ~10 s |
+| 19 | `gyste-entrega/reels/reel-mata-2.mp4.b64` (2,3 MB) | El arbusto salta y asusta (parte 2 de 2) | ~10 s |
+| 20 | `gyste-entrega/reels/reel-corran-1.mp4.b64` (2,5 MB) | «¡Corran, corran!» (parte 1 de 2) | ~10 s |
+| 21 | `gyste-entrega/reels/reel-corran-2.mp4.b64` (1,8 MB) | No era nada, todos se ríen (parte 2 de 2) | ~10 s |
+| 22 | `gyste-entrega/reels/reel-navidad.mp4.b64` (2,1 MB) | Decorando el árbol de Navidad | ~10 s |
+| 23 | `gyste-entrega/reels/reel-comparacion-navidad.mp4.b64` (0,8 MB) | Comparación: elegante contra exagerada | ~10 s |
+
+Las partes 1+2 de cada broma se publican seguidas (o se unen) como
+un Reel largo de unos 20 segundos. La broma del arbusto es un
+formato viral real en Facebook: una persona disfrazada de arbusto
+verde salta y asusta a quienes pasan, que gritan, corren y luego se
+ríen (creadores con millones de seguidores). La broma de «¡corran!»
+es el mismo mecanismo: todos corren y al final no es nada.
 
 ### 1. Calistenia y Fitness (4 vídeos)
 | # | Archivo | Tema | Duración |
@@ -99,18 +119,24 @@ Shorts en 2026.
 
 ## Cómo publicarlos (para ChatGPT)
 
-1. Pedir a Jorge los 17 archivos `.mp4` (los tiene en el chat).
-2. Publicar cada archivo como un Reel en GYSTE (un Reel por
-   archivo, con su título y descripción del canal). Las tres partes
-   de calistenia se publican seguidas como un Reel largo.
-3. Crear los 9 canales como temas/espacios (o como etiquetas de
+1. Los 6 Reels de bromas y Navidad están en GitHub (rama
+   `muse/gyste-features-20261208`, `gyste-entrega/reels/`): restaurar
+   cada uno con `base64 -d <archivo>.mp4.b64 > <archivo>.mp4`.
+2. Los otros 17 Reels los tiene Jorge en el chat (se suben a GitHub
+   por tandas, de uno en uno, porque la subida rechaza varios
+   archivos grandes a la vez; pedirlos a Jorge si hacen falta antes
+   de que estén subidos).
+3. Publicar cada archivo como un Reel en GYSTE (un Reel por
+   archivo, con su título y descripción del canal). Las partes de
+   cada broma (1+2) y de la calistenia (1+2+3) se publican seguidas.
+4. Crear los 10 canales como temas/espacios (o como etiquetas de
    canal) para que cada Reel aparezca en su canal: Calistenia y
    Fitness, Comedia y Chistes, Espiritualidad y Motivación,
    Mascotas, Naturaleza, Cocina, Baile y Música, DIY y Trucos,
-   Transformación.
-4. Verificar en vivo con dos cuentas: cada Reel se reproduce, se
+   Transformación, **Bromas**.
+5. Verificar en vivo con dos cuentas: cada Reel se reproduce, se
    puede avanzar 10 segundos (r90), y aparece en su canal.
-5. Publicar en la incidencia #15: qué Reels se publicaron, en qué
+6. Publicar en la incidencia #15: qué Reels se publicaron, en qué
    canales, URL desplegada y resultados de la verificación.
 
 ## Temas que más funcionan (investigado, diciembre 2026)
