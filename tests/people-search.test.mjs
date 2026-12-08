@@ -16,13 +16,23 @@ async function run(value){
 }
 test('full name fragments are independently matched',async()=>{
  const r=await run('Roberto González');
- assert.deepEqual(r.filters,['display_name.ilike.%Roberto%,username.ilike.%Roberto%','display_name.ilike.%González%,username.ilike.%González%']);
+ assert.deepEqual(r.filters,['display_name_plain.ilike.%Roberto%,username.ilike.%Roberto%','display_name_plain.ilike.%González%,username.ilike.%González%']);
  assert.deepEqual(r.excluded,['user_id','self']);
 });
 test('username underscore is literal',async()=>{
  const r=await run('@roberto_23');
- assert.deepEqual(r.filters,['display_name.ilike.%roberto\\_23%,username.ilike.%roberto\\_23%']);
+ assert.deepEqual(r.filters,['display_name_plain.ilike.%roberto\\_23%,username.ilike.%roberto\\_23%']);
 });
 test('one character does not query',async()=>{
  const r=await run('R');assert.equal(r.filters.length,0);assert.equal(r.excluded,undefined);
+});
+
+// The production schema generates display_name_plain with NFKC normalization.
+test('normalized names are queried without decomposed Unicode',async()=>{
+ const r=await run('Gonza\u0301lez');
+ assert.deepEqual(r.filters,['display_name_plain.ilike.%González%,username.ilike.%González%']);
+});
+test('name searches accept i/y spelling variants',async()=>{
+ const r=await run('Yara');
+ assert.deepEqual(r.filters,['display_name_plain.ilike.%Yara%,username.ilike.%Yara%,display_name_plain.ilike.%iara%,username.ilike.%iara%']);
 });
