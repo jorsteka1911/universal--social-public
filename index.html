@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-08-photo-reaction-r92">
+<meta name="gyste-build" content="2026-12-08-reaction-picker-r93">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -551,7 +551,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 /* r69: accessible notification filter selection */
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
 
-/* Compact reactions on mobile and desktop, including individual album photos. */
+/* Shared compact reaction picker, normal posts, editorial and individual photos. */
+.reaction-picker{display:block;min-width:0;margin:6px 0}.reaction-picker>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:24px;color:var(--txt);font-size:17px;line-height:1;touch-action:manipulation}.reaction-picker>summary::-webkit-details-marker{display:none}.reaction-picker>summary::marker{content:""}.reaction-picker>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.reaction-picker>summary.has-reaction{border-color:var(--mint);background:#275567}.reaction-picker:not([open])>.reaction-bar{display:none!important}.reaction-picker[open]>.reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;padding:4px;margin:4px 0;border:1px solid var(--line);border-radius:14px}.reaction-picker>.reaction-bar button{display:inline-flex;align-items:center;justify-content:center;width:34px;min-width:34px;height:34px;min-height:34px;padding:0;font-size:16px;line-height:1;border:1px solid transparent;border-radius:50%;background:transparent}.reaction-picker>.reaction-bar button.chosen{border-color:var(--mint);background:#275567}
+ /* Compact reactions on mobile and desktop, including individual album photos. */
 [data-post-card] .reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:3px;margin:5px 0 3px}
 [data-post-card] .reaction-bar button{min-width:30px;width:30px;height:30px;min-height:30px;max-height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;border-radius:50%;border:1px solid transparent;background:transparent;overflow:hidden}
 [data-post-card] .reaction-bar button [data-reaction-label]{display:none}
@@ -1734,12 +1736,24 @@ function editorialReactionsFor(uid){
  return editorialReactionState;
 }
 function editorialReactionActive(state){return editorialReactionState===state&&me?.id===state.uid&&session?.user?.id===state.uid;}
+function reactionPickerHTML(bar,selected=null){
+ const emoji=selected?.[1]||"👍",label=selected?.[2]||"Elegir reacción";
+ return '<details class="reaction-picker"><summary class="'+(selected?'has-reaction':'')+'" aria-label="'+esc(label+'; elegir reacción')+'" title="'+esc(label)+'">'+esc(emoji)+'</summary>'+bar+'</details>';
+}
+function syncReactionPicker(button){
+ const picker=button?.closest(".reaction-picker");if(!picker)return;
+ const summary=picker.querySelector("summary"),chosen=picker.querySelector('button[aria-pressed="true"]');
+ const label=chosen?.getAttribute("aria-label")||"Elegir reacción";
+ summary.textContent=chosen?.firstChild?.textContent?.trim()||"👍";summary.setAttribute("aria-label",label+"; elegir reacción");summary.title=label;summary.classList.toggle("has-reaction",!!chosen);
+}
+document.addEventListener("click",e=>{const current=e.target.closest?.(".reaction-picker");document.querySelectorAll(".reaction-picker[open]").forEach(p=>{if(p!==current)p.open=false;});if(current&&e.target.closest?.("button[data-react],button[data-photo-react],button[data-editorial-react]"))current.open=false;});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){const p=e.target.closest?.(".reaction-picker[open]");if(p){p.open=false;p.querySelector("summary")?.focus();}}});
 function editorialReactionHTML(noteId){
  const state=me?.id?editorialReactionsFor(me.id):null;
- return '<div class="reaction-bar" role="group" aria-label="Tu reacción al artículo">'+REACTION_TYPES.map(([type,emoji,label])=>{
+ return reactionPickerHTML('<div class="reaction-bar" role="group" aria-label="Tu reacción al artículo">'+REACTION_TYPES.map(([type,emoji,label])=>{
  const chosen=state?.mine.get(noteId)===type;
  return `<button type="button" data-editorial-react="${esc(noteId)}" data-reaction-type="${esc(type)}" class="${chosen?"chosen":""}" aria-pressed="${chosen}" aria-label="${esc(label)}" title="${esc(label)}" ${state?.busy.has(noteId)?"disabled":""}>${emoji}</button>`;
- }).join("")+'</div>'+`<p class="muted" data-editorial-total="${esc(noteId)}" role="status">${esc(editorialTotalLabel(state,noteId))}</p>`;
+ }).join("")+'</div>',REACTION_TYPES.find(t=>t[0]===state?.mine.get(noteId)))+`<p class="muted" data-editorial-total="${esc(noteId)}" role="status">${esc(editorialTotalLabel(state,noteId))}</p>`;
 }
 function editorialTotalLabel(state,id){
  if(!state?.totalsReady)return "Reacciones de la comunidad: sin datos actualizados";
@@ -1760,7 +1774,7 @@ async function loadEditorialTotals(state){
 }
 function refreshEditorialReactionButtons(state){
  if(!editorialReactionActive(state))return;
- app.querySelectorAll("[data-editorial-react]").forEach(b=>{const id=b.dataset.editorialReact,chosen=state.mine.get(id)===b.dataset.reactionType;b.classList.toggle("chosen",chosen);b.setAttribute("aria-pressed",String(chosen));b.disabled=state.busy.has(id);});
+ app.querySelectorAll("[data-editorial-react]").forEach(b=>{const id=b.dataset.editorialReact,chosen=state.mine.get(id)===b.dataset.reactionType;b.classList.toggle("chosen",chosen);b.setAttribute("aria-pressed",String(chosen));b.disabled=state.busy.has(id);syncReactionPicker(b);});
 }
 async function loadEditorialReactions(state){
  if(!editorialReactionActive(state))return false;
@@ -2471,7 +2485,7 @@ function bindPhotoRecovery(frame,image,button){
 }
 const PHOTO_REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["haha","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["care","🤗","Me importa"],["angry","😠","Me enfada"]];
 function photoReactionHTML(id,path){
- return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+ return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}">${reactionPickerHTML(`<div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div>`)}<button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
 function loadPhotoReactionRows(id,path,uid){
@@ -2500,7 +2514,7 @@ function bindPhotoReactions(root=app){
  const {data,error}=await query();if(error)throw error;if(!active())return;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
- count.textContent="Ver reacciones · "+data.length;names.hidden=true;loaded=true;
+ syncReactionPicker(buttons[0]);count.textContent="Ver reacciones · "+data.length;names.hidden=true;loaded=true;
  }
  buttons.forEach(b=>b.onclick=async()=>{if(busy||!loaded||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
  try{const kind=b.dataset.photoReact;const wanted=mine===kind?null:kind;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()&&mine!==wanted)say("No se confirmó el cambio. Se muestra la reacción del servidor.",true);}
@@ -3244,7 +3258,7 @@ function postCard(p,author,mediaOverride=null){
  <div class="bodytext">${esc(original?.content||(!original?"Publicación original no disponible.":""))}</div>
  ${assistHTML(original?.content,original?.user_id!==me.id)}
  ${original?(mediaOverride!==null?mediaOverride:postMediaHTML(original)):""}
- <div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div>
+ ${reactionPickerHTML(`<div class="reaction-bar">${REACTION_TYPES.map(([key,emoji,label])=>`<button type="button" data-target="${esc(target)}" data-react="${key}" class="${reactionMine.get(target)===key?"chosen":""}" aria-pressed="${reactionMine.get(target)===key}" title="${label}" aria-label="${label}">${emoji}<span data-reaction-label>${reactionMine.get(target)===key?" "+label+" ✓":key==="like"?" Me gusta":""}</span></button>`).join("")}</div>`,REACTION_TYPES.find(t=>t[0]===reactionMine.get(target)))}
  <div class="post-interactions"><button type="button" class="action reaction-count" data-reactors="${esc(target)}">Ver reacciones · ${Number(p.likes||0)}</button><div class="actions post-actions"><button type="button" class="action" data-comments="${esc(target)}">${gysteIcon("messages")}Comentar</button>${isPublic?`<button type="button" class="action" data-repost="${esc(source)}">${gysteIcon("repost")}Republicar</button><button type="button" class="action" data-sendpost="${esc(source)}">${gysteIcon("send")}Enviar</button>`:""}<button type="button" class="action" data-savepost="${esc(target)}" data-quick-save aria-pressed="${savedIds.has(target)}">${gysteIcon("bookmark")}<span>${savedIds.has(target)?"Guardado":"Guardar"}</span></button></div></div>
  <div class="reactors-list hidden" id="reactors-${esc(target)}"></div>
  <div id="comments-${esc(target)}" class="hidden"><div id="list-${esc(target)}"></div><form class="commentform" data-comment-form="${esc(target)}"><input class="field" maxlength="2000" placeholder="Escribe un comentario…" required><button class="primary">Enviar</button><p class="muted" role="status" data-comment-status></p></form></div>
@@ -3606,6 +3620,7 @@ function reactionButtons(id){return Array.from(app.querySelectorAll("[data-react
 function paintPostReaction(id,kind,total){
  if(kind)reactionMine.set(id,kind);else reactionMine.delete(id);
  reactionButtons(id).forEach(n=>{const selected=n.dataset.react===kind;n.classList.toggle("chosen",selected);n.setAttribute("aria-pressed",String(selected));const label=n.querySelector("[data-reaction-label]");if(label)label.textContent=selected?" "+(REACTION_TYPES.find(t=>t[0]===kind)?.[2]||"Reacción")+" ✓":n.dataset.react==="like"?" Me gusta":"";});
+ reactionButtons(id).forEach(syncReactionPicker);
  const p=posts.find(x=>x.id===id)||originals.get(id);if(p&&total!==null)p.likes=total;
  Array.from(app.querySelectorAll("[data-reactors]")).filter(n=>n.dataset.reactors===id).forEach(n=>{n.textContent=total===null?"Ver reacciones":"Ver reacciones · "+total;});
  const box=document.getElementById("reactors-"+id);if(box){box.classList.add("hidden");box.textContent="";}
