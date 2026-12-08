@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-08-pending-review-r91">
+<meta name="gyste-build" content="2026-12-08-photo-reaction-r92">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -555,7 +555,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 [data-post-card] .reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:3px;margin:5px 0 3px}
 [data-post-card] .reaction-bar button{min-width:30px;width:30px;height:30px;min-height:30px;max-height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:15px;line-height:1;border-radius:50%;border:1px solid transparent;background:transparent;overflow:hidden}
 [data-post-card] .reaction-bar button [data-reaction-label]{display:none}
-[data-post-card] [data-photo-count]{appearance:none;background:transparent;color:var(--muted);border:0;font:inherit;font-size:12px;padding:6px 4px;min-height:30px;text-align:left}
+[data-photo-post] .reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;margin:5px 0 3px}
+[data-photo-post] .reaction-bar button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;width:30px;height:30px;min-height:30px;max-height:30px;padding:0;font-size:15px;line-height:1;border:1px solid transparent;border-radius:50%;background:transparent}
+[data-photo-post] .reaction-bar button.chosen,[data-post-card] .reaction-bar button.chosen{background:#275567;border:2px solid #83e8d5}
+[data-photo-post] [data-photo-count]{appearance:none;background:transparent;color:var(--muted);border:0;font:inherit;font-size:12px;padding:6px 4px;min-height:30px;text-align:left}
 @media(max-width:350px){[data-post-card] .reaction-bar button{font-size:14px;width:28px;min-width:28px}}
 .profile-layout-switch{display:flex;gap:8px;margin:12px 0}.profile-layout-switch button{flex:1;min-height:44px}.profile-layout-switch button[aria-pressed=true]{outline:2px solid var(--mint)}.profile-mosaic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0}.profile-mosaic[hidden],.profile-mosaic button[hidden]{display:none!important}.profile-mosaic button{position:relative;overflow:hidden;aspect-ratio:3/4;min-width:0;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--txt)}.profile-mosaic img{width:100%;height:100%;object-fit:cover}.profile-mosaic span{display:block;padding:8px;overflow-wrap:anywhere;font-size:12px}.profile-mosaic .tile-label{position:absolute;bottom:0;left:0;right:0;background:#000b;color:white;text-align:left}.profile-list-hidden{display:none!important}
 </style>
@@ -2492,19 +2495,19 @@ function bindPhotoReactions(root=app){
  const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
  const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
  const query=()=>loadPhotoReactionRows(id,path,uid);
- let mine=null,busy=false;
+ let mine=null,busy=false,loaded=false;
  async function refresh(){
  const {data,error}=await query();if(error)throw error;if(!active())return;
  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
- count.textContent="Ver reacciones · "+data.length;names.hidden=true;
+ count.textContent="Ver reacciones · "+data.length;names.hidden=true;loaded=true;
  }
- buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
- try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();}
- catch{say("No se pudo confirmar la reacción de esta foto.",true);}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
+ buttons.forEach(b=>b.onclick=async()=>{if(busy||!loaded||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
+ try{const kind=b.dataset.photoReact;const wanted=mine===kind?null:kind;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()&&mine!==wanted)say("No se confirmó el cambio. Se muestra la reacción del servidor.",true);}
+ catch{loaded=false;if(active()){count.textContent="Reintentar reacciones";say("No se pudo confirmar la reacción de esta foto.",true);}}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=!loaded);}
  });
- count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
- try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{count.textContent="Reacciones no disponibles";}
+ count.onclick=async()=>{if(!active()||busy)return;if(!loaded){busy=true;count.disabled=true;count.textContent="Cargando reacciones…";try{await refresh();if(active())buttons.forEach(b=>b.disabled=false);}catch{if(active())count.textContent="Reintentar reacciones";}finally{busy=false;if(active())count.disabled=false;}return;}names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
+ try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{if(active()){count.textContent="Reintentar reacciones";count.disabled=false;}}
  });
 }
 function bindMediaActions(){
