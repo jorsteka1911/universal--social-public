@@ -1256,7 +1256,14 @@ app.innerHTML=`
 <label for="password">Contraseña</label><input id="password" class="field" type="password" name="password" autocomplete="current-password" placeholder="Tu contraseña" required>
 <label style="display:flex;gap:8px;align-items:center;margin:6px 0 12px"><input id="show-login-password" type="checkbox"> Mostrar contraseña</label>
 <button class="primary full" id="login" type="submit">Entrar</button>
-<button class="secondary full" id="forgot" type="button">¿Olvidaste tu contraseña?</button>
+<button class="secondary full" id="forgot" type="button" aria-expanded="false" aria-controls="reset-panel">¿Olvidaste tu contraseña?</button>
+<section id="reset-panel" hidden style="margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:12px">
+<h2 style="font-size:18px">Recuperar mi cuenta</h2>
+<p>Escribe el correo de tu cuenta arriba. Te enviaremos un enlace seguro para elegir una contraseña nueva sin crear otra cuenta.</p>
+<p id="reset-status" role="status" aria-live="polite" class="notice" style="min-height:1em"></p>
+<button class="primary full" id="send-reset" type="button">Enviar enlace de recuperación</button>
+<button class="secondary full" id="cancel-reset" type="button">Volver a iniciar sesión</button>
+</section>
 </form>
 <details id="signup-details" style="margin-top:18px"><summary class="secondary" style="padding:14px;text-align:center;cursor:pointer;font-weight:700">Crear una cuenta nueva / Volver a entrar</summary>
 <form id="signup-form" novalidate style="margin-top:16px">
@@ -1284,7 +1291,10 @@ document.getElementById("guest-copy-link").onclick=()=>copyGuestLink();
 const details=document.getElementById("signup-details"),loginForm=document.getElementById("login-form"),signupForm=document.getElementById("signup-form"),birth=document.getElementById("signup-birth");
 const today=new Date();birth.max=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
 loginForm.onsubmit=e=>{e.preventDefault();login();};
-document.getElementById("forgot").onclick=sendPasswordReset;
+const forgot=document.getElementById("forgot"),resetPanel=document.getElementById("reset-panel");
+ forgot.onclick=()=>{if(authBusy)return;resetPanel.hidden=false;forgot.setAttribute("aria-expanded","true");document.getElementById("reset-status").textContent="Confirma el correo de tu cuenta y pulsa Enviar enlace de recuperación.";resetPanel.scrollIntoView({block:"nearest"});if(!validEmail(document.getElementById("email").value.trim()))document.getElementById("email").focus();};
+ document.getElementById("send-reset").onclick=sendPasswordReset;
+ document.getElementById("cancel-reset").onclick=()=>{if(authBusy)return;resetPanel.hidden=true;forgot.setAttribute("aria-expanded","false");forgot.focus();};
 signupForm.onsubmit=e=>{e.preventDefault();signup();};
 document.getElementById("signup-rules").onclick=showCommunityRules;
 document.getElementById("show-login-password").onchange=e=>{document.getElementById("password").type=e.target.checked?"text":"password";};
@@ -1317,20 +1327,24 @@ document.getElementById("confirmnewpassword").onkeydown=e=>{if(e.key==="Enter"&&
 let authBusy=false;
 function beginAuthAction(button,label){
  if(authBusy||!button||button.disabled)return null;
- authBusy=true;const ids=["login","signup","forgot","email","password","signup-name","signup-birth","signup-email","signup-password","signup-confirm","signup-accept","signup-adult","signup-back"],nodes=ids.map(id=>document.getElementById(id)).filter(Boolean),states=nodes.map(n=>n.disabled),oldLabel=button.textContent;
+ authBusy=true;const ids=["login","signup","forgot","send-reset","cancel-reset","email","password","signup-name","signup-birth","signup-email","signup-password","signup-confirm","signup-accept","signup-adult","signup-back"],nodes=ids.map(id=>document.getElementById(id)).filter(Boolean),states=nodes.map(n=>n.disabled),oldLabel=button.textContent;
  nodes.forEach(n=>n.disabled=true);button.textContent=label;
  return ()=>{authBusy=false;nodes.forEach((n,i)=>n.disabled=states[i]);button.textContent=oldLabel;};
 }
 async function sendPasswordReset(){
-const email=document.getElementById("email").value.trim().toLowerCase();
-if(!validEmail(email))return say("Escribe primero el correo de tu cuenta.",true);
-const button=document.getElementById("forgot"),finish=beginAuthAction(button,"Enviando…");if(!finish)return;
-try{
-const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+window.location.pathname});
-if(error)throw error;
-say("Si existe una cuenta asociada a ese correo, recibirás un enlace de recuperación. Revisa también spam y ábrelo en este navegador.");
-}catch(e){say("No se pudo enviar el correo de recuperación. Comprueba la configuración de URL de Supabase e inténtalo de nuevo.",true);}
-finally{finish();}
+ const emailInput=document.getElementById("email"),status=document.getElementById("reset-status"),button=document.getElementById("send-reset");
+ if(!emailInput||!status||!button)return;
+ const report=(message,error=false)=>{if(status.isConnected){status.textContent=message;status.className="notice"+(error?" error":"");}say(message,error);};
+ const email=emailInput.value.trim().toLowerCase();
+ if(!validEmail(email)){report("Escribe el correo electrónico de tu cuenta.",true);emailInput.focus();return;}
+ const finish=beginAuthAction(button,"Enviando…");if(!finish)return;
+ report("Enviando solicitud de recuperación…");
+ try{
+ const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+window.location.pathname});
+ if(error)throw error;
+ report("Solicitud enviada. Si existe una cuenta asociada a ese correo, recibirás un enlace para crear tu nueva contraseña. Revisa también Spam y abre el enlace en Chrome.");
+ }catch(e){const code=String(e?.code||"").toLowerCase();report(code.includes("rate_limit")?"Demasiadas solicitudes. Inténtalo más tarde.":"No se pudo enviar el enlace. Comprueba Internet e inténtalo de nuevo.",true);}
+ finally{finish();}
 }
 
 async function saveNewPassword(){
@@ -4661,6 +4675,7 @@ async function sendMessage(e){
  // No eliminar archivos tras una respuesta incierta: podrían pertenecer a un mensaje ya registrado.
  }finally{chatSendLocks.delete(key);controls.forEach((c,i)=>c.disabled=previous[i]);button.textContent="Enviar";if(committed&&active())input.focus();}
 }
+let recoveryUserId=null;
 async function start(){
 const timingStart=performance.now();
 try{
@@ -4681,10 +4696,12 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 gysteFaultScope(s?.user?.id||null);session=s;
-if(event==="PASSWORD_RECOVERY"){
+if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
+  recoveryUserId=s.user.id;bootEpoch++;me=null;
   recoveryView();
   return;
 }
+if(!s||s.user?.id!==recoveryUserId)recoveryUserId=null;
 if(!s&&event!=="INITIAL_SESSION"){postNavigationDraft.clear();void pushDeviceStore(true,null).catch(()=>{});me=null;chatUser=null;tab="feed";sharedPostId=null;selectedSpaceId=null;homeFilter="all";authView();}
 });
 }
@@ -4695,9 +4712,9 @@ new Promise((_,reject)=>setTimeout(()=>reject(new Error("La conexión está tard
 const {data,error}=result;
 if(error)throw error;
 session=data.session;gysteFaultScope(session?.user?.id||null);
-const recoveryLink=/(?:^|[&#])type=recovery(?:&|$)/i.test(window.location.hash);
-if(recoveryLink&&session){recoveryView();}
-else if(session)await boot();else authView();
+if(recoveryUserId&&recoveryUserId===session?.user?.id){
+  if(!document.getElementById("savepassword"))recoveryView();
+}else if(session)await boot();else authView();
 if(session&&me)recordGysteTiming("startup",timingStart);
 }catch(e){
 gysteFault("inicio",e);
