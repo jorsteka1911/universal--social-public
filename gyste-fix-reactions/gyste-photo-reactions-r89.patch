@@ -1,0 +1,71 @@
+--- a/index.html
++++ b/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-08-auth-recovery-r88">
++<meta name="gyste-build" content="2026-12-08-photo-reactions-r89">
+ <link rel="manifest" href="/gyste.webmanifest">
+ <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
+ <meta name="mobile-web-app-capable" content="yes">
+@@ -2477,6 +2477,20 @@
+  return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}"><div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div><button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
+ }
+ const photoReactionPending=new Map();
++ const photoReactionLocks=new Set(),photoReactionViews=new WeakMap();
++ function photoReactionWrite(client,id,path,uid,kind,mine){
++ const table=()=>client.from("photo_reactions"),own=q=>q.eq("post_id",id).eq("photo_path",path).eq("user_id",uid);
++ return (async()=>{
++ if(kind===mine){const {error}=await own(table().delete());if(error)throw error;return null;}
++ const added=await table().insert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind});
++ if(!added.error)return kind;
++ if(added.error.code!=="23505")throw added.error;
++ const changed=await own(table().update({reaction_type:kind})).select("reaction_type").maybeSingle();
++ if(changed.error)throw changed.error;
++ if(changed.data?.reaction_type!==kind)throw Error("Cambio de reacción no confirmado");
++ return kind;
++ })();
++}
+ function loadPhotoReactionRows(id,path,uid){
+  const key=JSON.stringify([uid,id]);
+  let pending=photoReactionPending.get(key);
+@@ -2495,22 +2509,31 @@
+  if(box.dataset.bound)return;box.dataset.bound="1";
+  const id=box.dataset.photoPost,path=box.dataset.photoPath,uid=me?.id;
+  if(!uid)return;
+- const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
++ const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid&&photoReactionViews.get(box)===view;
+  const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
+  const query=()=>loadPhotoReactionRows(id,path,uid);
+- let mine=null,busy=false;
++ let mine=null,ready=false,epoch=0;
++ const lock=JSON.stringify([uid,id,path]);
++ const view={lock,active,refresh,setBusy:()=>{const disabled=!ready||photoReactionLocks.has(lock);buttons.forEach(b=>b.disabled=disabled);count.disabled=disabled;}};
++ photoReactionViews.set(box,view);
++ const related=()=>[...document.querySelectorAll("[data-photo-post]")].map(b=>photoReactionViews.get(b)).filter(v=>v?.lock===lock&&v.active());
+  async function refresh(){
+- const {data,error}=await query();if(error)throw error;if(!active())return;
++ const ticket=++epoch;const {data,error}=await query();if(error)throw error;if(!active()||ticket!==epoch)return;ready=true;
+  mine=data.find(x=>x.user_id===uid)?.reaction_type||null;
+  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
+  count.textContent="Ver reacciones · "+data.length;names.hidden=true;
+  }
+- buttons.forEach(b=>b.onclick=async()=>{if(busy||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
+- try{const kind=b.dataset.photoReact;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();}
+- catch{say("No se pudo confirmar la reacción de esta foto.",true);}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=false);}
++ buttons.forEach(b=>b.onclick=async()=>{if(!ready||photoReactionLocks.has(lock)||!active())return;photoReactionLocks.add(lock);related().forEach(v=>v.setBusy());
++ try{await photoReactionWrite(db,id,path,uid,b.dataset.photoReact,mine);
++ if(me?.id!==uid||session?.user?.id!==uid)return;
++ photoReactionPending.delete(JSON.stringify([uid,id]));
++ const outcomes=await Promise.allSettled(related().map(v=>v.refresh()));
++ if(outcomes.some(x=>x.status==="rejected"))throw Error("No se pudo actualizar una vista");
++ }catch{if(active())say("No se pudo confirmar la reacción de esta foto.",true);photoReactionPending.delete(JSON.stringify([uid,id]));await Promise.allSettled(related().map(v=>v.refresh()));}
++ finally{photoReactionLocks.delete(lock);related().forEach(v=>v.setBusy());}
+  });
+  count.onclick=async()=>{if(!active())return;names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
+- try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{count.textContent="Reacciones no disponibles";}
++ try{await refresh();if(active())view.setBusy();}catch{if(active()){ready=false;view.setBusy();count.textContent="Reacciones no disponibles";}}
+  });
+ }
+ function bindMediaActions(){
