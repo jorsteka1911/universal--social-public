@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-08-reaction-picker-r93">
+<meta name="gyste-build" content="2026-12-08-photo-sync-r94">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -551,7 +551,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 /* r69: accessible notification filter selection */
 .notice-inbox [data-notice-filter][aria-pressed="true"]{outline:2px solid var(--mint);outline-offset:2px;font-weight:800}.notice-inbox .actions button{min-height:44px}
 
-/* Shared compact reaction picker, normal posts, editorial and individual photos. */
+/* Editorial header fits narrow mobile viewports without splitting the follow label. */
+[data-editorial-note] .posthead{flex-wrap:wrap;gap:8px;align-items:center}
+[data-editorial-note] .posthead-left{flex:1 1 155px;min-width:0}
+[data-editorial-note] .posthead-left>div{min-width:0}
+[data-editorial-note] .posthead [data-page-follow]{flex:0 0 auto;min-width:0;max-width:100%;width:auto;white-space:nowrap;word-break:normal;overflow-wrap:normal;padding:8px 10px;font-size:13px}
+ /* Shared compact reaction picker, normal posts, editorial and individual photos. */
 .reaction-picker{display:block;min-width:0;margin:6px 0}.reaction-picker>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:24px;color:var(--txt);font-size:17px;line-height:1;touch-action:manipulation}.reaction-picker>summary::-webkit-details-marker{display:none}.reaction-picker>summary::marker{content:""}.reaction-picker>summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.reaction-picker>summary.has-reaction{border-color:var(--mint);background:#275567}.reaction-picker:not([open])>.reaction-bar{display:none!important}.reaction-picker[open]>.reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px;padding:4px;margin:4px 0;border:1px solid var(--line);border-radius:14px}.reaction-picker>.reaction-bar button{display:inline-flex;align-items:center;justify-content:center;width:34px;min-width:34px;height:34px;min-height:34px;padding:0;font-size:16px;line-height:1;border:1px solid transparent;border-radius:50%;background:transparent}.reaction-picker>.reaction-bar button.chosen{border-color:var(--mint);background:#275567}
  /* Compact reactions on mobile and desktop, including individual album photos. */
 [data-post-card] .reaction-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:3px;margin:5px 0 3px}
@@ -2488,6 +2493,8 @@ function photoReactionHTML(id,path){
  return `<div data-photo-post="${esc(id)}" data-photo-path="${esc(path)}">${reactionPickerHTML(`<div class="reaction-bar">${PHOTO_REACTION_TYPES.map(([k,e,l])=>`<button type="button" data-photo-react="${k}" aria-label="${esc(l)}" aria-pressed="false" disabled>${e}</button>`).join("")}</div>`)}<button type="button" data-photo-count disabled>Ver reacciones</button><div data-photo-names hidden></div></div>`;
 }
 const photoReactionPending=new Map();
+const photoReactionWriteLocks=new Set();
+const photoReactionKey=(uid,id,path)=>JSON.stringify([uid,id,path]);
 function loadPhotoReactionRows(id,path,uid){
  const key=JSON.stringify([uid,id]);
  let pending=photoReactionPending.get(key);
@@ -2509,6 +2516,7 @@ function bindPhotoReactions(root=app){
  const active=()=>box.isConnected&&me?.id===uid&&session?.user?.id===uid;
  const buttons=[...box.querySelectorAll("[data-photo-react]")],count=box.querySelector("[data-photo-count]"),names=box.querySelector("[data-photo-names]");
  const query=()=>loadPhotoReactionRows(id,path,uid);
+ const writeKey=photoReactionKey(uid,id,path);
  let mine=null,busy=false,loaded=false;
  async function refresh(){
  const {data,error}=await query();if(error)throw error;if(!active())return;
@@ -2516,9 +2524,9 @@ function bindPhotoReactions(root=app){
  buttons.forEach(b=>{const on=b.dataset.photoReact===mine;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on));});
  syncReactionPicker(buttons[0]);count.textContent="Ver reacciones · "+data.length;names.hidden=true;loaded=true;
  }
- buttons.forEach(b=>b.onclick=async()=>{if(busy||!loaded||!active())return;busy=true;buttons.forEach(x=>x.disabled=true);
- try{const kind=b.dataset.photoReact;const wanted=mine===kind?null:kind;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});const {error}=await q;if(error)throw error;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()&&mine!==wanted)say("No se confirmó el cambio. Se muestra la reacción del servidor.",true);}
- catch{loaded=false;if(active()){count.textContent="Reintentar reacciones";say("No se pudo confirmar la reacción de esta foto.",true);}}finally{busy=false;if(active())buttons.forEach(x=>x.disabled=!loaded);}
+ buttons.forEach(b=>b.onclick=async()=>{if(busy||!loaded||!active()||photoReactionWriteLocks.has(writeKey))return;busy=true;photoReactionWriteLocks.add(writeKey);buttons.forEach(x=>x.disabled=true);
+ try{const kind=b.dataset.photoReact;photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(!active())return;const wanted=mine===kind?null:kind;const q=mine===kind?db.from("photo_reactions").delete().eq("post_id",id).eq("photo_path",path).eq("user_id",uid):db.from("photo_reactions").upsert({post_id:id,photo_path:path,user_id:uid,reaction_type:kind},{onConflict:"post_id,photo_path,user_id"});try{await q;}catch{}photoReactionPending.delete(JSON.stringify([uid,id]));await refresh();if(active()&&mine!==wanted)say("No se confirmó el cambio. Se muestra la reacción del servidor.",true);}
+ catch{loaded=false;if(active()){count.textContent="Reintentar reacciones";say("No se pudo confirmar la reacción de esta foto.",true);}}finally{photoReactionWriteLocks.delete(writeKey);busy=false;if(active())buttons.forEach(x=>x.disabled=!loaded);}
  });
  count.onclick=async()=>{if(!active()||busy)return;if(!loaded){busy=true;count.disabled=true;count.textContent="Cargando reacciones…";try{await refresh();if(active())buttons.forEach(b=>b.disabled=false);}catch{if(active())count.textContent="Reintentar reacciones";}finally{busy=false;if(active())count.disabled=false;}return;}names.hidden=!names.hidden;if(names.hidden)return;names.textContent="Cargando…";try{const {data,error}=await query();if(error)throw error;const ids=[...new Set(data.map(x=>x.user_id))];const profiles=ids.length?await db.from("gyste_profiles").select("user_id,display_name").in("user_id",ids):{data:[]};if(!active())return;const map=new Map((profiles.data||[]).map(x=>[x.user_id,x.display_name]));names.textContent=data.map(x=>(map.get(x.user_id)||"Miembro de Gyste")+" · "+(PHOTO_REACTION_TYPES.find(t=>t[0]===x.reaction_type)?.[2]||"Reacción")).join(" | ")||"Todavía no hay reacciones.";}catch{names.textContent="No se pudieron cargar las reacciones."; }};
  try{await refresh();if(active()){buttons.forEach(b=>b.disabled=false);count.disabled=false;}}catch{if(active()){count.textContent="Reintentar reacciones";count.disabled=false;}}
