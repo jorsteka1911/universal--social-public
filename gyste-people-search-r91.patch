@@ -1,0 +1,27 @@
+--- a/index.html
++++ b/index.html
+@@ -6,3 +6,3 @@
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-08-reels-seek-r90">
++<meta name="gyste-build" content="2026-12-08-people-search-r91">
+ <link rel="manifest" href="/gyste.webmanifest">
+@@ -2529,3 +2529,3 @@
+ search.oninput=async()=>{const n=++serial,q=search.value.normalize("NFKC").trim().replace(/[^\p{L}\p{N}_ .-]/gu,"").replace(/[%_,]/g,"");results.replaceChildren();if(q.length<2)return;results.textContent="Buscando…";
+- const [a,b]=await Promise.all([db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name_plain","%"+q+"%").neq("user_id",me.id).limit(20),db.from("gyste_profiles").select("user_id,display_name,username").ilike("username","%"+q+"%").neq("user_id",me.id).limit(20)]);
++ const [a,b]=await Promise.all([db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name","%"+q+"%").neq("user_id",me.id).limit(20),db.from("gyste_profiles").select("user_id,display_name,username").ilike("username","%"+q+"%").neq("user_id",me.id).limit(20)]);
+ if(n!==serial||!d.isConnected)return;results.replaceChildren();if(a.error&&b.error){results.textContent="No se pudo buscar.";return;}
+@@ -3241,3 +3241,3 @@
+ mode.onchange=()=>{picker.hidden=!["selected","except"].includes(mode.value);draw();};
+- search.oninput=async()=>{if(!editable())return;const n=++serial,q=search.value.normalize("NFKC").trim().replace(/[%_,]/g,""),out=document.getElementById("audience-results");out.replaceChildren();if(q.length<2)return;const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name_plain","%"+q+"%").neq("user_id",me.id).limit(20);if(n!==serial||!out.isConnected||!editable())return;if(error){out.textContent="No se pudo buscar.";return;}for(const p of data||[]){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=(p.display_name||"Miembro")+" @"+(p.username||"");b.onclick=()=>{if(!editable()||audienceChosen.size>=100)return;audienceChosen.set(p.user_id,b.textContent);draw();};out.append(b);}};
++ search.oninput=async()=>{if(!editable())return;const n=++serial,q=search.value.normalize("NFKC").trim().replace(/[%_,]/g,""),out=document.getElementById("audience-results");out.replaceChildren();if(q.length<2)return;const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username").ilike("display_name","%"+q+"%").neq("user_id",me.id).limit(20);if(n!==serial||!out.isConnected||!editable())return;if(error){out.textContent="No se pudo buscar.";return;}for(const p of data||[]){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=(p.display_name||"Miembro")+" @"+(p.username||"");b.onclick=()=>{if(!editable()||audienceChosen.size>=100)return;audienceChosen.set(p.user_id,b.textContent);draw();};out.append(b);}};
+ }
+@@ -3800,3 +3800,3 @@
+ const variants=[...new Set([word,word.replace(/y/gi,"i"),word.replace(/i/gi,"y")])];
+- const filters=variants.flatMap(v=>{const pattern=v.replace(/_/g,"\\_");return ["display_name_plain.ilike.%"+pattern+"%","username.ilike.%"+pattern+"%"];});
++ const filters=variants.flatMap(v=>{const pattern=v.replace(/_/g,"\\_");return ["display_name.ilike.%"+pattern+"%","username.ilike.%"+pattern+"%"];});
+ query=query.or(filters.join(","));
+@@ -4440,3 +4440,3 @@
+     results.textContent="Buscando…";
+-    const {data:people,error:searchError}=await db.from("gyste_profiles").select("user_id,display_name").ilike("display_name_plain","%"+q.replace(/[%_,]/g,"")+"%").neq("user_id",me.id).limit(15);
++    const {data:people,error:searchError}=await db.from("gyste_profiles").select("user_id,display_name").ilike("display_name","%"+q.replace(/[%_,]/g,"")+"%").neq("user_id",me.id).limit(15);
+     if(serial!==searchSerial||!valid()||!results.isConnected)return;
