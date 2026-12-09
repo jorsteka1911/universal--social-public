@@ -119,3 +119,34 @@ La misma simulación con la política nueva: A y B coexisten; confirmar A no toc
 Commit de este error: el que introduce `gyste-polls-r105.patch` con el mensaje «Encuestas r105 · ERROR 011: …». Limitaciones: la recuperación sigue viviendo en el mismo teléfono/navegador (límite ya declarado en el r104); una entrada ilegible queda ignorada de forma permanente (ocupa unos bytes y nunca se reconciliará: es el precio de no borrar sin confirmación); la verificación en vivo (dos publicaciones con encuesta, corte en la primera, publicar la segunda, volver a Historias y comprobar que la primera se recupera) es tuya.
 
 ---
+
+## ERROR 012 — Riesgo de eliminar archivos publicados (resultado incierto)
+
+### 1. Confirmación del diagnóstico
+**Confirmado.** En el r104, ante un error del RPC que no fuera `PGRST202`, el cliente consultaba si la historia existía; si la consulta no devolvía la fila, borraba el registro pendiente y lanzaba el error (`throw rpcErr104`) al `catch` general, cuya primera acción era `db.storage...remove([path])`. Una transacción cuya respuesta se perdió — o que se confirma un instante después de la consulta — dejaba una historia publicada cuyo archivo ya no existe. El mismo agujero existía si la propia llamada al RPC lanzaba una excepción de red: caía en el mismo `catch` sin ninguna marca de incertidumbre.
+
+### 2. Causa exacta
+La limpieza del archivo se decidía con una sola variable (`committed`) que no distingue «fracaso seguro antes de publicar» de «resultado desconocido». Y el mensaje al usuario («vuelve a publicarla») agravaba el riesgo: una republicación usa un id nuevo y duplicaría la historia si la primera sí se confirmó.
+
+### 3. Mi propuesta
+La tuya, con el mecanismo hecho explícito: una bandera `uncertain105` que se activa **antes** de llamar al RPC (desde ese instante el resultado es desconocido hasta que algo lo resuelva) y solo se desactiva con una certeza: éxito, historia encontrada en la confirmación, o `PGRST202` (la función no existe: es imposible que se publicara nada por esa vía). Mientras la bandera esté activa no se borra ni el archivo ni el registro pendiente, y el `catch` general respeta la misma condición.
+
+### 4. Comparación con la propuesta de ChatGPT
+Coincide («nunca eliminar el archivo cuando el resultado sea incierto; reconciliar la operación mediante su identificador original»). La reconciliación por el id ya existía desde el r104 (la recuperación reintenta con el mismo id o confirma su existencia); lo que faltaba era no destruir la evidencia antes de reconciliar. La bandera antes/después del RPC es la forma mínima de cerrar también el caso de la excepción de red, que tu descripción cubre con «error ambiguo».
+
+### 5. Solución seleccionada y justificación
+Bandera de incertidumbre + reconciliación por id. Los borrados legítimos se conservan intactos: error de subida o de validación (la publicación nunca empezó) y `PGRST202` siguen limpiando el archivo en el acto. Y la limpieza diferida queda en un único sitio con garantías: la recuperación, cuando cancela definitivamente una entrada **después de comprobar en la misma pasada que la historia no existe** (reintentos agotados o registro de más de 1 h), retira también el archivo huérfano.
+
+### 6. Código corregido
+`gyste-polls-r105.patch`: declaración y uso de `uncertain105` en la rama de encuesta del `onsubmit`, nueva rama ambigua sin `throw` y con mensaje honesto al usuario, condición del `catch` (`path && !committed && !uncertain105`), limpieza del archivo en la cancelación definitiva de `gysteRecoverPendingPoll105` y el comentario del error 012. Nada fuera del flujo de publicación con encuesta y su recuperación.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/patch-012.test.mjs`, simulación de la decisión de borrado del r104 (solo `path && !committed`): en los escenarios «el RPC se corta a mitad» y «la confirmación aún no ve la historia», la decisión antigua es **borrar**. Estructural: el parche elimina el `throw rpcErr104` y la condición antigua del `catch`.
+
+### 8. Pruebas posteriores
+La misma simulación con la decisión nueva: con incertidumbre nunca se borra; los borrados legítimos (subida, `PGRST202`, éxito, sin archivo) se comportan igual que antes. Estructurales: la bandera se activa antes del RPC y se desactiva solo en los tres puntos de certeza; la limpieza diferida existe únicamente en la cancelación definitiva de la recuperación. Cadena y `node --check` como en el 011. **Cifras: 6/6** nuevas (13/13 con las del 011).
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que actualiza `gyste-polls-r105.patch` con el mensaje «Encuestas r105 · ERROR 012: …». Limitaciones: un archivo puede quedar huérfano si el usuario no vuelve a abrir Historias nunca (la reconciliación vive en su teléfono; es el límite ya declarado del mecanismo); la verificación en vivo (cortar la conexión justo al publicar con encuesta y comprobar que ni el archivo ni la historia se pierden ni se duplican) es tuya.
+
+---
