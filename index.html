@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-09-r109-calls-reactions">
+<meta name="gyste-build" content="2026-12-09-r110-demo-community">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4042,6 +4042,7 @@ ${!spacesReady?'<p class="error">Los espacios todavía no están activados en la
 const search=document.getElementById("spaces-search");
 search.oninput=()=>{const query=search.value.trim().toLocaleLowerCase("es");renderSpaceList(spaces.filter(s=>(s.name+" "+(s.description||"")).toLocaleLowerCase("es").includes(query)));};
 document.getElementById("create-space-form").onsubmit=createSpace;
+const demoHost=document.createElement("section");demoHost.className="panel";demoHost.id="gyste-demo-community";demoHost.textContent="Cargando comunidad de demostración…";document.getElementById("create-space-form").closest("section").after(demoHost);import("/gyste-semilla-demo-v01.mjs").then(m=>{if(tab==="spaces"&&demoHost.isConnected)m.mountDemoCommunity(demoHost);}).catch(()=>{if(demoHost.isConnected)demoHost.textContent="No se pudo cargar la comunidad de demostración.";});
 }
 async function createSpace(e){
 e.preventDefault();
