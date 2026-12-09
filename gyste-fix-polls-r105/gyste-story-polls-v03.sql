@@ -73,28 +73,12 @@
 -- auth.uid(), así que cualquier otro uid devuelve false.
 --
 -- ============================================================
--- SUPOSICIÓN A CONFIRMAR (protocolo, fase 2) — LEER ANTES DE EJECUTAR
+-- Firmas y política stories_visible verificadas en Supabase el 2026-12-09.
+-- can_contact(other_id uuid), audience_allowed(pid uuid, owner uuid, mode text).
+-- Se replica exactamente el predicado de producción; no usar la audiencia
+-- de la historia como mode: para mutual, el valor real es 'friends'.
+-- Ambas funciones tienen EXECUTE para authenticated.
 -- ============================================================
--- Las firmas exactas de can_contact y audience_allowed NO aparecen
--- en el repositorio (búsqueda de código sobre main y lectura de la
--- rama acumulativa de ChatGPT, 2026-12-09: lo único presente es
--- gyste_private.can_message(uuid) en
--- docs/gyste-call-v1-authorization.sql, con grant execute a
--- authenticated). Por analogía con can_message se ASUME:
---   gyste_private.can_contact(p_other uuid) returns boolean
---     -- ¿puede auth.uid() contactar con ese usuario (sin bloqueo
---     -- bilateral)? Evaluado en el servidor.
---   gyste_private.audience_allowed(p_audience text, p_author uuid)
---     returns boolean
---     -- ¿la audiencia indicada de una historia de p_author admite
---     -- a auth.uid() como lector (members / mutual / only_me)?
--- Si las firmas reales difieren (esquema, orden de parámetros o un
--- parámetro de lector explícito), SOLO cambia el cuerpo de esta
--- función: ninguna política, ni la vista, ni el RPC llaman a esas
--- funciones directamente. También debe existir grant execute sobre
--- ambas para el rol authenticated (como ya ocurre con can_message);
--- si no existiera, lo concede ChatGPT: este archivo no lo concede
--- porque no puede adivinar la firma.
 create or replace function public.gyste_story_visible_for(s public.gyste_stories, uid uuid)
 returns boolean
 language sql
@@ -103,12 +87,12 @@ as $$
   select uid is not null
     and uid = auth.uid()
     and s.expires_at > now()
+    and gyste_private.can_contact(s.user_id)
     and (
       s.user_id = uid
-      or (
-        gyste_private.can_contact(s.user_id)
-        and gyste_private.audience_allowed(s.audience, s.user_id)
-      )
+      or s.audience = 'members'::text
+      or (s.audience = 'mutual'::text
+          and gyste_private.audience_allowed(s.id, s.user_id, 'friends'::text))
     )
 $$;
 
