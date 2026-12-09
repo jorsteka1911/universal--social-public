@@ -88,3 +88,34 @@ Estructural: la v03 exige identidad + `gyste_story_visible(p.story_id)` ligado p
 Commit de este error: el que actualiza `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 010: …». Limitaciones: sin ejecutar en Postgres; paso en vivo pendiente — votar en una historia, forzar su caducidad (o bloquear al autor) y comprobar por API que el voto propio deja de devolverse.
 
 ---
+
+## ERROR 011 — Pérdida de encuestas pendientes (recuperación)
+
+### 1. Confirmación del diagnóstico
+**Confirmado.** En el r104 el registro pendiente vive en una única clave por usuario (`gyste-pending-story104:<uid>`) y el `onsubmit` del formulario de historias ejecuta `localStorage.removeItem(...)` sobre esa clave **al empezar cualquier publicación**. Si una encuesta está pendiente de confirmación y el usuario publica otra historia, el registro de la primera se borra antes incluso de que la segunda termine; y aunque no se borrara, el `setItem` de la segunda sobrescribiría la misma clave.
+
+### 2. Causa exacta
+Clave única por usuario para un dato que es por operación (cada historia tiene su propio id), combinada con un borrado preventivo al inicio del `onsubmit` pensado para «empezar limpio».
+
+### 3. Mi propuesta
+La tuya, con dos decisiones de detalle: prefijo nuevo `gyste-pending-story105:` (las entradas del formato r104 nunca llegaron a producción — el cableado de encuestas no está desplegado —, así que no hay registros reales que migrar) y que la recuperación **ignore** las entradas ilegibles en lugar de borrarlas (una entrada corrupta no se puede reconciliar, pero borrar a ciegas incumple la regla de no eliminar nada sin confirmación).
+
+### 4. Comparación con la propuesta de ChatGPT
+Coincide: «una entrada independiente por usuario e identificador de historia; no eliminar ninguna entrada hasta confirmar definitivamente su publicación o cancelación». La implementación la sigue literalmente; el barrido por prefijo es obligado porque `localStorage` no tiene consultas: hay que enumerar claves y filtrar por `gyste-pending-story105:<uid>:`.
+
+### 5. Solución seleccionada y justificación
+Clave por operación: `gyste-pending-story105:<uid>:<id>`. El `onsubmit` ya no borra nada al empezar; guarda la entrada de **su** historia antes de llamar al RPC y solo retira **esa** clave al confirmar. La recuperación (`gysteRecoverPendingPoll105`) recorre todas las entradas del usuario y resuelve cada una por separado con la misma lógica del r104 (confirmar si la historia existe; reintentar con el mismo id si es reciente y quedan intentos; cancelar al agotar reintentos o pasada 1 h). No se toca la publicación de Reels ni la de fotografías (el parche no contiene ninguna línea de esos flujos).
+
+### 6. Código corregido
+`gyste-polls-r105.patch` (sobre el resultado de r104): meta a `2026-12-09-polls-r105`, comentario y función de recuperación reescritos, llamada en `storiesView` y la rama de encuesta del `onsubmit` (clave por historia y sin borrado inicial). En este commit la rama de error ambiguo del RPC conserva el comportamiento del r104; su corrección es el error 012 y va en el siguiente commit.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/patch-011.test.mjs`, simulación con `localStorage` falso y la política exacta del r104 (clave única + borrado al inicio): se guarda la entrada de la historia A, se empieza a publicar B, y la entrada de A **desaparece** (solo queda la de B). Estructural: el parche elimina la línea del borrado general.
+
+### 8. Pruebas posteriores
+La misma simulación con la política nueva: A y B coexisten; confirmar A no toca a B ni a las entradas de otro usuario. Estructurales del parche (clave por historia, enumeración por prefijo, entrada con clave incoherente se ignora, alcance sin Reels ni bandeja de publicaciones). Cadena: `git apply --check` del parche sobre el resultado de r104 y resultado **byte a byte idéntico** al construido; `node --check` OK en el bloque de la recuperación y en el bloque del `onsubmit` extraídos del archivo parcheado. **Cifras: 7/7.**
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que introduce `gyste-polls-r105.patch` con el mensaje «Encuestas r105 · ERROR 011: …». Limitaciones: la recuperación sigue viviendo en el mismo teléfono/navegador (límite ya declarado en el r104); una entrada ilegible queda ignorada de forma permanente (ocupa unos bytes y nunca se reconciliará: es el precio de no borrar sin confirmación); la verificación en vivo (dos publicaciones con encuesta, corte en la primera, publicar la segunda, volver a Historias y comprobar que la primera se recupera) es tuya.
+
+---

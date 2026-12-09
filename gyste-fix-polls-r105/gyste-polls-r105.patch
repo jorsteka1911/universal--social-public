@@ -1,0 +1,98 @@
+diff --git a/index.html b/index.html
+index 19bab49..480af19 100644
+--- a/index.html
++++ b/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-09-polls-r104">
++<meta name="gyste-build" content="2026-12-09-polls-r105">
+ <link rel="manifest" href="/gyste.webmanifest">
+ <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
+ <meta name="mobile-web-app-capable" content="yes">
+@@ -1754,22 +1754,33 @@ function stopStoryTimer(){if(storyExpiryTimer!==null){clearInterval(storyExpiryT
+ // registro es reciente (<1 h), se reintenta el RPC con el mismo id
+ // (es idempotente: no duplica). Como máximo 2 reintentos; la
+ // recuperación nunca rompe la vista de historias.
+-async function gysteRecoverPendingPoll104(uid){
+- let raw104=null;try{raw104=localStorage.getItem("gyste-pending-story104:"+uid);}catch{return;}
+- if(!raw104)return;
+- let pend104=null;try{pend104=JSON.parse(raw104);}catch{try{localStorage.removeItem("gyste-pending-story104:"+uid);}catch{}return;}
+- if(!pend104||!pend104.id){try{localStorage.removeItem("gyste-pending-story104:"+uid);}catch{}return;}
+- const clear104=()=>{try{localStorage.removeItem("gyste-pending-story104:"+uid);}catch{}};
+- try{
+-  const {data:found104,error:findErr104}=await db.from("gyste_stories").select("id").eq("id",pend104.id).eq("user_id",uid).limit(1);
+-  if(findErr104)return;
+-  if((found104||[]).length){clear104();return;}
+-  if((pend104.attempts||0)>=2||Date.now()-(pend104.ts||0)>3600000){clear104();return;}
+-  pend104.attempts=(pend104.attempts||0)+1;
+-  try{localStorage.setItem("gyste-pending-story104:"+uid,JSON.stringify(pend104));}catch{}
+-  const {error:rpcErr104}=await db.rpc("gyste_publish_story_with_poll",{p_id:pend104.id,p_content:pend104.content,p_audience:pend104.audience,p_media_path:pend104.media_path,p_media_type:pend104.media_type,p_question:pend104.question,p_options:pend104.options});
+-  if(!rpcErr104){clear104();if(tab==="stories")await storiesView();}
+- }catch{/* la recuperación nunca debe romper la vista de historias */}
++// r105 (error 011): el registro pendiente ya no es una sola clave
++// por usuario: cada publicación guarda su entrada con su propio id
++// de historia (gyste-pending-story105:<uid>:<id>) y publicar otra
++// historia NO borra las entradas anteriores. La recuperación
++// recorre todas las entradas del usuario y resuelve cada una por
++// separado; una entrada solo se elimina cuando su publicación se
++// confirma (la historia existe o el reintento del RPC tiene éxito)
++// o cuando se cancela definitivamente (sigue sin historia tras
++// agotar los reintentos o pasada 1 h). Las entradas ilegibles se
++// ignoran; nunca se borran a ciegas.
++async function gysteRecoverPendingPoll105(uid){
++ const prefix105="gyste-pending-story105:"+uid+":";
++ let keys105=[];try{for(let i105=0;i105<localStorage.length;i105++){const k105=localStorage.key(i105);if(k105&&k105.startsWith(prefix105))keys105.push(k105);}}catch{return;}
++ for(const key105 of keys105){
++  let pend105=null;try{pend105=JSON.parse(localStorage.getItem(key105));}catch{pend105=null;}
++  if(!pend105||!pend105.id||key105!==prefix105+pend105.id)continue;
++  try{
++   const {data:found105,error:findErr105}=await db.from("gyste_stories").select("id").eq("id",pend105.id).eq("user_id",uid).limit(1);
++   if(findErr105)continue;
++   if((found105||[]).length){try{localStorage.removeItem(key105);}catch{}continue;}
++   if((pend105.attempts||0)>=2||Date.now()-(pend105.ts||0)>3600000){try{localStorage.removeItem(key105);}catch{}continue;}
++   pend105.attempts=(pend105.attempts||0)+1;
++   try{localStorage.setItem(key105,JSON.stringify(pend105));}catch{}
++   const {error:rpcErr105}=await db.rpc("gyste_publish_story_with_poll",{p_id:pend105.id,p_content:pend105.content,p_audience:pend105.audience,p_media_path:pend105.media_path,p_media_type:pend105.media_type,p_question:pend105.question,p_options:pend105.options});
++   if(!rpcErr105){try{localStorage.removeItem(key105);}catch{}if(tab==="stories")await storiesView();}
++  }catch{/* la recuperación nunca debe romper la vista de historias */}
++ }
+ }
+ async function gysteLoadStoryPolls102(items,uid){
+  let polls102=null;try{polls102=await import("/gyste-story-polls-v02.mjs");}catch{return;}
+@@ -1802,7 +1813,7 @@ async function storiesView(){
+  if(tab!=="stories"||me?.id!==uid)return;
+  shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><details><summary>➕ Añadir una encuesta (opcional)</summary><label>Pregunta de la encuesta<input id="story-poll-question" class="field" maxlength="120" placeholder="¿Qué prefieres?"></label><label>Opción 1<input id="story-poll-opt-0" class="field" maxlength="40"></label><label>Opción 2<input id="story-poll-opt-1" class="field" maxlength="40"></label><label>Opción 3 (opcional)<input id="story-poll-opt-2" class="field" maxlength="40"></label><label>Opción 4 (opcional)<input id="story-poll-opt-3" class="field" maxlength="40"></label><p class="muted">Si escribes una pregunta, la encuesta se publicará con tu historia y la comunidad podrá votar.</p></details><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}<div data-poll-slot="${esc(s.id)}"></div></article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
+  bindMediaActions();
+- void gysteLoadStoryPolls102(items,uid);void gysteRecoverPendingPoll104(uid);
++ void gysteLoadStoryPolls102(items,uid);void gysteRecoverPendingPoll105(uid);
+  document.getElementById("refresh-stories").onclick=()=>{if(confirmNavigationDraft())storiesView();};
+  if(requestedStory){const card=Array.from(app.querySelectorAll("[data-story]")).find(n=>n.dataset.story===requestedStory);if(card)card.scrollIntoView({block:"start"});else say("Esta historia ya no está disponible.",true);}
+  storyExpiryTimer=setInterval(()=>{if(tab!=="stories"||!document.getElementById("story-form")){stopStoryTimer();return;}app.querySelectorAll("[data-expires]").forEach(n=>{if(Date.parse(n.dataset.expires)<=Date.now())n.remove();});},10000);
+@@ -1811,19 +1822,19 @@ async function storiesView(){
+  e.preventDefault();const b=document.getElementById("story-publish"),status=document.getElementById("story-status"),content=document.getElementById("story-text").value.trim(),audience=document.getElementById("story-audience").value,file=document.getElementById("story-file").files[0];
+  if(b.disabled||storyPublishLocks.has(uid)||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
+  let pollMod102=null,pollData102=null;const pollQ102=document.getElementById("story-poll-question")?.value.trim()||"";if(pollQ102){const pollOpts102=[0,1,2,3].map(i=>document.getElementById("story-poll-opt-"+i)?.value.trim()||"").filter(Boolean);try{pollMod102=await import("/gyste-story-polls-v02.mjs");}catch{status.textContent="Las encuestas no están disponibles todavía.";return;}const pollErr102=pollMod102.validatePoll({question:pollQ102,options:pollOpts102});if(pollErr102){status.textContent=pollErr102;return;}pollData102={question:pollQ102,options:pollOpts102};}
+- b.disabled=true;storyPublishLocks.add(uid);try{localStorage.removeItem("gyste-pending-story104:"+uid);}catch{}let path=null,committed=false;try{const id=crypto.randomUUID();
++ b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false;try{const id=crypto.randomUUID();
+  if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Comprobando archivo…";await guardianCheckMedia(file);if(me?.id!==uid)return;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
+  if(pollData102){
+-  const pendKey104="gyste-pending-story104:"+uid;
+-  try{localStorage.setItem(pendKey104,JSON.stringify({id,content,audience,media_path:path,media_type:file?.type||null,question:pollData102.question,options:pollData102.options,attempts:0,ts:Date.now()}));}catch{}
++  const pendKey105="gyste-pending-story105:"+uid+":"+id;
++  try{localStorage.setItem(pendKey105,JSON.stringify({id,content,audience,media_path:path,media_type:file?.type||null,question:pollData102.question,options:pollData102.options,attempts:0,ts:Date.now()}));}catch{}
+   const {error:rpcErr104}=await db.rpc("gyste_publish_story_with_poll",{p_id:id,p_content:content,p_audience:audience,p_media_path:path,p_media_type:file?.type||null,p_question:pollData102.question,p_options:pollData102.options});
+   if(rpcErr104){
+-   if(rpcErr104.code==="PGRST202"){try{localStorage.removeItem(pendKey104);}catch{}if(path)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="Las encuestas no están disponibles todavía.";return;}
++   if(rpcErr104.code==="PGRST202"){try{localStorage.removeItem(pendKey105);}catch{}if(path)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="Las encuestas no están disponibles todavía.";return;}
+    const {data:rec104,error:recErr104}=await db.from("gyste_stories").select("id").eq("id",id).eq("user_id",uid).limit(1);
+    if(recErr104){status.textContent="No se pudo confirmar la publicación. Revisa tus historias en un momento: si no aparece, vuelve a publicarla.";return;}
+-   if(!(rec104||[]).length){try{localStorage.removeItem(pendKey104);}catch{}throw rpcErr104;}
++   if(!(rec104||[]).length){try{localStorage.removeItem(pendKey105);}catch{}throw rpcErr104;}
+   }
+-  try{localStorage.removeItem(pendKey104);}catch{}
++  try{localStorage.removeItem(pendKey105);}catch{}
+   committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
+  }else{
+   const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
