@@ -31,6 +31,12 @@ alter table public.gyste_push_subscriptions
 -- 2. Una fila por usuario y dispositivo: el upsert de subscribe usa
 -- (user_id, device_id) como conflicto. Si ya existe un índice igual con
 -- otro nombre, este no se crea (IF NOT EXISTS).
+-- PRE-COMPROBACIÓN (ejecutar antes del CREATE UNIQUE INDEX; si devuelve
+-- filas, hay suscripciones duplicadas por usuario y dispositivo y el
+-- índice fallará: resolver esos duplicados primero, sin borrar
+-- suscripciones válidas, y anotarlo en la #15):
+--   select user_id, device_id, count(*) from public.gyste_push_subscriptions
+--    group by user_id, device_id having count(*) > 1;
 create unique index if not exists gyste_push_subscriptions_user_device_uidx
   on public.gyste_push_subscriptions (user_id, device_id);
 
