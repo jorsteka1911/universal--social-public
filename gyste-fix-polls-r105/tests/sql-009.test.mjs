@@ -34,7 +34,12 @@ test("009 estructural: la regla delega en can_contact y audience_allowed del ser
   assert.ok(i >= 0);
   const body = sql03.slice(i, sql03.indexOf("$$;", i));
   assert.ok(body.includes("gyste_private.can_contact(s.user_id)"), "falta can_contact(autor)");
-  assert.ok(body.includes("gyste_private.audience_allowed(s.audience, s.user_id)"), "falta audience_allowed(audiencia, autor)");
+  // Firmas reales verificadas por ChatGPT en Supabase (commit 5bd3fe0):
+  // audience_allowed(pid uuid, owner uuid, mode text), con mode 'friends'
+  // para la audiencia 'mutual' y pid = id de la historia.
+  assert.ok(body.includes("gyste_private.audience_allowed(s.id, s.user_id, 'friends'::text)"), "falta audience_allowed(id, autor, 'friends')");
+  assert.ok(!body.includes("audience_allowed(s.audience"), "queda la llamada supuesta de dos parámetros");
+  assert.ok(body.includes("s.audience = 'members'::text"), "la audiencia members se resuelve sin audience_allowed, como en producción");
   assert.ok(body.includes("s.expires_at > now()"), "la caducidad sigue comprobándose");
   assert.ok(body.includes("s.user_id = uid"), "la autoría sigue comprobándose");
   assert.ok(body.includes("uid = auth.uid()"), "la regla queda ligada a la sesión");
@@ -48,10 +53,12 @@ test("009 estructural: la vista de conteos mantiene la misma puerta (la función
   assert.ok(!view.includes("user_id"), "la vista no debe exponer user_id");
 });
 
-test("009 estructural: la suposición de firmas queda marcada en el propio SQL", () => {
+test("009 estructural: las firmas verificadas por ChatGPT quedan documentadas en el propio SQL", () => {
   const raw = readFileSync(new URL("../gyste-story-polls-v03.sql", import.meta.url), "utf8");
-  assert.ok(raw.includes("SUPOSICIÓN A CONFIRMAR"), "debe marcar la suposición de firmas");
-  assert.ok(raw.includes("can_message"), "debe citar la referencia real encontrada (can_message)");
+  assert.ok(raw.includes("can_contact(other_id uuid)"), "debe documentar la firma real de can_contact");
+  assert.ok(raw.includes("audience_allowed(pid uuid, owner uuid, mode text)"), "debe documentar la firma real de audience_allowed (tres parámetros)");
+  assert.ok(raw.includes("5bd3fe0"), "debe citar el commit de la corrección de ChatGPT");
+  assert.ok(!raw.includes("SUPOSICIÓN A CONFIRMAR"), "la suposición original quedó sustituida por la corrección verificada");
 });
 
 // ---------- Simulación del fallo y de la corrección ----------
@@ -73,16 +80,23 @@ function oldVisibleFor(story, viewer, db) {
 }
 
 // Funciones del servidor (modelo): ven la tabla completa.
+// can_contact(autor) evaluado para el lector: sin bloqueo en
+// ninguna dirección. Para el propio autor (lector = autor) no
+// puede existir bloqueo consigo mismo: devuelve true.
 const canContact = (author, viewer, db) => !pairBlocked(db.blocks, author, viewer);
-const audienceAllowed = (story, viewer, db) =>
-  story.author === viewer || story.audience === "members" ||
-  (story.audience === "mutual" && followsBothWays(db.follows, story.author, viewer));
+// audience_allowed(id, autor, 'friends') para la audiencia
+// 'mutual': admite solo si hay seguimiento mutuo (modelo).
+const audienceAllowedFriends = (story, viewer, db) => followsBothWays(db.follows, story.author, viewer);
 
-// Predicado de la v03: caducidad + autoría aquí; contacto y
-// audiencia delegados en el servidor.
+// Predicado FINAL (corrección de ChatGPT, commit 5bd3fe0, que
+// replica stories_visible): caducidad + can_contact exigido en
+// TODOS los casos (también al autor) + autoría / 'members'
+// literal / 'mutual' vía audience_allowed(..., 'friends').
 function newVisibleFor(story, viewer, db) {
   if (story.expired) return false;
-  return story.author === viewer || (canContact(story.author, viewer, db) && audienceAllowed(story, viewer, db));
+  if (!canContact(story.author, viewer, db)) return false;
+  return story.author === viewer || story.audience === "members" ||
+    (story.audience === "mutual" && audienceAllowedFriends(story, viewer, db));
 }
 
 const A = "autor", B = "lector";
