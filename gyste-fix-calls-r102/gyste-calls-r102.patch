@@ -1,0 +1,173 @@
+diff --git a/gyste-call-blockwatch-v01.mjs b/gyste-call-blockwatch-v01.mjs
+new file mode 100644
+index 0000000..60f2515
+--- /dev/null
++++ b/gyste-call-blockwatch-v01.mjs
+@@ -0,0 +1,45 @@
++// Pure helpers for gyste-calls-v02.mjs (r102): mid-call block watch.
++// r101 checked the user's blocks when a call starts, is received or is
++// accepted. r102 re-checks them DURING an established call: if the user
++// blocks a participant mid-call, that participant's leg must be cut and
++// never reconnected. No browser or Supabase APIs here: every function
++// takes plain data and returns plain data, so the cut decision can be
++// unit-tested on its own. The timer, the database read and the actual
++// leg closing live in gyste-calls-v02.mjs; this module only decides
++// which legs to cut.
++
++// How often an active call re-reads the user's block list (one light
++// query: gyste_blocks with blocker_id = uid, the same read the client
++// already does). Worst case between blocking someone mid-call and the
++// periodic watch cutting their leg is this interval plus the query;
++// renegotiation signals and returning to the foreground trigger an
++// immediate re-check instead of waiting for the watch.
++export const BLOCK_WATCH_INTERVAL_MS = 25000;
++
++function asSet(ids) {
++  if (ids instanceof Set) return ids;
++  return new Set(Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : []);
++}
++
++// Which of the given leg peers are now blocked. `legPeerIds` lists the
++// peers with a live leg; `blockedIds` is the user's block list (array
++// or Set of uids). Returns the peers to cut, in leg order, without
++// duplicates. A blocked peer with NO live leg is never returned: the
++// watch only cuts existing legs, it never creates one.
++export function legsToCut(legPeerIds, blockedIds) {
++  const blocked = asSet(blockedIds);
++  const out = [];
++  const seen = new Set();
++  for (const id of Array.isArray(legPeerIds) ? legPeerIds : []) {
++    if (typeof id !== "string" || seen.has(id)) continue;
++    seen.add(id);
++    if (blocked.has(id)) out.push(id);
++  }
++  return out;
++}
++
++// True when this single peer's leg (or pending renegotiation) must be
++// cut because the user has blocked them.
++export function shouldCutLeg(peerId, blockedIds) {
++  return typeof peerId === "string" && asSet(blockedIds).has(peerId);
++}
+diff --git a/gyste-calls-v02.mjs b/gyste-calls-v02.mjs
+index 49f4ab3..46e4565 100644
+--- a/gyste-calls-v02.mjs
++++ b/gyste-calls-v02.mjs
+@@ -1,7 +1,8 @@
+-// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. No TURN. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks.
++// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. No TURN. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r102: blocks are re-checked DURING an established call (on renegotiation signals, every 25 s and on return to foreground); a leg whose peer is blocked mid-call is cut and never reconnected.
+ import {createGroupRoster} from './gyste-group-roster-v01.mjs';
+ import {createCallSignalGate} from './gyste-call-signal-gate.mjs';
+ import {planIceRecovery,nextFacing,summarizeStats,diagLines} from './gyste-call-reconnect-v01.mjs';
++import {BLOCK_WATCH_INTERVAL_MS,legsToCut} from './gyste-call-blockwatch-v01.mjs';
+ // Invites announced on the per-user topic while another chat is open.
+ // Module scope on purpose: it survives moving between chats within the
+ // same page session, so the callee can still answer inside the 45 s
+@@ -12,8 +13,10 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+  const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+  if(![uid,peer].every(uuid)||uid===peer||!globalThis.RTCPeerConnection||!navigator.mediaDevices?.getUserMedia){status.textContent="Llamadas no disponibles en este navegador.";return;}
+  let disposed=false,call=null,serial=Promise.resolve(),opening=false;const channels=new Map();
+- let diagTimer=null,lastVersionNotice=0,blocked=new Set(),blockedAt=0,inviteCh=null;
++ let diagTimer=null,blockTimer=null,lastVersionNotice=0,blocked=new Set(),blockedAt=0,inviteCh=null;
+  const VERSION_MSG="La otra persona usa una versión anterior de Gyste; la llamada no puede conectarse.";
++ const BLOCK_END_MSG="Llamada finalizada: has bloqueado a esta persona.";
++ const BLOCK_CUT_MSG="Has bloqueado a esta persona: se ha cortado su conexión.";
+  const alive=()=>!disposed&&host.isConnected&&valid();
+  const say=t=>{if(alive())status.textContent=t;};
+  function versionNotice(){const now=Date.now();if(now-lastVersionNotice<5000)return;lastVersionNotice=now;say(VERSION_MSG);}
+@@ -23,6 +26,36 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+   return blocked;
+  }
+  const isBlocked=id=>blocked.has(id);
++ // r102: mid-call block watch. r101 checked my blocks only when a call
++ // starts, is received or is accepted. If I block someone DURING an
++ // established call, that leg must be cut: checkBlockedLegs re-reads my
++ // blocks (forced) and cuts every leg whose peer is now blocked,
++ // always via leaveLeg, which clears that leg's retry/reconnect
++ // timers and drops the peer from c.allowed, so no further signal from
++ // them is processed and the r101 recovery never reconnects a cut leg.
++ // Cutting a leg that is already closed is a no-op (guard below). The
++ // opposite direction (the peer blocks ME mid-call) cannot be read by
++ // my client: the live Supabase policies enforce it on signaling, and
++ // the peer's own client cuts my leg with this same change.
++ function cutBlockedLeg(other){
++  const c=call;if(!c||(!c.legs.has(other)&&!c.allowed.has(other)))return;
++  const ends=(c.legs.size<=1&&c.legs.has(other))||other===c.owner;
++  // If I own the call and the blocked peer is the main participant,
++  // leaveLeg ends the call with its generic "main call ended" text;
++  // the block notice below replaces it so the user sees why it ended.
++  const mainLeg=c.owner===uid&&other===c.initial;
++  leaveLeg(other,ends?BLOCK_END_MSG:BLOCK_CUT_MSG);
++  if(mainLeg&&call!==c)say(BLOCK_END_MSG);
++ }
++ async function checkBlockedLegs(c){
++  if(call!==c)return;
++  await refreshBlocked(true);if(call!==c)return;
++  for(const other of legsToCut([...c.legs.keys()],blocked)){if(call!==c)break;cutBlockedLeg(other);}
++ }
++ function startBlockWatch(c){
++  if(blockTimer)return;
++  blockTimer=setInterval(()=>{if(call!==c){clearInterval(blockTimer);blockTimer=null;return;}void checkBlockedLegs(c);},BLOCK_WATCH_INTERVAL_MS);
++ }
+  function ui(){
+   const c=call;const busy=!!c||opening;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
+   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
+@@ -82,7 +115,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+  function setTimer(c,ms=45000){clearTimeout(c.timer);c.timer=setTimeout(()=>{if(call===c&&c.phase!=="active")finish("La invitación o conexión agotó el tiempo.",true)},ms);}
+  function clearPending(c){clearTimeout(c.pendingTimer);c.pendingTimer=null;}
+  function finish(message,notify=false){
+-  const c=call;call=null;clearInterval(diagTimer);diagTimer=null;diagout.hidden=true;diagout.textContent="";
++  const c=call;call=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
+   if(c){clearTimeout(c.timer);clearPending(c);if(notify){for(const other of new Set([...c.allowed,...(c.guest?[c.guest]:[])]))if(other!==uid)tell(c,other,"end");}for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
+   local.srcObject=remote.srcObject=extra.srcObject=null;mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
+  }
+@@ -103,7 +136,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
+   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
+-  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,restartRound:0};c.legs.set(other,l);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
++  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,restartRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
+   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;el.srcObject=e.streams[0]||new MediaStream([e.track]);ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
+   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
+   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
+@@ -239,6 +272,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+   }
+   if(p.kind==="left"&&other===c.owner&&uuid(p.member)&&p.member!==uid&&p.member!==c.owner){if(c.allowed.has(p.member))leaveLeg(p.member,"Un participante salió.");c.guest=null;c.committed=false;ui();return;}
+   if(!c.allowed.has(other)||!c.stream||!["joining","active"].includes(c.phase))return;
++  // r102: before accepting a renegotiation signal (ICE restart, offer
++  // or answer) from a leg, re-read my blocks: if I blocked this peer
++  // mid-call, cut the leg instead of renegotiating with them. ICE
++  // candidates and "ready" are not renegotiation; if the leg was
++  // already cut, the peer is out of c.allowed and their signals were
++  // dropped by the check above.
++  if(["restart","offer","answer"].includes(p.kind)){await refreshBlocked(true);if(call!==c||c.id!==p.id)return;if(isBlocked(other)){cutBlockedLeg(other);return;}}
+   const l=leg(c,other);
+   if(p.kind==="restart"){
+    // ICE restart announcement: only the callee side (uid mayor) takes
+@@ -254,8 +294,11 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster}){
+   else if(p.kind==="answer"&&uid<other&&l.offered&&!l.remoteSet&&typeof p.sdp==="string"&&p.sdp.length<65536){await remoteDesc(l,"answer",p.sdp);}
+   else if(p.kind==="ice"&&typeof p.candidate?.candidate==="string"&&p.candidate.candidate.startsWith("candidate:")&&p.candidate.candidate.length<2048){const x={candidate:p.candidate.candidate,sdpMid:typeof p.candidate.sdpMid==="string"?p.candidate.sdpMid.slice(0,80):null,sdpMLineIndex:Number.isInteger(p.candidate.sdpMLineIndex)?p.candidate.sdpMLineIndex:null};if(l.remoteSet)await l.pc.addIceCandidate(x).catch(()=>{});else if(l.in.length<128)l.in.push(x);}
+  }
+- const dispose=()=>{if(disposed)return;finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
+- const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});channel(peer);void refreshBlocked(true);listenInvites();
++ // r102: returning to the foreground during a call re-checks my blocks
++ // at once, without waiting for the periodic watch.
++ const onVisible=()=>{if(document.visibilityState==="visible"&&call)void checkBlockedLegs(call);};
++ const dispose=()=>{if(disposed)return;finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
++ const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);channel(peer);void refreshBlocked(true);listenInvites();
+  const pending=pendingInvites.get(peer);
+  if(pending){pendingInvites.delete(peer);if(Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
+  ui();
+diff --git a/index.html b/index.html
+index f166970..22b0f71 100644
+--- a/index.html
++++ b/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-09-calls-r101">
++<meta name="gyste-build" content="2026-12-09-calls-r102">
+ <link rel="manifest" href="/gyste.webmanifest">
+ <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
+ <meta name="mobile-web-app-capable" content="yes">
