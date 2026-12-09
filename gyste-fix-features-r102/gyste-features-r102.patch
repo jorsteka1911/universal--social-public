@@ -1,0 +1,200 @@
+--- a/index.html
++++ b/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-09-reel-seek-r98">
++<meta name="gyste-build" content="2026-12-09-features-r102">
+ <link rel="manifest" href="/gyste.webmanifest">
+ <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
+ <meta name="mobile-web-app-capable" content="yes">
+@@ -576,6 +576,26 @@
+ window.gysteGuardianReport=()=>{const counts={runtime:0,promise:0,resource:0};for(const r of read())counts[r.kind]++;return {version:1,counts,total:Object.values(counts).reduce((a,b)=>a+b,0),scope:"current-session",status:"not-a-functional-test"};};
+ })();
+ </script>
++<style>
++/* r102: encuestas en historias, temas completos y bienvenida */
++.gyste-poll{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px}
++.gyste-poll-question{font-weight:700;margin:0 0 8px}
++.gyste-poll-option{display:block;width:100%;margin:6px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--txt);text-align:left;cursor:pointer;font:inherit}
++.gyste-poll-option.voted{border-color:var(--mint);color:var(--mint);font-weight:700}
++.gyste-poll-pct{float:right;color:var(--muted)}
++.gyste-poll-total{color:var(--muted);font-size:12px;margin:6px 0 0}
++.gyste-theme-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
++.gyste-theme-card{min-height:58px;border-radius:12px;border:2px solid transparent;color:#fff;cursor:pointer;display:flex;align-items:flex-end;padding:6px;font:inherit}
++.gyste-theme-card.active{border-color:var(--txt)}
++.gyste-theme-name{font-size:11px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.75)}
++.gyste-welcome{margin:12px;padding:16px;border:2px solid var(--mint);border-radius:16px;background:var(--panel)}
++.gyste-welcome-steps{list-style:none;padding:0;margin:12px 0}
++.gyste-welcome-step{display:flex;gap:10px;margin:10px 0}
++.gyste-welcome-step p,.gyste-welcome-highlight p{margin:2px 0;color:var(--muted)}
++.gyste-welcome-highlights{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:12px 0}
++.gyste-welcome-icon{font-size:20px}
++.gyste-welcome-start{background:var(--mint);color:#06202a;border:0;border-radius:10px;padding:10px 16px;font-weight:800;cursor:pointer;font:inherit}
++</style>
+ </head>
+ <body>
+ <div id="app" aria-live="polite"><p class="muted">Iniciando Gyste…</p></div>
+@@ -946,6 +966,40 @@
+  document.body.style.setProperty("--gyste-wallpaper",wallpaperCSS(v));
+  if(v.kind==="default")document.body.style.removeProperty("--mint");else document.body.style.setProperty("--mint",wallpaperAccent(v));
+ }
++// r102: puente entre los temas completos (gyste-themes-v02.mjs) y las
++// variables CSS reales de la app (--bg/--panel/--txt/--muted/--mint de
++// :root). El módulo pone variables --gyste-* que la app no lee; este
++// puente traduce el tema a las variables de la app. Fondo y acento usan
++// el mismo canal que applyWallpaper (--gyste-wallpaper y --mint en
++// body), así la última elección explícita del usuario es la que manda:
++// al guardar un fondo en «Personaliza tu Gyste» se olvida el tema
++// (gysteThemeClear102), y al arrancar el tema guardado se aplica
++// después del fondo (boot). --line y --red no se tocan: el módulo no
++// trae colores de borde ni de error.
++const GYSTE_THEME_VARS102=["--bg","--panel","--txt","--muted","--mint"];
++function gysteThemeApply102(theme){
++ if(!theme)return false;
++ const root=document.documentElement.style;
++ root.setProperty("--bg",theme.bg);root.setProperty("--panel",theme.surface);
++ root.setProperty("--txt",theme.text);root.setProperty("--muted",theme.muted);
++ root.setProperty("--mint",theme.accent);
++ document.body.style.setProperty("--mint",theme.accent);
++ document.body.style.setProperty("--gyste-wallpaper",theme.gradient);
++ document.body.classList.add("gyste-custom-background");
++ return true;
++}
++function gysteThemeClear102(){
++ const root=document.documentElement.style;
++ for(const v of GYSTE_THEME_VARS102)root.removeProperty(v);
++ try{localStorage.removeItem("gyste-theme");}catch{}
++}
++async function gysteThemeBoot102(){
++ try{
++  if(!localStorage.getItem("gyste-theme"))return;
++  const m=await import("/gyste-themes-v02.mjs");
++  gysteThemeApply102(m.themeById(m.savedThemeId()));
++ }catch{/* módulo no desplegado o sin almacenamiento: se mantiene el aspecto actual */}
++}
+ 
+ function gysteLearnConnection(samples,sample,now){
+  const recent=samples.filter(x=>now-x.at<=120000);
+@@ -1005,14 +1059,14 @@
+ }
+ function appearanceView(){
+  const uid=me.id;let current=readWallpaper(uid),pending=current,busy=false;
+- shell(`<section class="panel"><h2>🎨 Personaliza tu Gyste</h2><p>Elige un fondo para toda la red social. Solo cambia la pantalla de esta cuenta en este navegador; nadie más verá tu elección.</p><div class="data-saver-setting"><h3>Conexión inteligente Gyste</h3><label>Modo de conexión<select id="data-saver-toggle" class="field"><option value="auto" ${gysteConnectionPreference(uid)==="auto"?"selected":""}>Automático</option><option value="off" ${gysteConnectionPreference(uid)==="off"?"selected":""}>Normal</option><option value="on" ${gysteConnectionPreference(uid)==="on"?"selected":""}>Ligero · ahorrar datos</option></select></label><p id="gyste-connection-detail" role="status">${esc(gysteConnectionDescription(uid))}</p><p>El modo ligero carga fotos de publicaciones bajo demanda y reduce algunas consultas y precargas. En automático se adapta cuando el navegador informa de conexiones limitadas o cuando detecta dos arranques lentos o pausas prolongadas de vídeo en dos minutos. Las mediciones son locales, no se envían a ningún servicio. Si no informa de la calidad (por ejemplo, en algunos iPhone), puedes elegir Ligero manualmente. No aumenta la señal. También adapta las nuevas fotos JPG antes de subirlas. En modo Ligero intenta reducir vídeos cortos compatibles; si no puede comprobarlos, conserva el original. Normal conserva los archivos originales compatibles. Los ajustes se aplican a las próximas cargas y se guardan en este navegador.</p><p id="data-saver-status" role="status"></p></div><h3>Vista previa de tu Gyste</h3><div id="wallpaper-preview" class="wallpaper-preview"><div class="appearance-demo" aria-hidden="true"><div class="appearance-demo-head"><span class="demo-logo">G</span> GYSTE</div><div class="appearance-demo-post"><b>Tu comunidad</b><p style="margin:6px 0">Comparte algo que te inspire.</p><span style="color:var(--preview-accent)">♡ &nbsp; Comentar &nbsp; · &nbsp; Guardar</span></div><span class="appearance-demo-action">Crear publicación</span></div></div><p class="appearance-demo-caption">Muestra ilustrativa de los colores. Las publicaciones reales conservan su contenido.</p><h3>Colores y estilos</h3><div class="wallpaper-options">${Object.entries(WALLPAPERS).map(([k,p])=>`<button type="button" class="wallpaper-choice" data-wallpaper="${k}" style="background:${p.css}" aria-pressed="false"><span class="theme-swatch" style="background:${THEME_ACCENTS[k]}" aria-hidden="true"></span>${esc(p.label)}</button>`).join("")}</div><h3 style="margin-top:18px">Tu propia fotografía</h3><label>Selecciona una imagen de tu teléfono (JPG, PNG o WebP, hasta 12 MB)<input id="wallpaper-file" class="field" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="muted">La foto se reduce y guarda en tu dispositivo, no se envía a Gyste ni se publica. Los paneles conservan su contraste para facilitar la lectura.</p><button type="button" id="wallpaper-reset" class="secondary full">Elegir fondo original</button><div class="appearance-save-row"><button type="button" class="primary" id="wallpaper-apply" disabled>Guardar estilo</button><button type="button" class="secondary" id="wallpaper-cancel" disabled>Cancelar cambio</button></div><p id="wallpaper-status" role="status" aria-live="polite"></p></section>`);
++ shell(`<section class="panel"><h2>🎨 Personaliza tu Gyste</h2><p>Elige un fondo para toda la red social. Solo cambia la pantalla de esta cuenta en este navegador; nadie más verá tu elección.</p><div class="data-saver-setting"><h3>Conexión inteligente Gyste</h3><label>Modo de conexión<select id="data-saver-toggle" class="field"><option value="auto" ${gysteConnectionPreference(uid)==="auto"?"selected":""}>Automático</option><option value="off" ${gysteConnectionPreference(uid)==="off"?"selected":""}>Normal</option><option value="on" ${gysteConnectionPreference(uid)==="on"?"selected":""}>Ligero · ahorrar datos</option></select></label><p id="gyste-connection-detail" role="status">${esc(gysteConnectionDescription(uid))}</p><p>El modo ligero carga fotos de publicaciones bajo demanda y reduce algunas consultas y precargas. En automático se adapta cuando el navegador informa de conexiones limitadas o cuando detecta dos arranques lentos o pausas prolongadas de vídeo en dos minutos. Las mediciones son locales, no se envían a ningún servicio. Si no informa de la calidad (por ejemplo, en algunos iPhone), puedes elegir Ligero manualmente. No aumenta la señal. También adapta las nuevas fotos JPG antes de subirlas. En modo Ligero intenta reducir vídeos cortos compatibles; si no puede comprobarlos, conserva el original. Normal conserva los archivos originales compatibles. Los ajustes se aplican a las próximas cargas y se guardan en este navegador.</p><p id="data-saver-status" role="status"></p></div><h3>Vista previa de tu Gyste</h3><div id="wallpaper-preview" class="wallpaper-preview"><div class="appearance-demo" aria-hidden="true"><div class="appearance-demo-head"><span class="demo-logo">G</span> GYSTE</div><div class="appearance-demo-post"><b>Tu comunidad</b><p style="margin:6px 0">Comparte algo que te inspire.</p><span style="color:var(--preview-accent)">♡ &nbsp; Comentar &nbsp; · &nbsp; Guardar</span></div><span class="appearance-demo-action">Crear publicación</span></div></div><p class="appearance-demo-caption">Muestra ilustrativa de los colores. Las publicaciones reales conservan su contenido.</p><h3>Colores y estilos</h3><div class="wallpaper-options">${Object.entries(WALLPAPERS).map(([k,p])=>`<button type="button" class="wallpaper-choice" data-wallpaper="${k}" style="background:${p.css}" aria-pressed="false"><span class="theme-swatch" style="background:${THEME_ACCENTS[k]}" aria-hidden="true"></span>${esc(p.label)}</button>`).join("")}</div><h3 style="margin-top:18px">Tu propia fotografía</h3><label>Selecciona una imagen de tu teléfono (JPG, PNG o WebP, hasta 12 MB)<input id="wallpaper-file" class="field" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="muted">La foto se reduce y guarda en tu dispositivo, no se envía a Gyste ni se publica. Los paneles conservan su contraste para facilitar la lectura.</p><button type="button" id="wallpaper-reset" class="secondary full">Elegir fondo original</button><div class="appearance-save-row"><button type="button" class="primary" id="wallpaper-apply" disabled>Guardar estilo</button><button type="button" class="secondary" id="wallpaper-cancel" disabled>Cancelar cambio</button></div><p id="wallpaper-status" role="status" aria-live="polite"></p><h3>Temas completos (12)</h3><p>Un tema cambia los colores principales de toda la app en este navegador: fondo, paneles, texto y acento. Si después guardas un fondo de los de arriba, manda el fondo y el tema se olvida.</p><div id="gyste-theme-slot"><p class="muted">Cargando temas…</p></div><p id="gyste-theme-status" role="status" aria-live="polite"></p></section>`);
+  const status=document.getElementById("wallpaper-status"),preview=document.getElementById("wallpaper-preview");
+  const saver=document.getElementById("data-saver-toggle");saver.onchange=()=>{if(me?.id!==uid)return;try{if(!["auto","on","off"].includes(saver.value))return;localStorage.setItem("gyste-data-saver:"+uid,saver.value);document.getElementById("data-saver-status").textContent="Preferencia guardada. Se aplicará a las próximas cargas.";paintGysteConnection();}catch{saver.value=gysteConnectionPreference(uid);document.getElementById("data-saver-status").textContent="No se pudo guardar la preferencia.";} };
+  const apply=document.getElementById("wallpaper-apply"),cancel=document.getElementById("wallpaper-cancel");
+  const dirty=()=>JSON.stringify(current)!==JSON.stringify(pending);
+  const draw=()=>{preview.style.backgroundImage=wallpaperCSS(pending);preview.style.setProperty("--preview-accent",wallpaperAccent(pending));app.querySelectorAll("[data-wallpaper]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.wallpaper===pending.kind)));apply.disabled=cancel.disabled=busy||!dirty();};
+  const select=v=>{if(me?.id!==uid||tab!=="appearance")return;pending=validWallpaper(v);draw();status.textContent=dirty()?"Vista previa sin guardar. Pulsa Guardar estilo para aplicarla.":"Este es tu estilo guardado.";};
+- apply.onclick=()=>{if(busy||me?.id!==uid||tab!=="appearance"||!dirty())return;try{if(pending.kind==="default")localStorage.removeItem(wallpaperKey(uid));else localStorage.setItem(wallpaperKey(uid),JSON.stringify(pending));}catch{status.textContent="No se pudo guardar. Libera espacio en el navegador y vuelve a intentarlo.";return;}current=pending;applyWallpaper(current);draw();status.textContent="Estilo guardado en este dispositivo.";};
++ apply.onclick=()=>{if(busy||me?.id!==uid||tab!=="appearance"||!dirty())return;try{if(pending.kind==="default")localStorage.removeItem(wallpaperKey(uid));else localStorage.setItem(wallpaperKey(uid),JSON.stringify(pending));}catch{status.textContent="No se pudo guardar. Libera espacio en el navegador y vuelve a intentarlo.";return;}current=pending;applyWallpaper(current);gysteThemeClear102();draw();status.textContent="Estilo guardado en este dispositivo.";};
+  cancel.onclick=()=>{if(!busy)select(current);};
+  app.querySelectorAll("[data-wallpaper]").forEach(b=>b.onclick=()=>{if(!busy)select({kind:b.dataset.wallpaper});});
+  document.getElementById("wallpaper-reset").onclick=()=>{if(!busy)select({kind:"default"});};
+@@ -1023,6 +1077,7 @@
+   try{src=URL.createObjectURL(f);const img=new Image();img.src=src;await img.decode();if(img.naturalWidth*img.naturalHeight>50000000)throw Error("Imagen demasiado grande");const scale=Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight)),canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext("2d");ctx.fillStyle="#081722";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);let data=canvas.toDataURL("image/jpeg",0.8);if(data.length>1400000)data=canvas.toDataURL("image/jpeg",0.55);if(validWallpaper({kind:"photo",data}).kind!=="photo")throw Error("No se pudo reducir la imagen");select({kind:"photo",data});}catch{if(tab==="appearance"&&me?.id===uid)status.textContent="No se pudo preparar la imagen. Prueba con otra fotografía.";}finally{if(src)URL.revokeObjectURL(src);busy=false;if(preview.isConnected&&me?.id===uid)draw();}
+  };
+  draw();
++ (async()=>{const slot102=document.getElementById("gyste-theme-slot"),tstatus102=document.getElementById("gyste-theme-status");if(!slot102)return;try{const tm102=await import("/gyste-themes-v02.mjs");if(me?.id!==uid||tab!=="appearance"||!slot102.isConnected)return;const paint102=()=>{slot102.innerHTML=tm102.themePickerHTML(tm102.savedThemeId());slot102.querySelectorAll("[data-theme-id]").forEach(b=>b.onclick=()=>{if(me?.id!==uid)return;const t102=tm102.themeById(b.dataset.themeId);tm102.applyTheme(t102);gysteThemeApply102(t102);paint102();if(tstatus102)tstatus102.textContent="Tema «"+t102.name+"» aplicado en este navegador.";});};paint102();}catch{if(slot102.isConnected)slot102.innerHTML='<p class="muted">Los temas no están disponibles todavía.</p>';}})();
+ }
+ const GYSTE_BUILD=document.querySelector('meta[name="gyste-build"]')?.content||"desconocida";
+ // Local, bounded diagnostics. No error text, URLs, user identifiers or content are recorded.
+@@ -1530,6 +1585,7 @@
+ }
+ async function boot(){
+ const expectedUid=session?.user?.id,epoch=++bootEpoch;
++let gysteNewUser102=false;
+ if(!expectedUid){me=null;return authView();}
+ const current=()=>epoch===bootEpoch&&session?.user?.id===expectedUid;
+ const reads=beginBootReads(db,expectedUid,readFollowing,readSpaces);
+@@ -1553,7 +1609,7 @@
+ const {data:created,error:createError}=await db.from("gyste_profiles").upsert({user_id:user.id,display_name:name,username}).select().single();
+ if(!active())return;
+ if(createError)return authViewWithError("No se pudo crear tu perfil: "+createError.message);
+-p=created;
++p=created;gysteNewUser102=true;
+ }
+ const signupName=typeof user.user_metadata?.display_name==="string"?user.user_metadata.display_name.trim().slice(0,60):"";
+ const generatedName="Miembro de Gyste "+user.id.slice(0,6);
+@@ -1563,6 +1619,7 @@
+ if(!active())return;
+ me={...me,...p};
+ applyWallpaper(readWallpaper(me.id));
++ await gysteThemeBoot102();
+ applyFollowingResult(followingResult);
+ applySpacesResult(spacesResult);
+ try{const activeDevice=await pushDeviceStore();if(activeDevice&&activeDevice.uid!==user.id)await pushDeviceStore(true,null);}catch{}
+@@ -1571,6 +1628,20 @@
+ const requestedPost=new URLSearchParams(location.search).get("post");
+ if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
+ await renderTab();
++ if(gysteNewUser102&&tab==="feed"&&!sharedPostId){
++  let seen102=false;try{seen102=!!localStorage.getItem("gyste-welcome-v1:"+user.id);}catch{}
++  if(!seen102){
++   try{
++    const wm102=await import("/gyste-welcome-v01.mjs");
++    if(active()){
++     app.insertAdjacentHTML("afterbegin",wm102.welcomeHTML({displayName:me.display_name||""}));
++     try{localStorage.setItem("gyste-welcome-v1:"+user.id,"1");}catch{}
++     const wbtn102=app.querySelector("[data-welcome-start]");
++     if(wbtn102)wbtn102.onclick=()=>{wbtn102.closest(".gyste-welcome")?.remove();};
++    }
++   }catch{/* módulo no desplegado: la bienvenida no se muestra y la app sigue igual */}
++  }
++ }
+ void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(()=>{});
+ }
+ 
+@@ -1665,6 +1736,26 @@
+ const STORY_BUCKET="gyste-story-media";
+ let storyExpiryTimer=null,selectedHomeStory=null;const storyPublishLocks=new Set();
+ function stopStoryTimer(){if(storyExpiryTimer!==null){clearInterval(storyExpiryTimer);storyExpiryTimer=null;}}
++// r102: encuestas de historias (gyste-story-polls-v01.mjs). Rellena el
++// hueco data-poll-slot de cada historia visible con su encuesta (si la
++// hay) y conecta los votos. Si la tabla aún no existe o el módulo no
++// está desplegado, no hace nada y las historias se ven como siempre.
++async function gysteLoadStoryPolls102(items,uid){
++ let polls102=null;try{polls102=await import("/gyste-story-polls-v01.mjs");}catch{return;}
++ for(const s of items){
++  const slot=app.querySelector('[data-poll-slot="'+s.id+'"]');if(!slot)continue;
++  try{
++   const {data:found102}=await db.from("gyste_story_polls").select("id,question,options").eq("story_id",s.id).order("created_at",{ascending:true}).limit(1);
++   if(tab!=="stories"||me?.id!==uid)return;
++   const poll102=(found102||[])[0];if(!poll102)continue;
++   const {data:voteRows102}=await db.from("gyste_story_poll_votes").select("option_index,user_id").eq("poll_id",poll102.id);
++   if(tab!=="stories"||me?.id!==uid)return;
++   const mine102=(voteRows102||[]).find(v=>v.user_id===uid);
++   slot.innerHTML=polls102.pollHTML({id:poll102.id,question:poll102.question,options:poll102.options||[],votes:voteRows102||[]},mine102?mine102.option_index:null);
++   slot.querySelectorAll("[data-poll-vote]").forEach(b=>b.onclick=async()=>{b.disabled=true;const r102=await polls102.votePoll(db,{pollId:poll102.id,optionIndex:Number(b.dataset.pollVote)});if(!r102.ok){say(r102.reason||"No se pudo guardar el voto.",true);b.disabled=false;return;}await gysteLoadStoryPolls102([s],uid);});
++  }catch{/* sin encuesta para esta historia o tabla aún no creada */}
++ }
++}
+ async function storiesView(){
+  stopStoryTimer();
+  const uid=me.id,requestedStory=selectedHomeStory;selectedHomeStory=null;
+@@ -1676,8 +1767,9 @@
+  const paths=items.map(x=>x.media_path).filter(Boolean);
+  if(paths.length){const {data:m}=await db.storage.from(STORY_BUCKET).createSignedUrls(paths,60);(m||[]).forEach(x=>{if(x.path&&x.signedUrl)urls[x.path]=x.signedUrl;});}
+  if(tab!=="stories"||me?.id!==uid)return;
+- shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}</article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
++ shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><details><summary>➕ Añadir una encuesta (opcional)</summary><label>Pregunta de la encuesta<input id="story-poll-question" class="field" maxlength="120" placeholder="¿Qué prefieres?"></label><label>Opción 1<input id="story-poll-opt-0" class="field" maxlength="40"></label><label>Opción 2<input id="story-poll-opt-1" class="field" maxlength="40"></label><label>Opción 3 (opcional)<input id="story-poll-opt-2" class="field" maxlength="40"></label><label>Opción 4 (opcional)<input id="story-poll-opt-3" class="field" maxlength="40"></label><p class="muted">Si escribes una pregunta, la encuesta se publicará con tu historia y la comunidad podrá votar.</p></details><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}<div data-poll-slot="${esc(s.id)}"></div></article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
+  bindMediaActions();
++ void gysteLoadStoryPolls102(items,uid);
+  document.getElementById("refresh-stories").onclick=()=>{if(confirmNavigationDraft())storiesView();};
+  if(requestedStory){const card=Array.from(app.querySelectorAll("[data-story]")).find(n=>n.dataset.story===requestedStory);if(card)card.scrollIntoView({block:"start"});else say("Esta historia ya no está disponible.",true);}
+  storyExpiryTimer=setInterval(()=>{if(tab!=="stories"||!document.getElementById("story-form")){stopStoryTimer();return;}app.querySelectorAll("[data-expires]").forEach(n=>{if(Date.parse(n.dataset.expires)<=Date.now())n.remove();});},10000);
+@@ -1685,9 +1777,10 @@
+  document.getElementById("story-form").onsubmit=async e=>{
+  e.preventDefault();const b=document.getElementById("story-publish"),status=document.getElementById("story-status"),content=document.getElementById("story-text").value.trim(),audience=document.getElementById("story-audience").value,file=document.getElementById("story-file").files[0];
+  if(b.disabled||storyPublishLocks.has(uid)||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
++ let pollMod102=null,pollData102=null;const pollQ102=document.getElementById("story-poll-question")?.value.trim()||"";if(pollQ102){const pollOpts102=[0,1,2,3].map(i=>document.getElementById("story-poll-opt-"+i)?.value.trim()||"").filter(Boolean);try{pollMod102=await import("/gyste-story-polls-v01.mjs");}catch{status.textContent="Las encuestas no están disponibles todavía.";return;}const pollErr102=pollMod102.validatePoll({question:pollQ102,options:pollOpts102});if(pollErr102){status.textContent=pollErr102;return;}pollData102={question:pollQ102,options:pollOpts102};}
+  b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false;try{const id=crypto.randomUUID();
+  if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Comprobando archivo…";await guardianCheckMedia(file);if(me?.id!==uid)return;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
+- const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
++ const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;let pollFailed102=false;if(pollData102&&pollMod102){const pr102=await pollMod102.createPoll(db,{storyId:id,question:pollData102.question,options:pollData102.options});pollFailed102=!pr102.ok;}say(pollFailed102?"Historia publicada durante 24 horas. La encuesta no se pudo crear.":"Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
+  }catch(e){if(path&&!committed)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="No se pudo publicar la historia.";}finally{storyPublishLocks.delete(uid);b.disabled=false;}
+  };
+ }
