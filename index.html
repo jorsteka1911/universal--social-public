@@ -1746,6 +1746,79 @@ function professionalWorkshop(){
 const STORY_BUCKET="gyste-story-media";
 let storyExpiryTimer=null,selectedHomeStory=null;const storyPublishLocks=new Set();
 function stopStoryTimer(){if(storyExpiryTimer!==null){clearInterval(storyExpiryTimer);storyExpiryTimer=null;}}
+// r102+r104: encuestas de historias (gyste-story-polls-v02.mjs).
+// Rellena el hueco data-poll-slot de cada historia visible con su
+// encuesta (si la hay) y conecta los votos. r104: los resultados ya
+// no se leen de las filas de votos (en el servidor cada usuario solo
+// puede leer los suyos, para no exponer quién votó qué); los conteos
+// salen de la vista agregada gyste_story_poll_counts y el voto propio
+// de la tabla de votos. Si la tabla o la vista aún no existen o el
+// módulo no está desplegado, no hace nada y las historias se ven
+// como siempre.
+// r104: recuperación de una publicación historia+encuesta
+// interrumpida. Antes de llamar al RPC atómico, el formulario guarda
+// un registro pendiente en localStorage; si la conexión se corta a
+// mitad, al volver a Historias se comprueba si la historia llegó a
+// existir: si existe, su encuesta también (iban en la misma
+// transacción) y solo se limpia el registro; si no existe y el
+// registro es reciente (<1 h), se reintenta el RPC con el mismo id
+// (es idempotente: no duplica). Como máximo 2 reintentos; la
+// recuperación nunca rompe la vista de historias.
+// r105 (error 011): el registro pendiente ya no es una sola clave
+// por usuario: cada publicación guarda su entrada con su propio id
+// de historia (gyste-pending-story105:<uid>:<id>) y publicar otra
+// historia NO borra las entradas anteriores. La recuperación
+// recorre todas las entradas del usuario y resuelve cada una por
+// separado; una entrada solo se elimina cuando su publicación se
+// confirma (la historia existe o el reintento del RPC tiene éxito)
+// o cuando se cancela definitivamente (sigue sin historia tras
+// agotar los reintentos o pasada 1 h). Las entradas ilegibles se
+// ignoran; nunca se borran a ciegas.
+// r105 (error 012): con un resultado de publicación INCIERTO nunca
+// se borra el archivo subido: la operación se reconcilia por su id
+// (esta recuperación confirma o reintenta con el mismo id) y el
+// archivo solo se limpia cuando la cancelación es definitiva — la
+// historia no existe, comprobado en la misma pasada, y los
+// reintentos están agotados o el registro pasó de 1 h).
+async function gysteRecoverPendingPoll105(uid){
+ const prefix105="gyste-pending-story105:"+uid+":";
+ let keys105=[];try{for(let i105=0;i105<localStorage.length;i105++){const k105=localStorage.key(i105);if(k105&&k105.startsWith(prefix105))keys105.push(k105);}}catch{return;}
+ for(const key105 of keys105){
+  let pend105=null;try{pend105=JSON.parse(localStorage.getItem(key105));}catch{pend105=null;}
+  if(!pend105||!pend105.id||key105!==prefix105+pend105.id)continue;
+  try{
+   const {data:found105,error:findErr105}=await db.from("gyste_stories").select("id").eq("id",pend105.id).eq("user_id",uid).limit(1);
+   if(findErr105)continue;
+   if((found105||[]).length){try{localStorage.removeItem(key105);}catch{}continue;}
+   if((pend105.attempts||0)>=2||Date.now()-(pend105.ts||0)>3600000){if(pend105.media_path){try{await db.storage.from(STORY_BUCKET).remove([pend105.media_path]);}catch{}}try{localStorage.removeItem(key105);}catch{}continue;}
+   pend105.attempts=(pend105.attempts||0)+1;
+   try{localStorage.setItem(key105,JSON.stringify(pend105));}catch{}
+   const {error:rpcErr105}=await db.rpc("gyste_publish_story_with_poll",{p_id:pend105.id,p_content:pend105.content,p_audience:pend105.audience,p_media_path:pend105.media_path,p_media_type:pend105.media_type,p_question:pend105.question,p_options:pend105.options});
+   if(!rpcErr105){try{localStorage.removeItem(key105);}catch{}if(tab==="stories")await storiesView();}
+  }catch{/* la recuperación nunca debe romper la vista de historias */}
+ }
+}
+// r105 (error 014): los porcentajes se calculan desde los recuentos
+// agregados de la vista (tallyCounts en el módulo v03); ya no se
+// expanden los conteos en un objeto por voto (una encuesta con
+// 100.000 votos creaba 100.000 objetos innecesarios en el teléfono).
+async function gysteLoadStoryPolls102(items,uid){
+ let polls102=null;try{polls102=await import("/gyste-story-polls-v03.mjs");}catch{return;}
+ for(const s of items){
+  const slot=app.querySelector('[data-poll-slot="'+s.id+'"]');if(!slot)continue;
+  try{
+   const {data:found102}=await db.from("gyste_story_polls").select("id,question,options").eq("story_id",s.id).order("created_at",{ascending:true}).limit(1);
+   if(tab!=="stories"||me?.id!==uid)return;
+   const poll102=(found102||[])[0];if(!poll102)continue;
+   const {data:countRows102}=await db.from("gyste_story_poll_counts").select("option_index,votes").eq("poll_id",poll102.id);
+   if(tab!=="stories"||me?.id!==uid)return;
+   const {data:myVote102}=await db.from("gyste_story_poll_votes").select("option_index").eq("poll_id",poll102.id).limit(1);
+   if(tab!=="stories"||me?.id!==uid)return;
+   slot.innerHTML=polls102.pollHTML({id:poll102.id,question:poll102.question,options:poll102.options||[],counts:countRows102||[]},(myVote102||[]).length?myVote102[0].option_index:null);
+   slot.querySelectorAll("[data-poll-vote]").forEach(b=>b.onclick=async()=>{b.disabled=true;const r102=await polls102.votePoll(db,{pollId:poll102.id,optionIndex:Number(b.dataset.pollVote)});if(!r102.ok){say(r102.reason||"No se pudo guardar el voto.",true);b.disabled=false;return;}await gysteLoadStoryPolls102([s],uid);});
+  }catch{/* sin encuesta para esta historia o tabla aún no creada */}
+ }
+}
 async function storiesView(){
  stopStoryTimer();
  const uid=me.id,requestedStory=selectedHomeStory;selectedHomeStory=null;
@@ -1757,8 +1830,9 @@ async function storiesView(){
  const paths=items.map(x=>x.media_path).filter(Boolean);
  if(paths.length){const {data:m}=await db.storage.from(STORY_BUCKET).createSignedUrls(paths,60);(m||[]).forEach(x=>{if(x.path&&x.signedUrl)urls[x.path]=x.signedUrl;});}
  if(tab!=="stories"||me?.id!==uid)return;
- shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}</article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
+ shell(`<section class="panel"><h2>⏳ Historias de 24 horas</h2><p>Comparte un momento con texto, foto o vídeo. Tu historia deja de aparecer tras 24 horas.</p><form id="story-form"><textarea id="story-text" class="field" maxlength="1000" placeholder="¿Qué estás haciendo hoy?"></textarea><label>Quién puede verla<select id="story-audience" class="field"><option value="mutual" selected>Seguimiento mutuo</option><option value="members">Miembros de Gyste</option><option value="only_me">Solo yo</option></select></label><label>Foto o vídeo (máximo 50 MB)<input type="file" id="story-file" class="field" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"></label><details><summary>➕ Añadir una encuesta (opcional)</summary><label>Pregunta de la encuesta<input id="story-poll-question" class="field" maxlength="120" placeholder="¿Qué prefieres?"></label><label>Opción 1<input id="story-poll-opt-0" class="field" maxlength="40"></label><label>Opción 2<input id="story-poll-opt-1" class="field" maxlength="40"></label><label>Opción 3 (opcional)<input id="story-poll-opt-2" class="field" maxlength="40"></label><label>Opción 4 (opcional)<input id="story-poll-opt-3" class="field" maxlength="40"></label><p class="muted">Si escribes una pregunta, la encuesta se publicará con tu historia y la comunidad podrá votar.</p></details><button class="primary full" id="story-publish">Publicar historia</button><p id="story-status" role="status"></p></form></section>${items.map(s=>`<article class="post" data-story="${esc(s.id)}" data-expires="${esc(s.expires_at)}"><div class="posthead"><b>${esc(names[s.user_id]?.display_name||"Miembro")}</b><small>Caduca en ${Math.max(0,Math.ceil((new Date(s.expires_at)-Date.now())/3600000))} h</small></div><div class="bodytext">${esc(s.content)}</div>${s.media_path?urls[s.media_path]?`<div class="media-frame">${s.media_type?.startsWith("video/")?`<video class="media" controls playsinline preload="metadata" src="${esc(safeMediaUrl(urls[s.media_path]))}"></video>`:`<img class="media" alt="Historia" src="${esc(safeMediaUrl(urls[s.media_path]))}" loading="lazy">`}<button class="media-expand" type="button">⛶ Ampliar</button></div>`:'<p class="muted">Archivo temporalmente no disponible.</p>':""}${s.user_id===uid?`<button class="secondary" data-delete-story="${esc(s.id)}">Eliminar historia</button>`:""}<div data-poll-slot="${esc(s.id)}"></div></article>`).join("")||'<p class="panel muted">Todavía no hay historias. Publica la primera.</p>'}<button class="secondary full" id="refresh-stories">Actualizar historias</button>`);
  bindMediaActions();
+ void gysteLoadStoryPolls102(items,uid);void gysteRecoverPendingPoll105(uid);
  document.getElementById("refresh-stories").onclick=()=>{if(confirmNavigationDraft())storiesView();};
  if(requestedStory){const card=Array.from(app.querySelectorAll("[data-story]")).find(n=>n.dataset.story===requestedStory);if(card)card.scrollIntoView({block:"start"});else say("Esta historia ya no está disponible.",true);}
  storyExpiryTimer=setInterval(()=>{if(tab!=="stories"||!document.getElementById("story-form")){stopStoryTimer();return;}app.querySelectorAll("[data-expires]").forEach(n=>{if(Date.parse(n.dataset.expires)<=Date.now())n.remove();});},10000);
@@ -1766,10 +1840,27 @@ async function storiesView(){
  document.getElementById("story-form").onsubmit=async e=>{
  e.preventDefault();const b=document.getElementById("story-publish"),status=document.getElementById("story-status"),content=document.getElementById("story-text").value.trim(),audience=document.getElementById("story-audience").value,file=document.getElementById("story-file").files[0];
  if(b.disabled||storyPublishLocks.has(uid)||(!file&&!content))return;if(file&&(!MEDIA_TYPES.includes(file.type)||file.size>MAX_POST_BYTES)){status.textContent="Formato incompatible o archivo superior a 50 MB.";return;}
- b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false;try{const id=crypto.randomUUID();
+ let pollMod102=null,pollData102=null;const pollQ102=document.getElementById("story-poll-question")?.value.trim()||"";if(pollQ102){const pollOpts102=[0,1,2,3].map(i=>document.getElementById("story-poll-opt-"+i)?.value.trim()||"").filter(Boolean);try{pollMod102=await import("/gyste-story-polls-v03.mjs");}catch{status.textContent="Las encuestas no están disponibles todavía.";return;}const pollErr102=pollMod102.validatePoll({question:pollQ102,options:pollOpts102});if(pollErr102){status.textContent=pollErr102;return;}pollData102={question:pollQ102,options:pollOpts102};}
+ b.disabled=true;storyPublishLocks.add(uid);let path=null,committed=false,uncertain105=false;try{const id=crypto.randomUUID();
  if(file){const ext=({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[file.type];path=uid+"/"+id+"."+ext;status.textContent="Comprobando archivo…";await guardianCheckMedia(file);if(me?.id!==uid)return;status.textContent="Subiendo archivo…";const {error}=await db.storage.from(STORY_BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(error)throw error;}
- const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
- }catch(e){if(path&&!committed)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="No se pudo publicar la historia.";}finally{storyPublishLocks.delete(uid);b.disabled=false;}
+ if(pollData102){
+  const pendKey105="gyste-pending-story105:"+uid+":"+id;
+  try{localStorage.setItem(pendKey105,JSON.stringify({id,content,audience,media_path:path,media_type:file?.type||null,question:pollData102.question,options:pollData102.options,attempts:0,ts:Date.now()}));}catch{}
+  uncertain105=true;
+  const {error:rpcErr104}=await db.rpc("gyste_publish_story_with_poll",{p_id:id,p_content:content,p_audience:audience,p_media_path:path,p_media_type:file?.type||null,p_question:pollData102.question,p_options:pollData102.options});
+  if(rpcErr104){
+   if(rpcErr104.code==="PGRST202"){uncertain105=false;try{localStorage.removeItem(pendKey105);}catch{}if(path)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent="Las encuestas no están disponibles todavía.";return;}
+   const {data:rec104,error:recErr104}=await db.from("gyste_stories").select("id").eq("id",id).eq("user_id",uid).limit(1);
+   if(recErr104){status.textContent="No se pudo confirmar la publicación. Tu historia queda guardada en este teléfono y se comprobará al abrir Historias.";return;}
+   if((rec104||[]).length){uncertain105=false;}
+   else{status.textContent="No se pudo confirmar la publicación. Tu historia queda guardada en este teléfono y se comprobará al abrir Historias.";return;}
+  }
+  try{localStorage.removeItem(pendKey105);}catch{}
+  committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
+ }else{
+  const {error}=await db.from("gyste_stories").insert({id,user_id:uid,content,audience,media_path:path,media_type:file?.type||null});if(error)throw error;committed=true;say("Historia publicada durante 24 horas.");if(tab==="stories")await storiesView();
+ }
+ }catch(e){if(path&&!committed&&!uncertain105)await db.storage.from(STORY_BUCKET).remove([path]);status.textContent=uncertain105?"No se pudo confirmar la publicación. Tu historia queda guardada en este teléfono y se comprobará al abrir Historias.":"No se pudo publicar la historia.";}finally{storyPublishLocks.delete(uid);b.disabled=false;}
  };
 }
 const GYSTE_PAGES=[
