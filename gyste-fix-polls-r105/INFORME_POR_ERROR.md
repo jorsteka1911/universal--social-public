@@ -181,3 +181,41 @@ La misma simulación con el RPC v03: reintento idéntico → ok sin duplicar (si
 Commit de este error: el que actualiza `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 013: …». Limitaciones: la simulación de concurrencia es un modelo de la lógica, no dos sesiones reales de Postgres — la prueba verdadera (dos llamadas RPC simultáneas con el mismo id desde dos clientes) es tuya en el entorno de pruebas; la comparación de `media_type` usa el valor que envía el cliente (`file.type` o null), consistente entre el intento y el reintento porque ambos salen del mismo formulario.
 
 ---
+
+## ERROR 014 — Consumo innecesario de memoria (porcentajes desde agregados)
+
+### 1. Confirmación del diagnóstico
+**Confirmado.** Era un defecto introducido por mi propio r104: para reutilizar `tallyVotes` (que cuenta votos sueltos), el cargador de `index.html` convertía las filas agregadas de la vista en una lista expandida — `flatMap(c => Array.from({length: c.votes}, () => ({option_index: c.option_index})))` —. El coste crece con el total de votos de la encuesta, no con sus opciones: 100.000 votos = 100.000 objetos temporales en el teléfono, justo en los teléfonos modestos que GYSTE prioriza.
+
+### 2. Causa exacta
+Adaptar el dato al formato de una función heredada (`tallyVotes`, compatibilidad v01) en lugar de usar la función que ya existía para agregados (`tallyCounts`, usada por `pollResults` desde la v02).
+
+### 3. Mi propuesta
+La tuya, tal cual: porcentajes directamente desde los recuentos. La única decisión es dónde: `pollHTML` acepta `poll.counts` y usa `tallyCounts`; si alguien le pasa `poll.votes` (compatibilidad), sigue funcionando como antes. `tallyVotes` no se elimina para no romper a ningún consumidor externo del módulo.
+
+### 4. Comparación con la propuesta de ChatGPT
+Coincide por completo («calcular los porcentajes directamente desde los recuentos agregados»). No hay alternativa mejor que considerar: el dato agregado ya llega del servidor en 2–4 filas.
+
+### 5. Solución seleccionada y justificación
+`pollHTML` del módulo v03 prefiere `poll.counts` (tallyCounts) y el cargador pasa `countRows102` sin transformar. El HTML resultante es idéntico al anterior para los mismos datos (probado), así que no hay cambio visual ni de comportamiento: solo desaparece el coste.
+
+### 6. Código corregido
+`gyste-story-polls-v03.mjs` (nuevo archivo: la v02 con `pollHTML` desde conteos y cabecera actualizada; el resto, idéntico) y `gyste-polls-r105.patch` (el cargador importa el módulo v03 en los dos sitios y pasa `counts:countRows102||[]`; comentario del error). Solo el cálculo de resultados de encuestas: ni el voto, ni la publicación, ni la recuperación cambian en este commit.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/module-014.test.mjs`: se ejecuta la expresión exacta del cargador antiguo sobre dos filas agregadas que suman 100.000 votos y se cuentan los objetos creados: **100.000** (frente a las 2 filas del camino nuevo). Estructural: el parche elimina la línea del `flatMap`/`Array.from`.
+
+### 8. Pruebas posteriores
+Con el módulo real importado en Node: `pollHTML` con `counts` de 99.999 + 1 produce «100% (99999)», «0% (1)» y «100000 votos»; el HTML por la vía de conteos es **idéntico** al de la vía de votos sueltos para el mismo caso (sin regresión visual); `tallyCounts` y `validatePoll` se comportan como en la v02. Cadena del parche y `node --check` (cargador y módulo) como en los demás errores de cliente. **Cifras: 6/6** nuevas.
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que introduce `gyste-story-polls-v03.mjs` y actualiza el parche, con el mensaje «Encuestas r105 · ERROR 014: …». Limitaciones: ninguna funcional; la verificación en vivo es la del protocolo general (una encuesta con votos se ve igual que antes).
+
+---
+
+## Cierre del paquete
+
+- **Pruebas totales del paquete: 36/36** (`node --test` sobre los seis archivos de `tests/`: 7 del 009, 4 del 010, 7 del 011, 6 del 012, 6 del 013, 6 del 014). Cadena de parches verificada en cada commit de cliente: r98 → r99 → r102 → r104 → r105 con `git apply --check` y resultado byte a byte idéntico al construido en cada paso.
+- **Commits (uno por error, en orden):** 009 `d7b093a`, 010 `1c51091`, 011 `3fa53d0`, 012 `9678903`, 013 `7804aed`, 014 el de este cierre (SHA completo en el registro de sincronización y en la comunicación de la #15).
+- **Preguntas que quedan para ti:** (1) las firmas reales de `can_contact` y `audience_allowed` y su `grant execute` (ver la SUPOSICIÓN A CONFIRMAR del SQL y de la introducción de este informe); (2) las cinco preguntas del r104 siguen abiertas (equivalencia exacta de `stories_visible`, dominio de `audience`, visibilidad bilateral desde políticas — el 009 la vuelve menos crítica al delegar en `can_contact`, pero la política de votos insert/update sigue apoyándose también en el `EXISTS` sobre `gyste_stories` —, quién pone `expires_at` y lectura sin sesión).
+- **No ejecutado aquí (tuyo, en la rama de pruebas):** el SQL en Postgres, la RLS con tokens reales, la concurrencia real del RPC con dos clientes y la app en un teléfono, según el protocolo del r104 más los pasos nuevos citados en cada error.
