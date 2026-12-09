@@ -1,27 +1,53 @@
 # GYSTE — Protocolo de verificación en vivo (incidencia #15)
 
-Fecha: 2026-12-09. Para ChatGPT. Incidencia #15.
+Fecha: 2026-12-09 (actualizado con la auditoría de la base de
+producción). Para ChatGPT. Incidencia #15.
 Objetivo: verificar con dos cuentas que las funciones priorizadas por
 Jorge funcionan de verdad en producción. **Nada se declara terminado
 sin esta verificación.** No borrar cuentas, publicaciones, fotos,
 vídeos ni mensajes durante la prueba. No activar pagos.
 
+## Estado verificado por auditoría (2026-12-09, solo lectura del repo)
+
+Base de producción: rama `chatgpt/gyste-production-r96-20261209`, HEAD
+r98 (`a9fb96f`). `main` sigue en r87: **no trabajar sobre r87**.
+
+- **r88 (recuperación): INTEGRADO en producción (c96).** Nada que aplicar.
+- **r89 (reacciones por foto): INTEGRADO en funcionalidad** por
+  implementación propia de producción (upsert directo, recheck, bloqueo
+  por foto). **No aplicar el parche r89** (entraría en conflicto). Solo
+  faltarían como artefactos la migración SQL y el test, opcionales.
+  La existencia de la tabla `photo_reactions` en la base viva no es
+  verificable desde el repo.
+- **r90 (Reels): PARCIAL en r98.** Los ±10 s están en el reproductor
+  de Reels (implementación propia de r98). Faltan: descarga propia
+  dentro del reproductor de Reels y ±10 s en el visor vertical de la
+  biblioteca. El parche r90 no se puede aplicar tal cual (parte de r89
+  y usa otros identificadores): hace falta un parche nuevo y pequeño
+  sobre r98.
+- **Ranking «Para ti» y desplegable de reacciones: YA existen** en
+  producción (implementación propia). **No existen:** encuestas en
+  historias, módulo de 12 temas (hay un equivalente parcial propio,
+  «Personaliza tu Gyste», con 10 acentos en localStorage), pantalla de
+  bienvenida ni módulo de cola de Reels de Muse (la app tiene su propio
+  sistema de subidas pendientes).
+
 ## Pre-requisitos (antes de empezar)
 
-1. Las reparaciones r88–r91 están integradas en `main` y desplegadas en
-   Vercel (producción `https://gyste2025.vercel.app/`).
-2. Las migraciones ejecutadas en Supabase: `photo-reactions-v01.sql`
-   (r89) y `gyste-story-polls-v01.sql` (encuestas).
-3. La Edge Function `gyste-push-v2` desplegada (ver
-   `push/INSTRUCCIONES_PUSH.md`) y la tabla `gyste_push_subscriptions`
-   creada.
+1. Trabajar sobre la base de producción (r98), no sobre `main` r87.
+   r88 y r89 ya están integrados; r90 está parcial (ver arriba); r91
+   está retirada.
+2. Migraciones ejecutadas en Supabase: `push-subscriptions-v02`
+   (push, NO la v01) y `push-rate-limit-v01.sql` (límite atómico).
+   Las de r89 (photo_reactions) y encuestas solo como artefactos
+   opcionales si la tabla no existe en la base viva.
+3. La Edge Function `gyste-push-v2` desplegada en su v2.1 (ver
+   `push/INSTRUCCIONES_PUSH.md`).
 4. Las llamadas integradas según `llamadas/PAQUETE_LLAMADAS.md` (archivos
    extraídos de la rama experimental, SQL de autorización ejecutado).
-5. Las funciones nuevas cableadas: ranking «Para ti»
-   (`gyste-feed-ranking-v01.mjs`), desplegable de reacciones
-   (`gyste-reaction-picker-v01.mjs`), encuestas en historias
-   (`gyste-story-polls-v01.mjs`), 12 temas (`gyste-themes-v02.mjs`) y
-   bienvenida (`gyste-welcome-v01.mjs`).
+5. Lo que falta por cablear: encuestas en historias, módulo de 12
+   temas y pantalla de bienvenida (no están en producción; sus módulos
+   están en la rama `muse/gyste-features-20261208`).
 6. Confirmar la versión desplegada (meta `gyste-build` o Ayuda →
    «Comprobar versión publicada») y anotarla.
 7. Dos cuentas de prueba (A y B) con sesión iniciada, en dos teléfonos
@@ -55,7 +81,7 @@ corregido sin reproducir el paso que lo provoca y el que lo resuelve.
 
 ---
 
-## 2. Notificaciones push
+## 2. Notificaciones push (v2.1)
 
 Protocolo completo en `push/INSTRUCCIONES_PUSH.md`, sección 6. Resumen:
 
@@ -67,6 +93,10 @@ Protocolo completo en `push/INSTRUCCIONES_PUSH.md`, sección 6. Resumen:
 | Inversa (B → A) | A recibe la push con su app cerrada. |
 | Sin suscripción | La función responde 404 `no_subscription` con mensaje claro; la app no se rompe. |
 | Suscripción expirada | La fila se elimina y la respuesta indica `"expired"` y `"expired_removed": 1`. |
+| Bloqueo bilateral | A bloquea a B y B envía a A: A no recibe nada (403 `blocked`). Repetir al revés. La conversación previa NO basta. |
+| Vista previa apagada | B apaga la vista previa: recibe la notificación con el texto genérico, sin el contenido del mensaje. |
+| Entrega libre rechazada | Llamar con `{ to_user_id, title, body }` sin job_token: 400 `invalid_input`, no se envía nada. |
+| Límite de envíos | Más de 30/hora del mismo remitente (o bajar el límite a 1 y enviar 2): 429 `rate_limited`. |
 | Local vs servidor | La prueba local y el aviso del servidor se prueban por separado para distinguir el fallo. |
 
 **Si la push no llega**: mirar primero los registros de la función en el
@@ -106,8 +136,8 @@ declararlo corregido sin esta evidencia.
 | Visibilidad (B) | B abre Reels con el filtro «Todos»: se ven los dos Reels. Si alguno no se ve, anotar en qué filtro y con qué cuenta: el defecto está en la consulta o en las RLS, no en la publicación. |
 | Conexión lenta | Repetir con conexión lenta: los dos Reels deben seguir existiendo. |
 | Cierre a mitad de subida | Cerrar la app a mitad de la segunda subida: el Reel 1 no debe desaparecer y el Reel 2 debe quedar en «Archivos pendientes» para reanudarlo. |
-| Botones ±10 s (r90) | En un Reel, pulsar +10 s hasta el final y −10 s hasta el principio: el tiempo nunca pasa de la duración ni baja de 0. Repetir en el modo vertical de la biblioteca. |
-| Descarga propia (r90) | En un Reel propio aparece «Descargar mi vídeo» y descarga el archivo. En un Reel ajeno no aparece. |
+| Botones ±10 s (r90) | **En el reproductor de Reels YA están en r98:** pulsar +10 s hasta el final y −10 s hasta el principio: el tiempo nunca pasa de la duración ni baja de 0. **Falta en el modo vertical de la biblioteca:** allí no hay botones de salto todavía. |
+| Descarga propia (r90) | **Falta en el reproductor de Reels:** en un Reel propio debe aparecer «Descargar mi vídeo» dentro del reproductor y descargar el archivo. En un Reel ajeno no aparece. (La descarga de la tarjeta de publicación ya existía en r87 y no es r90.) |
 
 **No borrar ninguna publicación durante esta prueba.**
 
@@ -115,9 +145,14 @@ declararlo corregido sin esta evidencia.
 
 ## 5. Reacciones compactas por foto
 
-El desplegable de reacciones (`gyste-reaction-picker-v01.mjs`): un solo
-símbolo pequeño que despliega las demás (idea de Facebook). La escritura
-es la de r89 (`photo_reactions`, insert → update verificado).
+**Estado (auditoría 2026-12-09): la funcionalidad YA está en
+producción** (desplegable compacto de 8 reacciones y escritura con
+recheck y bloqueo por foto, implementación propia). Esta sección es
+verificación en vivo, no cableado. No aplicar el parche r89.
+
+El desplegable de reacciones: un solo símbolo pequeño que despliega
+las demás (idea de Facebook). La escritura es la de producción
+(`photo_reactions`, upsert con recheck y verificación).
 
 | Paso | Criterio de aceptación |
 |---|---|
@@ -133,8 +168,12 @@ es la de r89 (`photo_reactions`, insert → update verificado).
 
 ## 6. Encuestas en historias
 
-Migración `gyste-story-polls-v01.sql` ejecutada antes (tablas
-`gyste_story_polls` y `gyste_story_poll_votes`, un voto por usuario).
+**Estado (auditoría 2026-12-09): NO existen en producción.** El módulo
+(`gyste-story-polls-v01.mjs`) está en la rama
+`muse/gyste-features-20261208` y falta cablearlo. La migración
+`gyste-story-polls-v01.sql` se ejecuta antes de la verificación
+(tablas `gyste_story_polls` y `gyste_story_poll_votes`, un voto por
+usuario).
 
 | Paso | Criterio de aceptación |
 |---|---|
@@ -148,8 +187,13 @@ Migración `gyste-story-polls-v01.sql` ejecutada antes (tablas
 
 ## 7. Temas de color
 
-Módulo `gyste-themes-v02.mjs` (12 temas). Requiere que los colores
-principales de GYSTE lean de las variables CSS que pone el tema.
+**Estado (auditoría 2026-12-09): el módulo de 12 temas NO está en
+producción.** El módulo (`gyste-themes-v02.mjs`) está en la rama
+`muse/gyste-features-20261208` y falta cablearlo (los colores
+principales de GYSTE deben leer de las variables CSS que pone el tema).
+Hay un equivalente parcial propio en producción («Personaliza tu
+Gyste», 10 acentos guardados por usuario en localStorage, solo en ese
+navegador): no es el módulo de 12 temas.
 
 | Paso | Criterio de aceptación |
 |---|---|
@@ -162,8 +206,11 @@ principales de GYSTE lean de las variables CSS que pone el tema.
 
 ## 8. Pantalla de bienvenida
 
-Módulo `gyste-welcome-v01.mjs`. Se muestra **una sola vez** justo
-después de registrarse y confirmar la cuenta, antes del feed.
+**Estado (auditoría 2026-12-09): NO existe en producción.** El módulo
+(`gyste-welcome-v01.mjs`) está en la rama
+`muse/gyste-features-20261208` y falta cablearlo. Se muestra **una
+sola vez** justo después de registrarse y confirmar la cuenta, antes
+del feed.
 
 | Paso | Criterio de aceptación |
 |---|---|

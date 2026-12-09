@@ -1,7 +1,8 @@
 # GYSTE — Protocolo de diagnóstico: «el segundo Reel borra el primero»
 
-Fecha: 2026-12-09. Base auditada: `main` r87 (commit `3a739d9`).
-Paquete: `gyste-fix-reels-persist/`.
+Fecha: 2026-12-09 (actualizado con la auditoría de la base de
+producción r98). Base auditada: `main` r87 (commit `3a739d9`) y
+producción r98 (`a9fb96f`). Paquete: `gyste-fix-reels-persist/`.
 
 ## 1. Por qué hace falta este protocolo
 
@@ -17,6 +18,14 @@ Este protocolo no cambia nada ni borra nada. Solo **observa y anota**.
 No se declara corregido nada sin haber reproducido el síntoma con esta
 evidencia.
 
+**Esquema verificado (2026-12-09):** la fila de `posts` usa `content`
+(no `caption`), `audience`, `media_path`, `media_url`, `media_type` y
+`space_id` cuando hay espacios. La publicación elige `gyste-media`
+(público) solo si `audience === "public"`; en cualquier otro caso,
+`gyste-private-media` (privado, URLs firmadas de 300 s). La app ya
+tiene su propio sistema duradero de subidas pendientes (IndexedDB,
+«Archivos pendientes», reanudación).
+
 ## 2. Antes de empezar
 
 - Dos cuentas de prueba: **A** (la que publica) y **B** (la que solo mira).
@@ -31,8 +40,9 @@ evidencia.
 
 ## 3. Paso 0 — Identificar el bucket y la cuenta A
 
-El nombre exacto del bucket público no está en el código de `main` r87, así
-que se identifica primero. En el SQL Editor de Supabase:
+El bucket se elige por audiencia (verificado): `gyste-media` (público)
+si `audience === "public"`, `gyste-private-media` (privado) en cualquier
+otro caso. Confirmar en el SQL Editor de Supabase:
 
 ```sql
 -- 3.1 Listar los buckets y su visibilidad

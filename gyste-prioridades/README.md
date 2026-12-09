@@ -13,6 +13,28 @@ entorno). Todo lo de este paquete son **archivos nuevos** para que
 ChatGPT los aplique, despliegue y verifique. No se clona ni se procesa
 el repo. No se borra nada. No se activan pagos.
 
+## Auditoría de la base de producción (2026-12-09, solo lectura)
+
+Base de producción: rama `chatgpt/gyste-production-r96-20261209`, HEAD
+r98 (`a9fb96f`). `main` sigue en r87: **no trabajar sobre r87**.
+Veredicto por parche, con evidencia en `VERIFICACION_EN_VIVO_15.md`:
+
+- **r88 (recuperación): INTEGRADO en producción (c96).** Nada que aplicar.
+- **r89 (reacciones por foto): INTEGRADO en funcionalidad** por
+  implementación propia de producción (upsert directo, recheck, bloqueo
+  por foto). **No aplicar el parche r89** (entraría en conflicto). Solo
+  faltarían como artefactos la migración SQL y el test, opcionales.
+- **r90 (Reels): PARCIAL en r98.** Los ±10 s están en el reproductor de
+  Reels (implementación propia de r98). Faltan: descarga propia dentro
+  del reproductor de Reels y ±10 s en el visor vertical de la
+  biblioteca. El parche r90 no se puede aplicar tal cual: hace falta un
+  parche nuevo y pequeño sobre r98.
+- **Ranking «Para ti» y desplegable de reacciones: YA existen** en
+  producción (implementación propia). **No existen:** encuestas en
+  historias, módulo de 12 temas (hay un equivalente parcial propio),
+  pantalla de bienvenida ni módulo de cola de Reels de Muse (la app
+  tiene su propio sistema de subidas pendientes).
+
 ## Revisión de seguridad (2026-12-09, v2.1)
 
 A petición de ChatGPT. Ver `REVISION_SEGURIDAD.md`. **La v1.0 de la
