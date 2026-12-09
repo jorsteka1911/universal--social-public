@@ -25,6 +25,12 @@
 --     además que la historia de la encuesta siga visible para el
 --     votante (antes bastaba ser el dueño del voto: el voto de una
 --     historia ya no disponible seguía siendo consultable).
+--   ERROR 013: el RPC de publicación conjunta ya no hace «comprobar
+--     si existe y después insertar» (dos solicitudes simultáneas
+--     competían) ni devuelve éxito si un id se reutiliza con datos
+--     diferentes: inserta con ON CONFLICT DO NOTHING y, si el id ya
+--     existía, verifica que autor y contenido coinciden exactamente
+--     con el reintento; si no coinciden, error explícito.
 --
 -- Se conserva todo lo demás de la v02: visibilidad ligada a la
 -- historia madre (no caducada y visible para quien consulta), una
@@ -425,8 +431,13 @@ grant select on public.gyste_story_poll_counts to authenticated;
 -- el cliente, y la de la encuesta por la del punto 5). Historia y
 -- encuesta se insertan en la MISMA transacción: si la encuesta no
 -- valida, no queda historia huérfana; si la conexión se corta, el
--- cliente puede reintentar con el mismo p_id sin duplicar (si ya se
--- había confirmado, el RPC lo detecta y solo asegura la encuesta).
+-- cliente puede reintentar con el mismo p_id sin duplicar.
+-- ERROR 013: el reintento ya no es «buscar si existe y luego
+-- insertar» (la v02): las dos inserciones son atómicas con
+-- ON CONFLICT DO NOTHING, y cuando el id ya existía se verifica que
+-- el autor y TODO el contenido (historia y encuesta) coinciden con
+-- lo que se está reintentando. Un id reutilizado con datos
+-- diferentes produce un error explícito, nunca un éxito.
 -- La subida del medio NO forma parte del RPC: el cliente la hace
 -- antes, como hoy, y conserva su limpieza si la publicación falla.
 create or replace function public.gyste_publish_story_with_poll(
@@ -444,31 +455,61 @@ security invoker
 as $$
 declare
   v_uid uuid := auth.uid();
-  v_owner uuid;
+  v_new uuid;
+  v_story public.gyste_stories%rowtype;
+  v_poll_question text;
+  v_poll_options jsonb;
 begin
   if v_uid is null then
     raise exception 'Se requiere sesión para publicar.';
   end if;
 
-  select user_id into v_owner from public.gyste_stories where id = p_id;
-  if found then
-    if v_owner <> v_uid then
+  -- Inserción ATÓMICA de la historia: solo una solicitud inserta;
+  -- las demás (reintentos o simultáneas) lo detectan por el
+  -- RETURNING vacío y pasan a verificar, sin ventana de carrera.
+  insert into public.gyste_stories (id, user_id, content, audience, media_path, media_type)
+  values (p_id, v_uid, coalesce(p_content, ''), p_audience, p_media_path, p_media_type)
+  on conflict (id) do nothing
+  returning id into v_new;
+
+  if v_new is null then
+    -- El id ya existía: el reintento solo es válido si la historia
+    -- es del mismo autor y con exactamente los mismos datos.
+    select * into v_story from public.gyste_stories where id = p_id;
+    if not found then
+      -- Existe (el índice único lo acaba de decir) pero no es
+      -- visible para quien llama: no es suya.
       raise exception 'El id de historia ya pertenece a otro usuario.';
     end if;
-    -- Reintento idempotente de una publicación ya confirmada:
-    -- asegurar la encuesta y terminar sin duplicar la historia.
-    insert into public.gyste_story_polls (story_id, question, options, created_by)
-    values (p_id, p_question, p_options, v_uid)
-    on conflict (story_id) do nothing;
-    return p_id;
+    if v_story.user_id <> v_uid then
+      raise exception 'El id de historia ya pertenece a otro usuario.';
+    end if;
+    if v_story.content is distinct from coalesce(p_content, '')
+       or v_story.audience is distinct from p_audience
+       or v_story.media_path is distinct from p_media_path
+       or v_story.media_type is distinct from p_media_type then
+      raise exception 'El id de historia ya existe con datos diferentes.';
+    end if;
   end if;
 
-  insert into public.gyste_stories (id, user_id, content, audience, media_path, media_type)
-  values (p_id, v_uid, coalesce(p_content, ''), p_audience, p_media_path, p_media_type);
-
+  -- La encuesta, con la misma regla: inserción atómica y, si ya
+  -- existía, su contenido debe coincidir con el del reintento.
   insert into public.gyste_story_polls (story_id, question, options, created_by)
   values (p_id, p_question, p_options, v_uid)
-  on conflict (story_id) do nothing;
+  on conflict (story_id) do nothing
+  returning id into v_new;
+
+  if v_new is null then
+    select question, options into v_poll_question, v_poll_options
+    from public.gyste_story_polls where story_id = p_id;
+    if not found then
+      raise exception 'La historia ya tiene una encuesta diferente.';
+    end if;
+    if v_poll_question is distinct from p_question
+       or v_poll_options is distinct from p_options then
+      raise exception 'La historia ya tiene una encuesta diferente.';
+    end if;
+  end if;
 
   return p_id;
 end;

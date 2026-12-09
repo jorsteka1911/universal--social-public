@@ -150,3 +150,34 @@ La misma simulación con la decisión nueva: con incertidumbre nunca se borra; l
 Commit de este error: el que actualiza `gyste-polls-r105.patch` con el mensaje «Encuestas r105 · ERROR 012: …». Limitaciones: un archivo puede quedar huérfano si el usuario no vuelve a abrir Historias nunca (la reconciliación vive en su teléfono; es el límite ya declarado del mecanismo); la verificación en vivo (cortar la conexión justo al publicar con encuesta y comprobar que ni el archivo ni la historia se pierden ni se duplican) es tuya.
 
 ---
+
+## ERROR 013 — Publicaciones simultáneas e idempotencia del RPC
+
+### 1. Confirmación del diagnóstico
+**Confirmado en sus dos partes.** (a) El RPC de la v02 hacía `select user_id ... where id = p_id` y solo después insertaba: dos solicitudes simultáneas con el mismo id (doble toque que escape al bloqueo del cliente, dos pestañas, reintento solapado con la recuperación) pasan las dos la comprobación y la segunda muere con un error de clave duplicada que el cliente interpreta como un fallo ambiguo más. (b) Si el id ya existía y era del autor, el RPC devolvía éxito **sin comparar nada**: aseguraba la encuesta con `ON CONFLICT DO NOTHING` y terminaba; un reintento con una pregunta distinta recibía un «ok» aunque lo guardado siguiera siendo la pregunta original.
+
+### 2. Causa exacta
+Idempotencia implementada como comprobación previa (`select` → decidir → `insert`) en vez de como propiedad de la propia inserción, y ausencia de verificación de igualdad entre lo reintentado y lo almacenado.
+
+### 3. Mi propuesta
+La tuya, con dos guardas añadidas: si tras el conflicto la fila no es visible para quien llama (existe pero no es suya y la RLS de historias la oculta), el RPC lo trata como «pertenece a otro usuario» / «encuesta diferente» — error explícito en cualquier caso, jamás un éxito vacío. Y la comparación de la encuesta incluye pregunta **y** opciones (jsonb), no solo la de la historia.
+
+### 4. Comparación con la propuesta de ChatGPT
+Coincide («garantizar la idempotencia y comprobar que el contenido del reintento coincide con el original»). La forma concreta — `INSERT ... ON CONFLICT (id) DO NOTHING RETURNING` como detector — es la manera estándar en Postgres de convertir la unicidad en la propia cerradura: no hay ventana entre comprobar e insertar porque es una sola sentencia.
+
+### 5. Solución seleccionada y justificación
+La historia se inserta con `ON CONFLICT (id) DO NOTHING RETURNING id`; si el `RETURNING` viene vacío, se lee la fila y se exige: mismo autor, `content`/`audience`/`media_path`/`media_type` idénticos (`IS DISTINCT FROM` en contra). La encuesta sigue el mismo patrón sobre `UNIQUE(story_id)`: si ya existía, `question` y `options` deben coincidir; si no, «La historia ya tiene una encuesta diferente.». Nota de compatibilidad: la fila propuesta en el `INSERT` lleva siempre `user_id = auth.uid()`, igual que el insert directo del cliente que hoy funciona, así que la evaluación de la política de inserción de historias es equivalente; el conflicto se resuelve a nivel de índice único.
+
+### 6. Código corregido
+`gyste-story-polls-v03.sql`: solo el cuerpo y el comentario del RPC `gyste_publish_story_with_poll` (punto 7) y la viñeta del error en la cabecera. Sin cambios en políticas, tablas, disparadores ni vista en este commit.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/sql-013.test.mjs`, simulación de la lógica de ambos RPC sobre una base falsa: con el mismo id y **otra pregunta**, el RPC v02 devuelve «ok» mientras lo almacenado sigue siendo la pregunta original (confirmación incorrecta); con dos solicitudes simultáneas que pasan el select a la vez, la segunda recibe el error de clave duplicada. Estructural: la v02 contiene el select previo y ningún `ON CONFLICT (id)`.
+
+### 8. Pruebas posteriores
+La misma simulación con el RPC v03: reintento idéntico → ok sin duplicar (sin regresión); otra pregunta u otro contenido → error explícito; id de otro usuario → error; simultáneas con los mismos datos → ambas ok y una sola historia. Estructurales: `ON CONFLICT` + `RETURNING` en ambas inserciones, comparaciones con `IS DISTINCT FROM`, las dos guardas `if not found`, y el select previo desaparecido. **Cifras: 6/6** nuevas (17/17 con 009 y 010).
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que actualiza `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 013: …». Limitaciones: la simulación de concurrencia es un modelo de la lógica, no dos sesiones reales de Postgres — la prueba verdadera (dos llamadas RPC simultáneas con el mismo id desde dos clientes) es tuya en el entorno de pruebas; la comparación de `media_type` usa el valor que envía el cliente (`file.type` o null), consistente entre el intento y el reintento porque ambos salen del mismo formulario.
+
+---
