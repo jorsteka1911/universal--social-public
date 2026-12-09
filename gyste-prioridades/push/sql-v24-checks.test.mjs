@@ -95,6 +95,7 @@ test("v2.4 + v2.4.1 los SQL no borran datos reales: solo limpian sus filas de pr
     "push-receipts-v01.sql",
     "push-claim-record-v01.sql",
     "push-cron-retry-v01.sql",
+    "push-retry-claim-v01.sql",
   ]) {
     const sql = read(name);
     assert.doesNotMatch(sql, /^\s*drop table/m);
@@ -191,4 +192,50 @@ test("v2.4.1 push-cron-retry-v01.sql: pg_cron + pg_net con marcadores, sin secre
   // desactivación (rollback).
   assert.match(sql, /cron\.unschedule\('gyste-push-retry-due'\)/);
   assert.match(sql, /cron\.job/);
+});
+
+test("v2.4.2 push-retry-claim-v01.sql: reclamación atómica de la recuperación y escrituras con token", () => {
+  const sql = read("push-retry-claim-v01.sql");
+  const s = sql.replace(/\s+/g, " ").toLowerCase();
+  // Columnas de reclamación, añadidas sin romper la v2.4.1/v2.5.
+  assert.match(s, /alter table public\.gyste_push_failed_deliveries add column if not exists claim_token uuid/);
+  assert.match(s, /add column if not exists claim_claimed_at timestamptz/);
+  assert.match(s, /add column if not exists claim_expires_at timestamptz/);
+  // Los dos RPC existen, SECURITY DEFINER con search_path fijo.
+  assert.match(s, /create or replace function public\.gyste_push_claim_retry_v1\( p_job uuid, p_max_attempts int, p_ttl_seconds int \)/);
+  assert.match(s, /create or replace function public\.gyste_push_claim_due_retries_v1\( p_limit int, p_max_attempts int, p_ttl_seconds int \)/);
+  assert.equal((s.match(/security definer/g) ?? []).length >= 2, true);
+  assert.equal((s.match(/set search_path = public/g) ?? []).length >= 2, true);
+  // Reclamación individual: bloqueo de la fila (FOR UPDATE) para que la
+  // decisión y la escritura sean una sola operación.
+  assert.match(s, /for update/);
+  // Reclamación en lote: SKIP LOCKED (dos procesos nunca reciben la
+  // misma fila) y token generado en el servidor.
+  assert.match(s, /for update skip locked/);
+  assert.match(s, /claim_token = gen_random_uuid\(\)/);
+  // La condición de reclamación vigente se comprueba en la propia
+  // operación: token + caducidad en el futuro = NO reclamable.
+  assert.match(s, /v_row\.claim_token is not null and v_row\.claim_expires_at is not null and v_row\.claim_expires_at > now\(\)/);
+  assert.match(s, /claim_token is null or claim_expires_at is null or claim_expires_at <= now\(\)/);
+  // El contador se incrementa DENTRO de la reclamación, no en una
+  // escritura separada posterior.
+  assert.match(s, /set attempt_count = attempt_count \+ 1, claim_token = v_token/);
+  assert.match(s, /v_token := gen_random_uuid\(\)/);
+  assert.match(s, /attempt_count = f\.attempt_count \+ 1/);
+  // Intentos agotados: la misma operación pasa la fila a 'dead'.
+  assert.match(s, /status = 'dead', last_error = 'max_attempts_reached'/);
+  // Solo service_role puede reclamar; nadie más.
+  assert.match(s, /revoke execute on function public\.gyste_push_claim_retry_v1\(uuid, int, int\) from public, anon, authenticated/);
+  assert.match(s, /grant execute on function public\.gyste_push_claim_retry_v1\(uuid, int, int\) to service_role/);
+  assert.match(s, /revoke execute on function public\.gyste_push_claim_due_retries_v1\(int, int, int\) from public, anon, authenticated/);
+  assert.match(s, /grant execute on function public\.gyste_push_claim_due_retries_v1\(int, int, int\) to service_role/);
+  // index.ts: el camino de recuperación usa los RPC y las escrituras
+  // condicionadas por token, y ya no lee la fila por separado.
+  const idx = read("gyste-push-v2/index.ts").replace(/\s+/g, " ").toLowerCase();
+  assert.match(idx, /gyste_push_claim_retry_v1/);
+  assert.match(idx, /gyste_push_claim_due_retries_v1/);
+  assert.match(idx, /\.eq\("claim_token", claimtoken\)/);
+  assert.match(idx, /\.gt\("claim_expires_at", new date\(\)\.toisostring\(\)\)/);
+  assert.equal(idx.includes("readfaileddelivery"), false);
+  assert.equal(idx.includes("retry_due_candidates"), false);
 });

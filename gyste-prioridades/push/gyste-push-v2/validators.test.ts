@@ -42,6 +42,11 @@ import {
   deviceSignatureMessage,
   isValidDevicePublicKey,
   DEVICE_SIG_WINDOW_MS,
+  // v2.4.2 (ERROR 002)
+  RETRY_CLAIM_TTL_SECONDS,
+  retryClaimDecision,
+  canWriteRetryResult,
+  classifyClaimRetryError,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -663,4 +668,90 @@ Deno.test("v2.5 device proof: ausente = missing; fuera de ventana = stale; rota 
     await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: "%%%", noticeId: NID, kind: "received", timestampMs: now, nowMs: now }),
     "malformed",
   );
+});
+
+// ---------- v2.4.2: reclamación atómica de la recuperación ----------
+
+Deno.test("v2.4.2 retryClaimDecision: quién puede reclamar un trabajo", () => {
+  const now = Date.parse("2026-12-09T12:00:00.000Z");
+  const future = new Date(now + 60_000).toISOString();
+  const past = new Date(now - 60_000).toISOString();
+  const base = { status: "pending", attempt_count: 2, claim_token: null, claim_expires_at: null };
+  // Sin fila o no pendiente: nada que re-impulsar.
+  assertEquals(retryClaimDecision(null, now), "not_pending");
+  assertEquals(retryClaimDecision({ ...base, status: "sent" }, now), "not_pending");
+  assertEquals(retryClaimDecision({ ...base, status: "dead" }, now), "not_pending");
+  // Pendiente, nunca reclamado (fila de la v2.4.1): reclamable.
+  assertEquals(retryClaimDecision(base, now), "claim");
+  // Reclamación vigente de otro proceso: en curso, no tocar.
+  assertEquals(
+    retryClaimDecision({ ...base, claim_token: "tok-a", claim_expires_at: future }, now),
+    "in_progress",
+  );
+  // Reclamación caducada: recuperable por otro proceso.
+  assertEquals(
+    retryClaimDecision({ ...base, claim_token: "tok-a", claim_expires_at: past }, now),
+    "claim",
+  );
+  // Token sin caducidad legible: no bloquea para siempre.
+  assertEquals(
+    retryClaimDecision({ ...base, claim_token: "tok-a", claim_expires_at: "no-es-fecha" }, now),
+    "claim",
+  );
+  assertEquals(
+    retryClaimDecision({ ...base, claim_token: "tok-a", claim_expires_at: null }, now),
+    "claim",
+  );
+  // Intentos agotados sin reclamación vigente: a 'dead', no se procesa.
+  assertEquals(
+    retryClaimDecision({ ...base, attempt_count: MAX_DELIVERY_ATTEMPTS }, now),
+    "exhausted",
+  );
+  assertEquals(
+    retryClaimDecision({ ...base, attempt_count: MAX_DELIVERY_ATTEMPTS, claim_token: "tok-a", claim_expires_at: past }, now),
+    "exhausted",
+  );
+  // Intentos agotados PERO con reclamación vigente: el propietario puede
+  // estar procesando el último intento; manda "in_progress".
+  assertEquals(
+    retryClaimDecision({ ...base, attempt_count: MAX_DELIVERY_ATTEMPTS, claim_token: "tok-a", claim_expires_at: future }, now),
+    "in_progress",
+  );
+  // La caducidad configurada es 300 s (5 minutos).
+  assertEquals(RETRY_CLAIM_TTL_SECONDS, 300);
+});
+
+Deno.test("v2.4.2 canWriteRetryResult: solo el propietario vigente escribe", () => {
+  const now = Date.parse("2026-12-09T12:00:00.000Z");
+  const future = new Date(now + 60_000).toISOString();
+  const past = new Date(now - 1_000).toISOString();
+  const row = { claim_token: "tok-a", claim_expires_at: future };
+  assertEquals(canWriteRetryResult(row, "tok-a", now), true);
+  // Token ajeno (el trabajo cambió de manos): rechazada.
+  assertEquals(canWriteRetryResult(row, "tok-b", now), false);
+  // Token vacío o fila ausente: rechazada.
+  assertEquals(canWriteRetryResult(row, "", now), false);
+  assertEquals(canWriteRetryResult(null, "tok-a", now), false);
+  // Reclamación caducada aunque el token coincida: rechazada.
+  assertEquals(canWriteRetryResult({ claim_token: "tok-a", claim_expires_at: past }, "tok-a", now), false);
+  // Caducidad ilegible: rechazada (no se escribe sin poder comprobar).
+  assertEquals(canWriteRetryResult({ claim_token: "tok-a", claim_expires_at: "no-es-fecha" }, "tok-a", now), false);
+});
+
+Deno.test("v2.4.2 classifyClaimRetryError: migración ausente = fail closed", () => {
+  const fn = "gyste_push_claim_retry_v1";
+  assertEquals(classifyClaimRetryError({ code: "PGRST202" }, fn), "missing_function");
+  assertEquals(classifyClaimRetryError({ code: "42883" }, fn), "missing_function");
+  assertEquals(
+    classifyClaimRetryError({ message: `Could not find the function public.${fn}(p_job, p_max_attempts, p_ttl_seconds) in the schema cache` }, fn),
+    "missing_function",
+  );
+  // El mensaje nombra OTRA función: no es la nuestra.
+  assertEquals(
+    classifyClaimRetryError({ message: "Could not find the function public.otra_funcion(x) in the schema cache" }, fn),
+    "other",
+  );
+  assertEquals(classifyClaimRetryError({ code: "23505", message: "duplicate key" }, fn), "other");
+  assertEquals(classifyClaimRetryError(null, fn), "other");
+  assertEquals(classifyClaimRetryError(undefined, fn), "other");
 });

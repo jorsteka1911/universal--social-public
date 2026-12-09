@@ -65,6 +65,41 @@
 //      vía JWT para la app). La acción receipt por token responde 503
 //      receipt_token_not_configured en ese caso.
 //
+// PARCHE v2.4.2 (ERROR 002 de ChatGPT), incorporado SOBRE la v2.5 y
+// confinado al camino de recuperación (acciones "retry" y
+// "retry_due"): en la v2.4.1, processRetryJob LEÍA la fila de
+// gyste_push_failed_deliveries y DESPUÉS escribía el contador de
+// intentos incrementado y el resultado con UPDATE sin condiciones.
+// Dos procesos simultáneos (dos retry_due solapados — el cron llama
+// cada 5 minutos y un lote puede durar más —, o un retry manual
+// durante el lote programado) podían leer la misma fila 'pending',
+// procesarla los dos y pisarse el resultado: contadores incorrectos
+// (dos procesamientos contados como uno), estados inconsistentes (el
+// último en escribir ganaba con una foto vieja de la fila) y
+// operaciones repetidas. Ahora el trabajo de recuperación se RECLAMA
+// antes de procesarlo (RPC gyste_push_claim_retry_v1 para "retry" y
+// gyste_push_claim_due_retries_v1 para "retry_due", ver
+// push-retry-claim-v01.sql): la reclamación es UNA operación atómica
+// que pone un token propietario con caducidad de 300 s
+// (RETRY_CLAIM_TTL_SECONDS) e incrementa el contador dentro de la
+// misma operación; si los intentos están agotados, el propio RPC
+// pasa la fila a 'dead'. Toda escritura de resultado de un re-impulso
+// exige ese token vigente (actualización condicionada: job +
+// claim_token + claim_expires_at en el futuro): si el token no
+// coincide o la reclamación caducó, la escritura afecta a 0 filas, no
+// se aplica, y el proceso responde retry_claim_lost en vez de pisar
+// el resultado del propietario actual. Un segundo proceso que pide el
+// mismo trabajo recibe retry_in_progress y NO lo procesa. Si los RPC
+// de reclamación no existen (migración sin ejecutar), retry y
+// retry_due responden 500 deployment_incomplete y no procesan nada:
+// no se vuelve al camino sin reclamación de la v2.4.1. El camino de
+// "deliver" NO cambia: su trabajo es de un solo uso y un solo
+// propietario por construcción (la reclamación atómica de la
+// v2.4.1), así que sus escrituras sobre la fila recién registrada
+// siguen siendo directas. Lo que el registro de entregas ya protegía
+// sigue protegido igual: el envío a cada dispositivo (reclamación
+// atómica por notification_id + device_id).
+//
 // v2.4.1 ES UN PARCHE MÍNIMO SOBRE LA v2.4. Incorpora las 3 correcciones
 // que ChatGPT pidió tras revisar la v2.4 contra el Supabase real:
 //   A. device_id es UUID, no TEXT (hecho confirmado por ChatGPT en la
@@ -214,13 +249,18 @@
 //   POST { action:"retry", job }  (sin JWT: la autorización es el
 //       propio trabajo, como en deliver) -> re-impulsa una entrega
 //       fallida registrada en gyste_push_failed_deliveries con
-//       status 'pending'. NO vuelve a reclamar el trabajo (ya está
-//       consumido): usa el contenido guardado (o relee la notificación
-//       si no se guardó) y repite el mismo camino que deliver (límite,
-//       bloqueo, suscripciones, envío con idempotencia). Máximo 5
-//       intentos por trabajo (MAX_DELIVERY_ATTEMPTS); después, la fila
-//       pasa a 'dead' y ya no se re-impulsa. Si no hay ninguna entrega
-//       pendiente para ese trabajo, 404 nothing_to_retry.
+//       status 'pending'. NO vuelve a reclamar el trabajo de entrega
+//       (ya está consumido), pero SÍ reclama el trabajo de
+//       recuperación (v2.4.2: RPC gyste_push_claim_retry_v1): sin la
+//       reclamación vigente, no procesa nada. Usa el contenido
+//       guardado (o relee la notificación si no se guardó) y repite el
+//       mismo camino que deliver (límite, bloqueo, suscripciones,
+//       envío con idempotencia). Máximo 5 intentos por trabajo
+//       (MAX_DELIVERY_ATTEMPTS), contados dentro de la reclamación;
+//       después, la fila pasa a 'dead' y ya no se re-impulsa. Si no
+//       hay ninguna entrega pendiente para ese trabajo, 404
+//       nothing_to_retry; si otro proceso lo está procesando, 200
+//       retry_in_progress.
 //   POST { action:"retry_due" }  (v2.4.1; SIN JWT: la autorización es
 //       el secreto compartido de la cabecera x-cron-secret, comparado
 //       con el secreto PUSH_CRON_SECRET de la función) -> procesa en
@@ -230,6 +270,10 @@
 //       válido, 401; sin PUSH_CRON_SECRET configurado, 503
 //       cron_not_configured y no se procesa nada. Responde
 //       { ok:true, processed, results[] } con el resultado por trabajo.
+//       v2.4.2: el lote se reclama de una sola vez con el RPC
+//       gyste_push_claim_due_retries_v1 (los trabajos vencidos se
+//       marcan reclamados atómicamente, con SKIP LOCKED): dos
+//       llamadas solapadas NUNCA reciben el mismo trabajo.
 //   NO existe entrega libre con title/body/to_user_id: esa forma está
 //   prohibida y la función la rechaza con 400.
 //
@@ -255,6 +299,13 @@
 //     (ver push-claim-record-v01.sql), SECURITY DEFINER, solo
 //     service_role: reclama el trabajo y lo registra en la misma
 //     transacción. Sin él, la entrega no reclama nada (fail closed).
+//   - Reclamación atómica de la RECUPERACIÓN (v2.4.2): RPC
+//     gyste_push_claim_retry_v1 y gyste_push_claim_due_retries_v1
+//     (ver push-retry-claim-v01.sql), SECURITY DEFINER, solo
+//     service_role: propietario temporal con token y caducidad de
+//     300 s; las escrituras de resultado exigen el token vigente
+//     (0 filas si caducó o cambió de manos: el proceso no pisa nada).
+//     Sin ellos, retry y retry_due no procesan nada (fail closed).
 //   - retry_due (v2.4.1): secreto compartido en cabecera x-cron-secret
 //     (comparación de longitud constante); sin secreto configurado la
 //     acción está desactivada (503). El trabajo de pg_cron que la llama
@@ -300,6 +351,11 @@
 //       que accepted_by_provider). "retryable" es true si algún
 //       dispositivo falló y la entrega se puede re-impulsar.
 //   200 { ok:false, code:"max_attempts_reached" } (retry: intentos agotados)
+//   200 { ok:false, code:"retry_in_progress" } (v2.4.2, retry: otro
+//         proceso está procesando ese trabajo ahora; no se procesa)
+//   200 { ok:false, code:"retry_claim_lost" } (v2.4.2, retry/retry_due:
+//         la reclamación del proceso caducó o pasó a otro proceso y su
+//         escritura de resultado fue rechazada; no pisó nada)
 //   200 { ok:true, processed, results[] } (retry_due: lote procesado;
 //         results[] por trabajo: { job, http_status, ok, code })
 //   400 { ok:false, code:"invalid_input" | "subscription_limit", ... }
@@ -318,6 +374,9 @@
 //       consumió (sigue reclamable) y llevan "retryable":false y "job"
 //       (aquí "retryable" no aplica: lo que hay que repetir es la
 //       llamada a deliver, no la acción retry).
+//       v2.4.2: "deployment_incomplete" también sale de retry/retry_due
+//       si faltan los RPC de reclamación de la recuperación (en ese
+//       caso NO se procesó ningún trabajo).
 //       Las demás 500 tras reclamar el trabajo incluyen "retryable"
 //       (true si el trabajo quedó registrado para re-impulsarlo, false
 //       si no) y "job", para que el llamante pueda re-impulsarlo con
@@ -345,7 +404,10 @@
 // ambos sentidos, límite, 5 dispositivos, preview on/off, receipt) son
 // de ChatGPT. Los SQL nuevos (las 4 tablas/RPC de la v2.4 corregidos en
 // la v2.4.1, el envoltorio transaccional y el trabajo de cron) solo se
-// pueden verificar ejecutándolos en Supabase.
+// pueden verificar ejecutándolos en Supabase. Tampoco la concurrencia
+// en vivo del parche v2.4.2: dos retry_due simultáneos y un retry
+// manual durante el lote programado (protocolo en
+// INSTRUCCIONES_PUSH.md §6, paso 16).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "https://esm.sh/web-push@3.6.7";
@@ -371,6 +433,11 @@ import {
   selectDueJobs,
   resendDecision,
   STALE_SEND_CLAIM_MS,
+  // v2.4.2 (ERROR 002): reclamación atómica de la recuperación.
+  // selectDueJobs se conserva importado por compatibilidad, pero el
+  // camino de retry_due ya no lo usa: la selección la hace el RPC.
+  RETRY_CLAIM_TTL_SECONDS,
+  classifyClaimRetryError,
   // v2.5 (Misión 1)
   createReceiptToken,
   verifyReceiptToken,
@@ -400,10 +467,9 @@ const MAX_DEVICES = 5;
 const PUSH_CRON_SECRET = Deno.env.get("PUSH_CRON_SECRET") ?? "";
 // v2.4.1: máximo de trabajos procesados por llamada a retry_due (el
 // cron llama cada 5 minutos; el resto espera a la siguiente llamada).
+// v2.4.2: también es el límite que se pasa al RPC de reclamación en
+// lote gyste_push_claim_due_retries_v1.
 const RETRY_DUE_BATCH = 20;
-// v2.4.1: filas candidatas que retry_due lee antes de aplicar la regla
-// de vencimiento (selectDueJobs) en memoria.
-const RETRY_DUE_CANDIDATES = 100;
 // v2.5 (Misión 1): secreto HMAC de los tokens de confirmación de
 // alcance limitado que el service worker presenta en action "receipt".
 // Sin él, la entrega no incluye token (la confirmación por token queda
@@ -814,6 +880,12 @@ type FailedDeliveryRow = {
   attempt_count: number;
   last_error: string | null;
   next_retry_at: string | null;
+  // v2.4.2: reclamación de la recuperación (columnas de
+  // push-retry-claim-v01.sql). claim_token es el token propietario
+  // vigente; claim_expires_at, su caducidad. En las filas que devuelve
+  // el camino de deliver no se usan.
+  claim_token?: string | null;
+  claim_expires_at?: string | null;
 };
 
 type DeliveryResultItem = {
@@ -842,6 +914,12 @@ type DeliveryResultItem = {
  * Actualiza la fila del trabajo registrado (contenido, estado, error,
  * próximo reintento). Best-effort: si falla, solo queda en los
  * registros; la entrega no se bloquea por no poder actualizar su fila.
+ *
+ * v2.4.2: esta escritura SIN condiciones SOLO es segura en el camino
+ * de deliver, donde el trabajo es de un solo uso y un solo propietario
+ * por construcción (la reclamación atómica de la v2.4.1). El camino de
+ * recuperación NO la usa: usa updateFailedDeliveryClaimed, que exige
+ * el token de reclamación vigente.
  */
 async function updateFailedDelivery(
   client: ServiceClient,
@@ -860,29 +938,209 @@ async function updateFailedDelivery(
   }
 }
 
+// ---- v2.4.2 (ERROR 002): reclamación atómica de la recuperación ----
+//
+// En la v2.4.1, processRetryJob leía la fila y DESPUÉS escribía el
+// contador incrementado y el resultado con la actualización sin
+// condiciones de arriba: dos procesos simultáneos podían procesar el
+// mismo trabajo y pisarse. Desde la v2.4.2 el trabajo de recuperación
+// se reclama con los RPC de push-retry-claim-v01.sql ANTES de
+// procesarlo, y toda escritura de resultado exige el token vigente.
+
+/** Un trabajo de recuperación ya reclamado por este proceso. */
+type ClaimedRetry = {
+  row: FailedDeliveryRow;
+  claimToken: string;
+};
+
+type ClaimRetryResult =
+  | { kind: "claimed"; claimed: ClaimedRetry }
+  | { kind: "not_pending" }
+  | { kind: "in_progress" }
+  | { kind: "exhausted" }
+  | { kind: "missing_function" }
+  | { kind: "error"; message: string };
+
 /**
- * Lee la fila del trabajo registrado por su job. Lanza una excepción si
- * la lectura falla (para que el llamante responda 500); devuelve null
- * si no hay ninguna fila (trabajo no registrado o ya terminado).
+ * Interpreta la respuesta jsonb de los RPC de reclamación
+ * (gyste_push_claim_retry_v1 y cada elemento de
+ * gyste_push_claim_due_retries_v1): { outcome, job, claim_token,
+ * notification_id, recipient_id, sender_id, kind, title, body,
+ * status, attempt_count, last_error, next_retry_at, claim_expires_at }.
+ * Devuelve null si la forma no es la esperada.
  */
-async function readFailedDelivery(
+function parseClaimedRetry(raw: unknown): ClaimedRetry | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.job !== "string" || typeof r.claim_token !== "string") {
+    return null;
+  }
+  return {
+    claimToken: r.claim_token,
+    row: {
+      job: r.job,
+      notification_id: String(r.notification_id ?? ""),
+      recipient_id: (r.recipient_id as string | null) ?? null,
+      sender_id: (r.sender_id as string | null) ?? null,
+      kind: String(r.kind ?? ""),
+      title: String(r.title ?? ""),
+      body: String(r.body ?? ""),
+      status: String(r.status ?? "pending"),
+      attempt_count: Number(r.attempt_count ?? 0),
+      last_error: (r.last_error as string | null) ?? null,
+      next_retry_at: (r.next_retry_at as string | null) ?? null,
+      claim_token: r.claim_token,
+      claim_expires_at: (r.claim_expires_at as string | null) ?? null,
+    },
+  };
+}
+
+/**
+ * Reclama UN trabajo de recuperación (acción "retry") con el RPC
+ * gyste_push_claim_retry_v1: UNA operación atómica que comprueba el
+ * estado, pone el token propietario con caducidad e incrementa el
+ * contador (o pasa la fila a 'dead' si los intentos están agotados).
+ * Si el RPC no existe, devuelve missing_function y el llamante
+ * responde deployment_incomplete SIN procesar nada (no se vuelve al
+ * camino con carrera de la v2.4.1).
+ */
+async function claimRetryJob(
   client: ServiceClient,
   job: string,
-): Promise<FailedDeliveryRow | null> {
+): Promise<ClaimRetryResult> {
+  const { data, error } = await client.rpc("gyste_push_claim_retry_v1", {
+    p_job: job,
+    p_max_attempts: MAX_DELIVERY_ATTEMPTS,
+    p_ttl_seconds: RETRY_CLAIM_TTL_SECONDS,
+  });
+  if (error) {
+    if (
+      classifyClaimRetryError(error, "gyste_push_claim_retry_v1") ===
+        "missing_function"
+    ) {
+      return { kind: "missing_function" };
+    }
+    return { kind: "error", message: error.message };
+  }
+  const outcome =
+    data && typeof data === "object"
+      ? String((data as Record<string, unknown>).outcome ?? "")
+      : "";
+  if (outcome === "claimed") {
+    const claimed = parseClaimedRetry(data);
+    if (!claimed) {
+      return {
+        kind: "error",
+        message: "respuesta inesperada de gyste_push_claim_retry_v1",
+      };
+    }
+    return { kind: "claimed", claimed };
+  }
+  if (outcome === "not_pending") return { kind: "not_pending" };
+  if (outcome === "in_progress") return { kind: "in_progress" };
+  if (outcome === "exhausted") return { kind: "exhausted" };
+  return {
+    kind: "error",
+    message: "respuesta inesperada de gyste_push_claim_retry_v1",
+  };
+}
+
+/**
+ * Reclama EN LOTE los trabajos vencidos (acción "retry_due") con el
+ * RPC gyste_push_claim_due_retries_v1: una sola operación atómica que
+ * devuelve hasta `limit` trabajos ya reclamados, cada uno con su
+ * token. Dos llamadas solapadas nunca reciben el mismo trabajo
+ * (SKIP LOCKED + condición de reclamación vigente en la propia
+ * actualización). Si el RPC no existe, missing_function y el llamante
+ * responde deployment_incomplete sin procesar nada.
+ */
+async function claimDueRetryJobs(
+  client: ServiceClient,
+  limit: number,
+): Promise<
+  | { kind: "claimed"; jobs: ClaimedRetry[] }
+  | { kind: "missing_function" }
+  | { kind: "error"; message: string }
+> {
+  const { data, error } = await client.rpc(
+    "gyste_push_claim_due_retries_v1",
+    {
+      p_limit: limit,
+      p_max_attempts: MAX_DELIVERY_ATTEMPTS,
+      p_ttl_seconds: RETRY_CLAIM_TTL_SECONDS,
+    },
+  );
+  if (error) {
+    if (
+      classifyClaimRetryError(error, "gyste_push_claim_due_retries_v1") ===
+        "missing_function"
+    ) {
+      return { kind: "missing_function" };
+    }
+    return { kind: "error", message: error.message };
+  }
+  const list =
+    data && typeof data === "object"
+      ? (data as Record<string, unknown>).claimed
+      : null;
+  if (!Array.isArray(list)) {
+    return {
+      kind: "error",
+      message: "respuesta inesperada de gyste_push_claim_due_retries_v1",
+    };
+  }
+  const jobs: ClaimedRetry[] = [];
+  for (const item of list) {
+    const parsed = parseClaimedRetry(item);
+    if (parsed) jobs.push(parsed);
+  }
+  return { kind: "claimed", jobs };
+}
+
+/**
+ * Escribe el resultado de un re-impulso EXIGIENDO la reclamación
+ * vigente: la actualización solo se aplica si la fila sigue teniendo
+ * nuestro token y la reclamación no ha caducado (condiciones en la
+ * propia actualización vía PostgREST; la regla equivalente probada es
+ * canWriteRetryResult en validators.ts). Devuelve true si se escribió
+ * (1 fila) y false si la escritura fue rechazada (0 filas: la
+ * reclamación caducó o el trabajo pasó a otro proceso) o falló: en
+ * ese caso el llamante NO debe dar el trabajo por actualizado ni
+ * pisar el resultado del propietario actual. Con release=true (la
+ * escritura final de un procesamiento), la reclamación se libera
+ * (token a null) en la misma escritura.
+ */
+async function updateFailedDeliveryClaimed(
+  client: ServiceClient,
+  job: string,
+  claimToken: string,
+  patch: Record<string, unknown>,
+  release: boolean,
+): Promise<boolean> {
+  const fullPatch: Record<string, unknown> = {
+    ...patch,
+    updated_at: new Date().toISOString(),
+  };
+  if (release) {
+    fullPatch.claim_token = null;
+    fullPatch.claim_claimed_at = null;
+    fullPatch.claim_expires_at = null;
+  }
   const { data, error } = await client
     .from("gyste_push_failed_deliveries")
-    .select(
-      "job,notification_id,recipient_id,sender_id,kind,title,body,status,attempt_count,last_error,next_retry_at",
-    )
+    .update(fullPatch)
     .eq("job", job)
-    .maybeSingle();
+    .eq("claim_token", claimToken)
+    .gt("claim_expires_at", new Date().toISOString())
+    .select("job");
   if (error) {
-    throw new Error(
-      "gyste-push-v2 failed-delivery read error: " + error.message,
+    console.error(
+      "gyste-push-v2: no se pudo escribir el resultado del re-impulso:",
+      error.message,
     );
+    return false;
   }
-  if (!data) return null;
-  return data as unknown as FailedDeliveryRow;
+  return Array.isArray(data) && data.length > 0;
 }
 
 /**
@@ -1037,6 +1295,15 @@ async function readCallInvite(
  * 'dead' (terminal: bloqueo, contenido inválido, todos expirados,
  * intentos agotados) o 'pending' (reintentable: próximo reintento con
  * retroceso creciente; si se agotan los intentos, pasa a 'dead').
+ *
+ * v2.4.2: si retryClaimToken viene dado (el llamante es un re-impulso
+ * que reclamó el trabajo), la escritura final se hace con
+ * updateFailedDeliveryClaimed y libera la reclamación; el resultado
+ * incluye claimLost:true si esa escritura fue rechazada (la
+ * reclamación caducó o el trabajo pasó a otro proceso), para que el
+ * llamante responda retry_claim_lost en vez del resultado de la
+ * entrega. En el camino de deliver no hay token: la escritura es la
+ * directa de siempre (trabajo de un solo propietario).
  */
 async function runDelivery(
   client: ServiceClient,
@@ -1044,13 +1311,19 @@ async function runDelivery(
   job: string,
   recorded: boolean,
   attemptCount: number,
-): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  retryClaimToken?: string,
+): Promise<
+  { httpStatus: number; body: Record<string, unknown>; claimLost?: boolean }
+> {
   async function finish(
     code: string | null,
     outcome: "sent" | "dead" | "pending",
     httpStatus: number,
     body: Record<string, unknown>,
-  ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  ): Promise<
+    { httpStatus: number; body: Record<string, unknown>; claimLost?: boolean }
+  > {
+    let claimLost = false;
     if (recorded) {
       let status = outcome;
       let lastError = code;
@@ -1070,13 +1343,34 @@ async function runDelivery(
           ).toISOString();
         }
       }
-      await updateFailedDelivery(client, job, {
-        status,
-        last_error: lastError,
-        next_retry_at: nextRetryAt,
-      });
+      if (retryClaimToken) {
+        const written = await updateFailedDeliveryClaimed(
+          client,
+          job,
+          retryClaimToken,
+          {
+            status,
+            last_error: lastError,
+            next_retry_at: nextRetryAt,
+          },
+          true,
+        );
+        if (!written) {
+          claimLost = true;
+          console.error(
+            "gyste-push-v2: la escritura final del re-impulso fue rechazada (reclamación perdida); job:",
+            job,
+          );
+        }
+      } else {
+        await updateFailedDelivery(client, job, {
+          status,
+          last_error: lastError,
+          next_retry_at: nextRetryAt,
+        });
+      }
     }
-    return { httpStatus, body };
+    return { httpStatus, body, ...(claimLost ? { claimLost: true } : {}) };
   }
 
   // 6d. Límite de envíos ATÓMICO y FAIL CLOSED: si falla, NO se envía.
@@ -1514,77 +1808,55 @@ async function runDelivery(
 }
 
 /**
- * Procesa UN re-impulso: lee la fila del trabajo registrado y repite el
- * mismo camino que deliver (contenido guardado o relectura, límite,
- * bloqueo, suscripciones, envío con idempotencia) vía runDelivery. Lo
- * usan la acción "retry" (un trabajo) y la acción "retry_due" (el lote
- * programado), para no duplicar el camino. Asume que webpush ya tiene
- * las claves VAPID configuradas (setVapidDetails lo hace el handler
- * antes de llamar aquí). Devuelve el estado HTTP y el cuerpo que el
- * handler debe responder (en retry_due, el cuerpo se resume por
- * trabajo en la respuesta del lote).
+ * Respuesta cuando el procesamiento de un re-impulso terminó pero su
+ * escritura final fue rechazada porque la reclamación ya no era suya
+ * (caducó o el trabajo pasó a otro proceso): este proceso NO pisó el
+ * resultado del propietario actual (v2.4.2).
  */
-async function processRetryJob(
-  client: ServiceClient,
+function retryClaimLostResponse(
   job: string,
+): { httpStatus: number; body: Record<string, unknown> } {
+  return {
+    httpStatus: 200,
+    body: {
+      ok: false,
+      code: "retry_claim_lost",
+      retryable: true,
+      job,
+      message:
+        "La reclamación de este trabajo caducó durante el procesamiento y el resultado no se escribió: el trabajo lo tiene otro proceso o sigue pendiente para el siguiente re-impulso.",
+    },
+  };
+}
+
+/**
+ * Procesa UN trabajo de recuperación YA RECLAMADO por este proceso
+ * (v2.4.2): el contador de intentos ya viene incrementado por el RPC
+ * de reclamación, y TODAS las escrituras sobre la fila exigen el
+ * token vigente (updateFailedDeliveryClaimed). Si una escritura es
+ * rechazada (0 filas), este proceso perdió la reclamación: no escribe
+ * nada más y responde retry_claim_lost. El resto del camino es el de
+ * siempre: contenido guardado o relectura, y runDelivery (límite,
+ * bloqueo, suscripciones, envío con idempotencia). Lo usan la acción
+ * "retry" (tras reclamar con claimRetryJob) y la acción "retry_due"
+ * (tras reclamar el lote con claimDueRetryJobs). Asume que webpush ya
+ * tiene las claves VAPID configuradas (setVapidDetails lo hace el
+ * handler antes de llamar aquí).
+ */
+async function processClaimedRetryJob(
+  client: ServiceClient,
+  claimed: ClaimedRetry,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
-  let row: FailedDeliveryRow | null;
-  try {
-    row = await readFailedDelivery(client, job);
-  } catch (err) {
-    console.error(
-      "gyste-push-v2 retry read error:",
-      (err as Error).message,
-    );
-    return {
-      httpStatus: 500,
-      body: {
-        ok: false,
-        code: "server_error",
-        retryable: true,
-        job,
-        message:
-          "No se pudo leer el trabajo registrado. El trabajo sigue pendiente; inténtalo de nuevo.",
-      },
-    };
-  }
-  if (!row || row.status !== "pending") {
-    return {
-      httpStatus: 404,
-      body: {
-        ok: false,
-        code: "nothing_to_retry",
-        message:
-          "No hay ninguna entrega pendiente para ese trabajo (ya se entregó, se marcó como terminada o no existe).",
-      },
-    };
-  }
-  if (row.attempt_count >= MAX_DELIVERY_ATTEMPTS) {
-    await updateFailedDelivery(client, job, {
-      status: "dead",
-      last_error: "max_attempts_reached",
-      next_retry_at: null,
-    });
-    return {
-      httpStatus: 200,
-      body: {
-        ok: false,
-        code: "max_attempts_reached",
-        message:
-          "Se agotaron los intentos de re-impulso para este trabajo.",
-      },
-    };
-  }
-  // Este re-impulso cuenta como un intento más.
-  const attemptCount = row.attempt_count + 1;
-  await updateFailedDelivery(client, job, {
-    attempt_count: attemptCount,
-  });
-  // Contenido: el guardado al reclamar. Si no se guardó (la lectura de
-  // la notificación falló en deliver), releer la notificación ahora.
-  // La relectura es lo único que puede fallar aquí de forma temporal;
-  // el resto del camino (límite, bloqueo, suscripciones, envío) lo
-  // hace runDelivery con sus propios reintentos.
+  const { row, claimToken } = claimed;
+  const job = row.job;
+  // El RPC ya contó este re-impulso como un intento más.
+  const attemptCount = row.attempt_count;
+  // Contenido: el guardado al reclamar la entrega. Si no se guardó
+  // (la lectura de la notificación falló en deliver), releer la
+  // notificación ahora. La relectura es lo único que puede fallar aquí
+  // de forma temporal; el resto del camino (límite, bloqueo,
+  // suscripciones, envío) lo hace runDelivery con sus propios
+  // reintentos.
   let content: DeliveryContent | null = null;
   if (row.recipient_id) {
     content = {
@@ -1596,11 +1868,11 @@ async function processRetryJob(
       noticeId: row.notification_id,
     };
     if (content.title.length > 100 || content.body.length > 240) {
-      await updateFailedDelivery(client, job, {
+      await updateFailedDeliveryClaimed(client, job, claimToken, {
         status: "dead",
         last_error: "schema_mismatch",
         next_retry_at: null,
-      });
+      }, true);
       return {
         httpStatus: 500,
         body: {
@@ -1615,7 +1887,7 @@ async function processRetryJob(
     }
   } else {
     // Capturar el id en una constante: dentro del cierre de withRetry
-    // TypeScript no conserva el estrechamiento de `row` (let).
+    // TypeScript no conserva el estrechamiento de `row`.
     const notificationId = row.notification_id;
     try {
       content = await withRetry(() =>
@@ -1628,13 +1900,20 @@ async function processRetryJob(
         "job:", job,
         "notification:", row.notification_id,
       );
-      await updateFailedDelivery(client, job, {
-        status: "pending",
-        last_error: "read_failed",
-        next_retry_at: new Date(
-          Date.now() + retryDelayMs(attemptCount),
-        ).toISOString(),
-      });
+      const written = await updateFailedDeliveryClaimed(
+        client,
+        job,
+        claimToken,
+        {
+          status: "pending",
+          last_error: "read_failed",
+          next_retry_at: new Date(
+            Date.now() + retryDelayMs(attemptCount),
+          ).toISOString(),
+        },
+        true,
+      );
+      if (!written) return retryClaimLostResponse(job);
       return {
         httpStatus: 500,
         body: {
@@ -1648,11 +1927,11 @@ async function processRetryJob(
       };
     }
     if (!content) {
-      await updateFailedDelivery(client, job, {
+      await updateFailedDeliveryClaimed(client, job, claimToken, {
         status: "dead",
         last_error: "schema_mismatch",
         next_retry_at: null,
-      });
+      }, true);
       return {
         httpStatus: 500,
         body: {
@@ -1666,11 +1945,11 @@ async function processRetryJob(
       };
     }
     if (content.title.length > 100 || content.body.length > 240) {
-      await updateFailedDelivery(client, job, {
+      await updateFailedDeliveryClaimed(client, job, claimToken, {
         status: "dead",
         last_error: "schema_mismatch",
         next_retry_at: null,
-      });
+      }, true);
       return {
         httpStatus: 500,
         body: {
@@ -1683,16 +1962,122 @@ async function processRetryJob(
         },
       };
     }
-    // Guardar el contenido leído para el siguiente reintento.
-    await updateFailedDelivery(client, job, {
-      recipient_id: content.recipientId,
-      sender_id: content.senderId,
-      kind: content.kind,
-      title: content.title,
-      body: content.body,
-    });
+    // Guardar el contenido leído para el siguiente reintento. Esta
+    // escritura NO libera la reclamación (el procesamiento sigue);
+    // si es rechazada, la reclamación ya no es nuestra: se para aquí,
+    // sin ejecutar la entrega, para no trabajar sobre un trabajo
+    // ajeno.
+    const saved = await updateFailedDeliveryClaimed(
+      client,
+      job,
+      claimToken,
+      {
+        recipient_id: content.recipientId,
+        sender_id: content.senderId,
+        kind: content.kind,
+        title: content.title,
+        body: content.body,
+      },
+      false,
+    );
+    if (!saved) return retryClaimLostResponse(job);
   }
-  return await runDelivery(client, content, job, true, attemptCount);
+  const outcome = await runDelivery(
+    client,
+    content,
+    job,
+    true,
+    attemptCount,
+    claimToken,
+  );
+  if (outcome.claimLost) return retryClaimLostResponse(job);
+  return { httpStatus: outcome.httpStatus, body: outcome.body };
+}
+
+/**
+ * Procesa UN re-impulso pedido por la acción "retry" (v2.4.2): PRIMERO
+ * reclama el trabajo con claimRetryJob (una sola operación atómica) y
+ * solo si la reclamación es suya lo procesa con
+ * processClaimedRetryJob. Si otro proceso lo tiene, responde
+ * retry_in_progress sin tocar nada; si los intentos están agotados,
+ * el propio RPC ya pasó la fila a 'dead'. Asume que webpush ya tiene
+ * las claves VAPID configuradas (setVapidDetails lo hace el handler
+ * antes de llamar aquí).
+ */
+async function processRetryJob(
+  client: ServiceClient,
+  job: string,
+): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  const claim = await claimRetryJob(client, job);
+  if (claim.kind === "missing_function") {
+    console.error(
+      "gyste-push-v2: falta el RPC gyste_push_claim_retry_v1; ejecuta push-retry-claim-v01.sql antes de usar retry/retry_due de la v2.4.2.",
+    );
+    return {
+      httpStatus: 500,
+      body: {
+        ok: false,
+        code: "deployment_incomplete",
+        retryable: false,
+        job,
+        message:
+          "Falta la migración de reclamación de la recuperación (push-retry-claim-v01.sql). No se procesó nada.",
+      },
+    };
+  }
+  if (claim.kind === "error") {
+    console.error(
+      "gyste-push-v2 retry claim error:",
+      claim.message,
+    );
+    return {
+      httpStatus: 500,
+      body: {
+        ok: false,
+        code: "server_error",
+        retryable: true,
+        job,
+        message:
+          "No se pudo reclamar el trabajo de recuperación. El trabajo sigue pendiente; inténtalo de nuevo.",
+      },
+    };
+  }
+  if (claim.kind === "not_pending") {
+    return {
+      httpStatus: 404,
+      body: {
+        ok: false,
+        code: "nothing_to_retry",
+        message:
+          "No hay ninguna entrega pendiente para ese trabajo (ya se entregó, se marcó como terminada o no existe).",
+      },
+    };
+  }
+  if (claim.kind === "in_progress") {
+    return {
+      httpStatus: 200,
+      body: {
+        ok: false,
+        code: "retry_in_progress",
+        retryable: true,
+        job,
+        message:
+          "Otro proceso está procesando este trabajo ahora mismo; no se ha duplicado el re-impulso.",
+      },
+    };
+  }
+  if (claim.kind === "exhausted") {
+    return {
+      httpStatus: 200,
+      body: {
+        ok: false,
+        code: "max_attempts_reached",
+        message:
+          "Se agotaron los intentos de re-impulso para este trabajo.",
+      },
+    };
+  }
+  return await processClaimedRetryJob(client, claim.claimed);
 }
 
 Deno.serve(async (req: Request) => {
@@ -2247,9 +2632,11 @@ Deno.serve(async (req: Request) => {
   // de la entrega en el código porque el control de la acción 6 rechaza
   // todo lo que no es "deliver".
   // La autorización es el propio trabajo (el UUID de job, como en
-  // deliver): NO se exige JWT. NO vuelve a reclamar el trabajo (ya está
-  // consumido): el procesamiento lo hace processRetryJob, compartido
-  // con retry_due.
+  // deliver): NO se exige JWT. NO vuelve a reclamar el trabajo de
+  // entrega (ya está consumido), pero SÍ reclama el trabajo de
+  // recuperación (v2.4.2): el procesamiento lo hace processRetryJob,
+  // que reclama antes de procesar; retry_due reclama el lote entero
+  // de una vez y procesa cada trabajo ya reclamado.
   if (action === "retry") {
     const job = typeof payload.job === "string" ? payload.job.trim() : "";
     if (!isValidUuid(job)) {
@@ -2285,10 +2672,13 @@ Deno.serve(async (req: Request) => {
   //   procesa nada (el re-impulso automático queda desactivado).
   // - Con secreto pero cabecera ausente o incorrecta: 401 y no se
   //   procesa nada.
-  // Procesa como máximo RETRY_DUE_BATCH trabajos 'pending' cuya hora de
-  // reintento ya llegó (la regla exacta es selectDueJobs, probada en
-  // validators.ts), cada uno con el mismo camino que "retry"
-  // (processRetryJob). Un trabajo que falle no detiene el lote.
+  // v2.4.2: el lote se reclama de UNA SOLA VEZ con el RPC
+  // gyste_push_claim_due_retries_v1 (máximo RETRY_DUE_BATCH trabajos
+  // vencidos, cada uno con su token propietario): dos llamadas
+  // solapadas nunca reciben el mismo trabajo, y cada trabajo se
+  // procesa ya reclamado con processClaimedRetryJob. Un trabajo que
+  // falle no detiene el lote. Si el RPC no existe, 500
+  // deployment_incomplete y no se procesa nada.
   if (action === "retry_due") {
     if (!PUSH_CRON_SECRET) {
       return jsonResponse(req, 503, {
@@ -2322,46 +2712,43 @@ Deno.serve(async (req: Request) => {
       keys.keys.publicKey,
       keys.keys.privateKey,
     );
-    // Candidatos: trabajos 'pending', los de hora de reintento más
-    // antigua primero (sin hora, los primeros). La regla de vencimiento
-    // (estado, intentos, hora) la aplica selectDueJobs en memoria sobre
-    // estas filas: es la misma regla probada en los validadores.
-    const { data: candidates, error: candidatesError } = await serviceClient
-      .from("gyste_push_failed_deliveries")
-      .select("job,status,attempt_count,next_retry_at,created_at")
-      .eq("status", "pending")
-      .order("next_retry_at", { ascending: true, nullsFirst: true })
-      .order("created_at", { ascending: true })
-      .limit(RETRY_DUE_CANDIDATES);
-    if (candidatesError) {
+    // Reclamación del lote en UNA operación atómica (v2.4.2): el RPC
+    // devuelve los trabajos vencidos ya reclamados por ESTE proceso,
+    // con su token. Sin el RPC (migración sin ejecutar) no se procesa
+    // nada: fail closed, como en el resto de reclamaciones.
+    const batch = await claimDueRetryJobs(serviceClient, RETRY_DUE_BATCH);
+    if (batch.kind === "missing_function") {
       console.error(
-        "gyste-push-v2 retry_due candidates error:",
-        candidatesError.message,
+        "gyste-push-v2: falta el RPC gyste_push_claim_due_retries_v1; ejecuta push-retry-claim-v01.sql antes de usar retry_due de la v2.4.2.",
+      );
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "deployment_incomplete",
+        message:
+          "Falta la migración de reclamación de la recuperación (push-retry-claim-v01.sql). No se procesó ningún trabajo.",
+      });
+    }
+    if (batch.kind === "error") {
+      console.error(
+        "gyste-push-v2 retry_due claim error:",
+        batch.message,
       );
       return jsonResponse(req, 500, {
         ok: false,
         code: "server_error",
         message:
-          "No se pudieron leer los trabajos pendientes. No se procesó ninguno.",
+          "No se pudieron reclamar los trabajos pendientes. No se procesó ninguno.",
       });
     }
-    const dueRows = selectDueJobs(
-      (candidates ?? []) as Array<{
-        job: string;
-        status: string;
-        attempt_count: number;
-        next_retry_at: string | null;
-        created_at?: string;
-      }>,
-      Date.now(),
-      RETRY_DUE_BATCH,
-    );
     const results: Array<Record<string, unknown>> = [];
-    for (const dueRow of dueRows) {
+    for (const claimedJob of batch.jobs) {
       try {
-        const outcome = await processRetryJob(serviceClient, dueRow.job);
+        const outcome = await processClaimedRetryJob(
+          serviceClient,
+          claimedJob,
+        );
         results.push({
-          job: dueRow.job,
+          job: claimedJob.row.job,
           http_status: outcome.httpStatus,
           ok: outcome.body.ok === true,
           code: typeof outcome.body.code === "string" ? outcome.body.code : null,
@@ -2370,10 +2757,10 @@ Deno.serve(async (req: Request) => {
         console.error(
           "gyste-push-v2 retry_due job error:",
           (err as Error).message,
-          "job:", dueRow.job,
+          "job:", claimedJob.row.job,
         );
         results.push({
-          job: dueRow.job,
+          job: claimedJob.row.job,
           http_status: 500,
           ok: false,
           code: "server_error",

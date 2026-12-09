@@ -826,3 +826,140 @@ export async function verifyDeviceSignature(input: {
     return "malformed";
   }
 }
+
+// ---- v2.4.2 (2026-12-09): reclamación atómica de los trabajos de
+// recuperación (ERROR 002 de ChatGPT) ----
+//
+// En la v2.4.1, el camino de recuperación (acciones "retry" y
+// "retry_due") LEÍA la fila de gyste_push_failed_deliveries y DESPUÉS
+// escribía el contador de intentos incrementado y el resultado con
+// actualizaciones sin condiciones: dos procesos simultáneos podían
+// leer la misma fila 'pending', procesarla los dos y pisarse el
+// resultado (contador incorrecto, estado inconsistente, operaciones
+// repetidas). Desde la v2.4.2 el trabajo se RECLAMA antes de
+// procesarlo con los RPC gyste_push_claim_retry_v1 /
+// gyste_push_claim_due_retries_v1 (ver push-retry-claim-v01.sql), que
+// en una sola operación atómica comprueban el estado, incrementan el
+// contador y ponen un token propietario con caducidad. Las dos
+// funciones puras de aquí son la MISMA regla que aplican los RPC, en
+// forma ejecutable y probada: retryClaimDecision decide si una fila
+// puede reclamarse, y canWriteRetryResult decide si una escritura de
+// resultado está autorizada (token vigente). Los RPC son la
+// implementación real (atómica, en la base de datos); estas funciones
+// fijan la semántica y permiten probarla sin Postgres.
+
+/**
+ * Caducidad de la reclamación de un trabajo de recuperación, en
+ * segundos (5 minutos). La reclamación debe cubrir de sobra un
+ * procesamiento completo (el envío tiene sus propios reintentos con
+ * espera: 3 intentos con 500 ms + 1 s entre ellos, más las consultas
+ * con withRetry) y a la vez ser corta para que un proceso caído no
+ * bloquee el trabajo mucho tiempo: si caduca, otro proceso puede
+ * reclamarlo y terminarlo. Es el mismo valor que la función pasa a
+ * los RPC como p_ttl_seconds.
+ */
+export const RETRY_CLAIM_TTL_SECONDS = 300;
+
+export type RetryClaimDecision =
+  | "claim"
+  | "exhausted"
+  | "in_progress"
+  | "not_pending";
+
+/**
+ * Decide qué pasa cuando un proceso quiere reclamar un trabajo de
+ * recuperación, a partir de la foto de su fila:
+ * - "not_pending": la fila no existe o ya no está 'pending' (ya se
+ *   entregó o terminó): no hay nada que re-impulsar.
+ * - "in_progress": otro proceso tiene una reclamación VIGENTE (hay
+ *   token y su caducidad está en el futuro): este proceso NO debe
+ *   procesar el trabajo ni tocar la fila. Se comprueba ANTES que el
+ *   agotamiento de intentos a propósito: el propietario puede estar
+ *   procesando justo el último intento permitido.
+ * - "exhausted": sin reclamación vigente y con los intentos agotados:
+ *   la fila pasa a 'dead' (lo hace el propio RPC, en la misma
+ *   operación) y no se procesa.
+ * - "claim": sin reclamación vigente (nunca reclamada — filas de la
+ *   v2.4.1 sin columnas de reclamación — o reclamación caducada) y con
+ *   intentos disponibles: puede reclamarse.
+ * Una caducidad ilegible se trata como caducada (no bloquea para
+ * siempre un trabajo por un dato corrupto).
+ */
+export function retryClaimDecision(
+  row: {
+    status: string;
+    attempt_count: number;
+    claim_token?: string | null;
+    claim_expires_at?: string | null;
+  } | null | undefined,
+  nowMs: number,
+  maxAttempts: number = MAX_DELIVERY_ATTEMPTS,
+): RetryClaimDecision {
+  if (!row || row.status !== "pending") return "not_pending";
+  if (row.claim_token) {
+    const expiresMs = Date.parse(row.claim_expires_at ?? "");
+    if (Number.isFinite(expiresMs) && expiresMs > nowMs) {
+      return "in_progress";
+    }
+  }
+  if (row.attempt_count >= maxAttempts) return "exhausted";
+  return "claim";
+}
+
+/**
+ * ¿Puede el proceso dueño de `claimToken` escribir el resultado de un
+ * re-impulso sobre esta fila? SOLO si la fila sigue teniendo SU token
+ * y la reclamación no ha caducado. Si el token no coincide (otro
+ * proceso reclamó el trabajo después) o la reclamación caducó, la
+ * escritura debe rechazarse (en la base de datos: la actualización
+ * condicionada afecta a 0 filas) y el proceso debe tratar el trabajo
+ * como perdido: no escribe nada y no pisa el resultado del
+ * propietario actual. Es la regla que aplica
+ * updateFailedDeliveryClaimed en index.ts.
+ */
+export function canWriteRetryResult(
+  row: {
+    claim_token?: string | null;
+    claim_expires_at?: string | null;
+  } | null | undefined,
+  claimToken: string,
+  nowMs: number,
+): boolean {
+  if (!row || !claimToken) return false;
+  if (row.claim_token !== claimToken) return false;
+  const expiresMs = Date.parse(row.claim_expires_at ?? "");
+  return Number.isFinite(expiresMs) && expiresMs > nowMs;
+}
+
+export type ClaimRetryErrorKind = "missing_function" | "other";
+
+/**
+ * Clasifica el error de los RPC de reclamación de la recuperación
+ * (gyste_push_claim_retry_v1 / gyste_push_claim_due_retries_v1): si la
+ * función no existe en la base de datos (la migración
+ * push-retry-claim-v01.sql no se ha ejecutado), "missing_function" y
+ * el llamante responde deployment_incomplete SIN procesar nada (no se
+ * recurre al camino sin reclamación de la v2.4.1). Es la
+ * generalización de classifyClaimRecordError para cualquier nombre de
+ * función. Mismos códigos que allí: PGRST202 (PostgREST: función no
+ * encontrada en el esquema expuesto) y 42883 (Postgres: función
+ * inexistente).
+ */
+export function classifyClaimRetryError(
+  error: { code?: string; message?: string } | null | undefined,
+  functionName: string,
+): ClaimRetryErrorKind {
+  if (!error) return "other";
+  if (error.code === "PGRST202" || error.code === "42883") {
+    return "missing_function";
+  }
+  const message = error.message ?? "";
+  if (
+    message.includes(functionName) &&
+    (message.includes("Could not find the function") ||
+      message.includes("does not exist"))
+  ) {
+    return "missing_function";
+  }
+  return "other";
+}

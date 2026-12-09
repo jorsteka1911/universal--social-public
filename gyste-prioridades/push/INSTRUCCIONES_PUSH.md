@@ -47,6 +47,24 @@ código no está en el repo: **respalda ese código ANTES de desplegar la
 v2.4.1** (`supabase functions download gyste-push-v2` o el botón
 Download del panel).
 
+**Parche v2.4.2 — reclamación atómica de la recuperación (ERROR 002 de
+ChatGPT), incorporado sobre la v2.5:** en la v2.4.1, el camino de
+recuperación (`retry` / `retry_due`) leía la fila de
+`gyste_push_failed_deliveries` y DESPUÉS escribía el contador de
+intentos y el resultado con actualizaciones sin condiciones: dos
+procesos simultáneos (dos `retry_due` solapados, o un `retry` manual
+durante el lote programado) podían procesar el mismo trabajo y pisarse
+el resultado. La v2.4.2 lo corrige SIN tocar el resto: migración nueva
+`push-retry-claim-v01.sql` (columnas de reclamación + RPC
+`gyste_push_claim_retry_v1` y `gyste_push_claim_due_retries_v1`), y
+`retry`/`retry_due` reclaman el trabajo antes de procesarlo y escriben
+el resultado solo con el token de reclamación vigente (caducidad
+300 s). **La migración va DESPUÉS del paso 4 de §4 y ANTES de desplegar
+el código** (§4, paso 10): sin ella, `retry` y `retry_due` responden
+500 `deployment_incomplete` y no procesan nada. Protocolo de
+concurrencia en vivo: §6, paso 16. El resto de la función (v2.5
+incluida) no cambia.
+
 ## Archivos de este paquete
 
 | Archivo | Qué es |
@@ -65,6 +83,8 @@ Download del panel).
 | `push/push-subscribe-atomic-v01.sql` | **De la v2.4:** RPC `gyste_push_subscribe_upsert` (registro atómico de suscripciones con límite, bloqueo por usuario) con permiso solo a service_role. Depende del índice único (user_id, device_id) de la migración v02. **Corregido en v2.4.1:** `p_device_id` uuid (con descarte de la sobrecarga text antigua). |
 | `push/push-receipts-v01.sql` | **De la v2.4:** tabla `gyste_push_receipts` (confirmación de recepción real en el teléfono) con RLS y permiso solo a service_role. **Corregido en v2.4.1:** `device_id` uuid (con corrección idempotente). |
 | `push/push-cron-retry-v01.sql` | **Nuevo en v2.4.1 (OPCIONAL):** trabajo de pg_cron + pg_net que llama a la función con `action:"retry_due"` cada 5 minutos. Contiene MARCADORES `<RELLENAR: ...>` para la anon key y el secreto `PUSH_CRON_SECRET`; ningún secreto real. Solo tiene efecto si ChatGPT activa pg_cron/pg_net y lo ejecuta (ver §10). |
+| `push/push-retry-claim-v01.sql` | **Nuevo en v2.4.2 (ERROR 002):** columnas de reclamación (`claim_token`, `claim_claimed_at`, `claim_expires_at`) en `gyste_push_failed_deliveries` + RPC `gyste_push_claim_retry_v1` (reclama un trabajo para `retry`) y `gyste_push_claim_due_retries_v1` (reclama el lote vencido para `retry_due`), ambos SECURITY DEFINER y solo service_role. Incluirlo en §4 (paso 10) ANTES de desplegar el código con el parche v2.4.2. Incluye comprobación rápida con UUID de prueba y su limpieza. |
+| `retry-claim-model.test.mjs` | **Nuevo en v2.4.2:** pruebas Node (`node --test`) del modelo de concurrencia: reproducen el fallo de la v2.4.1 (dos procesos procesan el mismo trabajo; contador y estado pisados) y demuestran la corrección con la regla de reclamación real de `validators.ts`. No ejecutan Postgres. |
 | `push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar: crea la tabla desde cero con otro esquema. |
 
 ## 1. Qué hace la función (contrato de la función viva)
@@ -218,6 +238,18 @@ en este orden:
    los pasos completos: rellenar los dos marcadores `<RELLENAR: ...>`,
    confirmar que pg_cron y pg_net están activos y configurar antes el
    secreto `PUSH_CRON_SECRET` de la función con el MISMO valor).
+10. `push/push-retry-claim-v01.sql` (**NUEVO en v2.4.2, ERROR 002:**
+    columnas de reclamación en `gyste_push_failed_deliveries` + RPC
+    `gyste_push_claim_retry_v1` y `gyste_push_claim_due_retries_v1`).
+    **ORDEN: DESPUÉS del paso 4** (altera esa tabla) **y ANTES de
+    desplegar el código con el parche v2.4.2** (§5). Sin estos RPC,
+    `retry` y `retry_due` responden 500 `deployment_incomplete` y NO
+    procesan ningún trabajo (a propósito: no se vuelve al camino sin
+    reclamación de la v2.4.1). La migración es aditiva e idempotente:
+    las filas existentes quedan con la reclamación a null y pueden
+    reclamarse con normalidad; la función anterior (v2.4.1/v2.5 sin el
+    parche) ignora las columnas nuevas, así que ejecutarla antes de
+    desplegar no rompe nada.
 
 **Pregunta abierta (responder en la #15): ¿ya ejecutaste alguna de las
 migraciones de la v2.4?** ChatGPT no lo ha confirmado. Los archivos
@@ -484,6 +516,35 @@ confirmación no se registra y la entrega no se ve afectada.
    visible se REEMPLAZA, no se duplica, porque el service worker usa la
    etiqueta `gyste-<noticeId>` (ver §8).
 
+### Paso 16 — Concurrencia de la recuperación: dos procesos, un solo propietario (nuevo en v2.4.2, ERROR 002)
+Exige la migración del paso 10 de §4 ejecutada y el código con el
+parche v2.4.2 desplegado.
+1. **Dos `retry_due` simultáneos:** dejar 3 trabajos `pending` con la
+   hora de reintento ya pasada y lanzar DOS llamadas a `retry_due`
+   (con el secreto correcto) a la vez. **Criterio:** cada trabajo
+   aparece en los `results` de UNA SOLA de las dos respuestas (la otra
+   procesa 0 de esos trabajos o solo los que sobren del límite); cada
+   fila termina con `attempt_count` incrementado EXACTAMENTE una vez
+   por este paso y en su estado final correcto (`sent`/`pending`/
+   `dead` según el resultado), sin estados pisados.
+2. **`retry` manual durante el lote:** con un trabajo `pending`
+   vencido, lanzar `retry_due` y, mientras procesa, llamar a `retry`
+   con el `job` de un trabajo del lote. **Criterio:** `retry` responde
+   200 `retry_in_progress` (o procesa el trabajo solo si el lote aún
+   no lo había reclamado); el trabajo se procesa UNA sola vez en
+   total y su contador sube exactamente 1.
+3. **Entrega normal coincidiendo con el programado:** ejecutar un
+   `deliver` nuevo (paso 1) a la vez que un `retry_due`. **Criterio:**
+   la entrega nueva funciona como siempre (su fila nace con la
+   reclamación a null) y el lote no la toca (no está vencida); sin
+   errores nuevos en los registros de la función.
+4. **Sin migración (prueba negativa, en un entorno de pruebas o antes
+   de ejecutar el paso 10):** llamar a `retry` y a `retry_due` con el
+   código v2.4.2 desplegado pero SIN haber ejecutado
+   `push-retry-claim-v01.sql`. **Criterio:** ambas responden 500
+   `deployment_incomplete` y NINGÚN trabajo cambia de estado ni de
+   contador.
+
 ## 7. Qué publicar en la incidencia #15
 
 - Commit con `supabase/functions/gyste-push-v2/` y las migraciones.
@@ -673,6 +734,10 @@ curl -X POST https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2
    válido no hay confirmación de recepción, y la mitigación de
    duplicados de la v2.4.1 pierde su mejor señal (degrada al
    comportamiento de la v2.4).
+5. **(v2.4.2) ¿Ejecutaste `push-retry-claim-v01.sql` (§4, paso 10) y
+   pasaste el protocolo de concurrencia (§6, paso 16)?** Sin esa
+   migración, `retry`/`retry_due` del código con el parche v2.4.2
+   responden `deployment_incomplete` a propósito.
 
 ---
 
