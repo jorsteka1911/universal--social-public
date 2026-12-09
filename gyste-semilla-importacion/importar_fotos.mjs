@@ -190,7 +190,7 @@ function crearCliente(supabaseUrl, serviceKey) {
         headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
       });
       if (res.status === 200) return true;
-      if (res.status === 404 || res.status === 400) return false;
+      if (res.status === 404) return false;
       throw new Error(`HEAD objeto respondió ${res.status}`);
     },
     // Subida sin sobrescritura: si el objeto ya existe, Storage responde
@@ -214,7 +214,7 @@ function crearCliente(supabaseUrl, serviceKey) {
       throw new Error(`Subida respondió ${res.status}`);
     },
     async leerPerfil(perfilId) {
-      const q = `select=id,username,is_demo,avatar_url&id=eq.${encodeURIComponent(perfilId)}`;
+      const q = `select=user_id,username,is_demo,avatar_url&user_id=eq.${encodeURIComponent(perfilId)}`;
       const res = await fetch(`${base}/rest/v1/gyste_profiles?${q}`, { headers: cabecerasRest });
       if (!res.ok) throw new Error(`Lectura de perfil respondió ${res.status}`);
       const filas = await res.json();
@@ -223,7 +223,7 @@ function crearCliente(supabaseUrl, serviceKey) {
     // PATCH con doble barrera: el filtro is_demo=eq.true va también en la
     // propia petición, además de la comprobación previa en el cliente.
     async enlazarAvatar(perfilId, urlPublica) {
-      const q = `id=eq.${encodeURIComponent(perfilId)}&is_demo=eq.true`;
+      const q = `user_id=eq.${encodeURIComponent(perfilId)}&is_demo=eq.true&or=(avatar_url.is.null,avatar_url.eq.)`;
       const res = await fetch(`${base}/rest/v1/gyste_profiles?${q}`, {
         method: 'PATCH',
         headers: { ...cabecerasRest, Prefer: 'return=representation' },
@@ -259,6 +259,13 @@ async function main() {
 
   const plan = await construirPlan(args.baseFotos);
   const cliente = crearCliente(supabaseUrl, serviceKey);
+  // Fail closed: verify identities and files before the first upload.
+  if (new Set(plan.map(p => p.perfil_id)).size !== 100 || new Set(plan.map(p => p.destino)).size !== 100) errorFatal('IDs o destinos duplicados');
+  for (const p of plan) {
+    if (!p.archivo_local) errorFatal('Archivo ausente: ' + p.ruta_relativa);
+    const perfil = await conReintentos('Preflight ' + p.username, () => cliente.leerPerfil(p.perfil_id));
+    if (!perfil || perfil.is_demo !== true || perfil.user_id !== p.perfil_id || perfil.username !== p.username) errorFatal('Identidad demo no verificada: ' + p.username);
+  }
 
   const resultado = {
     generada_en: new Date().toISOString(),
@@ -317,7 +324,8 @@ async function main() {
         console.log(`  SALTA  ${item.username}: no es is_demo en la base de datos; no se toca`);
         continue;
       }
-      if (perfil.avatar_url !== null && perfil.avatar_url !== undefined && String(perfil.avatar_url).trim() !== '') {
+      if (perfil.user_id !== item.perfil_id || perfil.username !== item.username) throw new Error('Identidad de perfil incoherente');
+      if (perfil.avatar_url !== null && perfil.avatar_url !== undefined && String(perfil.avatar_url) !== '') {
         resultado.perfiles_saltados.push({ username: item.username, motivo: 'ya tiene avatar_url; no se sobrescribe' });
         console.log(`  SALTA  ${item.username}: ya tiene avatar_url; no se sobrescribe`);
         continue;
