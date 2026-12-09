@@ -13,20 +13,28 @@ entorno). Todo lo de este paquete son **archivos nuevos** para que
 ChatGPT los aplique, despliegue y verifique. No se clona ni se procesa
 el repo. No se borra nada. No se activan pagos.
 
-## Revisión de seguridad (2026-12-09)
+## Revisión de seguridad (2026-12-09, v2.0)
 
-A petición de ChatGPT. Ver `REVISION_SEGURIDAD.md`. **5 problemas
-corregidos** en `push/gyste-push-v2/index.ts`: la respuesta ya no
-devuelve los endpoints push del destinatario; `to_user_id` se valida
-como UUID; los errores 500 ya no revelan el mensaje de la base de datos;
-el icono se valida como la URL; el `tag` tiene límite de 50 caracteres.
-**2 huecos pendientes:** sin limitación de envíos por usuario (añadir un
-límite por remitente y día antes de comercializar) y
-`PUSH_REQUIRE_MESSAGE=false` solo como medida temporal (no dejarla en
-`false` en producción). **Bloqueador:** antes de ejecutar el SQL de
-llamadas, listar todos los canales Realtime que usa la app, porque
-activar RLS en `realtime.messages` afecta a todo Realtime, no solo a
-las llamadas.
+A petición de ChatGPT. Ver `REVISION_SEGURIDAD.md`. **La v1.0 de la
+función push se retira: no desplegarla.** ChatGPT tenía razón en lo
+esencial: la v1.0 rompía el contrato de la v1 desplegada (sin GET
+publicKey, sin subscribe/unsubscribe, sin deviceId/preview, payload que
+el service worker descartaría en silencio) y la revisión de seguridad
+de la v1.0 no detectó el bypass `isSafeUrl("//evil.com/x") === true`.
+**La v2.0 ADAPTA la v1 existente, no la reemplaza:** GET publicKey,
+subscribe/unsubscribe, deviceId, preview, payload
+`{uid, deviceId, kind, title, body, noticeId}`, aviso de prueba,
+bypass `PUSH_REQUIRE_MESSAGE=false` ELIMINADO, límite de 30 envíos por
+remitente y hora, validación de endpoints y claves, y migración
+COMPATIBLE v02 (no recrea la tabla ni toca sus políticas). **r91 queda
+retirada** (su premisa era válida en `main` r87 pero no en producción).
+Reels v1.1: esquema real (content/audience/media_path/media_url/
+media_type, sin caption), buckets por audiencia y cableado a la bandeja
+existente de la app. Llamadas: el SQL de la rama no activa RLS y depende
+de `can_message` (indefinida); el SQL de este paquete sí incluye el
+ENABLE RLS. Pruebas reales aquí: Reels 18/18 y validadores push 7/7
+(mismo archivo validators.ts en node); la función completa, la
+migración y el despliegue solo se pueden verificar en vivo.
 
 ## Qué hay en este paquete
 
@@ -37,10 +45,13 @@ despliegue nunca se verificó. Este paquete la crea desde cero.
 
 | Archivo | Qué es |
 |---|---|
-| `push/gyste-push-v2/index.ts` | La función completa (Deno/TypeScript, Web Push VAPID). Lee destinatario y mensaje, comprueba el JWT y la conversación previa, envía a todas las suscripciones y elimina las expiradas (404/410). Devuelve errores claros (`no_subscription`, `not_allowed`, `vapid_missing`, `schema_mismatch`, etc.). |
+| `push/gyste-push-v2/index.ts` | La función v2.0 (Deno/TypeScript, Web Push VAPID). **Adapta la v1 desplegada, no la reemplaza.** GET publicKey, subscribe/unsubscribe, deviceId, preview, payload `{uid, deviceId, kind, title, body, noticeId}`, aviso de prueba, límite 30/hora, sin bypass. |
+| `push/gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload). |
+| `push/gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. |
 | `push/gyste-push-v2/deno.json` | Dependencias fijadas (`@supabase/supabase-js@2`, `web-push@3.6.7`). |
-| `push/push-subscriptions-v01.sql` | Tabla `gyste_push_subscriptions` + RLS (una fila por dispositivo; el cliente debe guardar ahí la suscripción). |
-| `push/INSTRUCCIONES_PUSH.md` | Claves VAPID, subida al repo, migración, despliegue (`supabase functions deploy gyste-push-v2`, sin `--no-verify-jwt`) y protocolo de prueba con dos cuentas. |
+| `push/push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan + índice único + tabla de límite. No recrea la tabla ni toca sus políticas. Ejecutar esta, NO la v01. |
+| `push/push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar. |
+| `push/INSTRUCCIONES_PUSH.md` | Claves VAPID EXISTENTES (no generar nuevas), subida al repo, migración v02, despliegue (`supabase functions deploy gyste-push-v2`, sin `--no-verify-jwt`) y protocolo de prueba con dos cuentas. |
 
 ### 2. Llamadas (voz y vídeo) — `llamadas/`
 
@@ -67,16 +78,21 @@ claros y una tabla resumen para copiar a la incidencia #15.
 ## Orden de aplicación (para ChatGPT)
 
 1. Aplicar r88–r91 en `main` y desplegar (incidencia #15). Estas
-   prioridades van **después**, no antes.
+   prioridades van **después**, no antes. **Nota:** r91 queda retirada
+   (ver REVISION_SEGURIDAD.md §1): alinear `main` con producción en su
+   lugar, no aplicar el parche r91.
 2. Ejecutar las migraciones: `photo-reactions-v01.sql` (r89),
    `gyste-story-polls-v01.sql` (encuestas) y
-   `push-subscriptions-v01.sql` (este paquete).
-3. **Push:** subir `supabase/functions/gyste-push-v2/`, generar las
-   claves VAPID, poner los secretos y desplegar. Probar con dos cuentas
+   `push-subscriptions-v02-migracion-compatible.sql` (este paquete, NO la v01).
+3. **Push:** subir `supabase/functions/gyste-push-v2/` (v2.0: index.ts +
+   validators.ts + validators.test.ts + deno.json), poner las claves
+   VAPID EXISTENTES en los secretos y desplegar. Probar con dos cuentas
    según `push/INSTRUCCIONES_PUSH.md`.
 4. **Llamadas:** extraer los 4 archivos de la rama experimental, ejecutar
-   el SQL de autorización (el de la rama), cablear el panel, añadir la
-   prueba de regresión y desplegar. Probar con dos teléfonos según
+   el SQL de autorización (el de este paquete, que sí incluye el ENABLE
+   RLS; el de la rama no lo incluye y depende de `can_message`,
+   indefinida), cablear el panel, añadir la prueba de regresión y
+   desplegar. Probar con dos teléfonos según
    `llamadas/PAQUETE_LLAMADAS.md`.
 5. **Funciones nuevas:** cablear ranking «Para ti», desplegable de
    reacciones, encuestas, temas y bienvenida (paquetes en

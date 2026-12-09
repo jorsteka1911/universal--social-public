@@ -1,80 +1,81 @@
 # GYSTE — Notificaciones push: Edge Function `gyste-push-v2`
 
-Fecha: 2026-12-09. Para ChatGPT. Incidencias #14 y #15.
-Estado: la función **no existe en el repositorio** (`main` r87 no tiene
-`supabase/functions/`) y su despliegue nunca se verificó. Este paquete
-la crea desde cero. No se toca `main` directamente sin revisión; se
-trabaja en rama y se despliega con el comando de abajo.
+Fecha: 2026-12-09 (v2.0). Para ChatGPT. Incidencias #14 y #15.
+Estado: la función **YA existe y está ACTIVA en Supabase** (v1). El
+cliente de GYSTE (index.html + sw.js) ya tiene un contrato con ella.
+Este paquete NO la sustituye: **la adapta** (v2.0) conservando ese
+contrato. La v1.0 de Muse (commit c5f538d) rompía el contrato y se
+retira: no desplegarla. Ver `REVISION_SEGURIDAD.md` para el detalle.
 
 ## Archivos de este paquete
 
 | Archivo | Qué es |
 |---|---|
-| `gyste-push-v2/index.ts` | La función completa (Deno/TypeScript, Web Push VAPID). |
+| `gyste-push-v2/index.ts` | La función v2.0 (Deno/TypeScript, Web Push VAPID). Adapta la v1. |
+| `gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload). |
+| `gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. |
 | `gyste-push-v2/deno.json` | Dependencias fijadas (`@supabase/supabase-js@2`, `web-push@3.6.7`). |
-| `push-subscriptions-v01.sql` | Tabla `gyste_push_subscriptions` + RLS. |
+| `push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan, sin recrear la tabla ni tocar sus políticas. Sustituye a la v01 (no ejecutar la v01). |
+| `push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar: crea la tabla desde cero con otro esquema. |
 
-## 1. Qué hace la función
+## 1. Qué hace la función (contrato v1 conservado)
 
-1. Recibe `POST` con `{ to_user_id, title, body, url?, tag?, icon? }` y el
-   `Authorization: Bearer <token>` del remitente.
-2. Comprueba el JWT (remitente autenticado) y que el remitente tiene una
-   conversación previa con el destinatario en `gyste_messages` (o es él
-   mismo, para pruebas). Si no la hay: **403 `not_allowed`**.
-3. Lee las suscripciones del destinatario en `gyste_push_subscriptions`
-   (clave de servicio).
-4. Envía la notificación Web Push a cada suscripción. Si el servicio push
-   responde **404 o 410** (suscripción expirada/revocada), **elimina esa
-   fila** y lo informa.
-5. Devuelve siempre JSON con el resultado por suscripción.
+1. **GET sin cuerpo** → `{ publicKey }` (la clave pública VAPID).
+2. **POST `{ action:"subscribe", deviceId, endpoint, p256dh, auth, preview }`** → guarda/actualiza la suscripción y envía un aviso de prueba (kind "test"); responde `{ accepted:true, test:"sent"|"failed" }`. Si el aviso rebota (404/410), borra la suscripción y responde `{ accepted:false, code:"subscription_expired" }`.
+3. **POST `{ action:"unsubscribe", deviceId }`** → borra la suscripción de ese dispositivo.
+4. **POST `{ to_user_id, title, body, url?, icon? }` (entrega)** → comprueba el JWT, la conversación previa en `gyste_messages` (SIEMPRE activa, sin bypass), el límite de envíos (30/hora por remitente), lee las suscripciones del destinatario y envía a cada una el payload que espera sw.js: `{ uid, deviceId, kind, title, body, noticeId }`. Si la suscripción tiene preview=false, title/body NO se envían (el SW muestra el texto genérico). Si el servicio push responde 404/410, elimina esa fila.
 
 Errores claros que devuelve:
 
 | Código | Cuándo | HTTP |
 |---|---|---|
-| `invalid_input` | Faltan `to_user_id`, `title` o `body`; título > 100 o cuerpo > 200; URL externa | 400 |
+| `invalid_input` | Faltan campos; UUID inválido; endpoint o claves con formato incorrecto; URL/icono externo | 400 |
 | `unauthenticated` | Sin token o token inválido/caducado | 401 |
 | `not_allowed` | Remitente sin conversación previa con el destinatario | 403 |
 | `no_subscription` | El destinatario no tiene ninguna suscripción registrada | 404 |
+| `subscription_expired` | El aviso de prueba rebotó (404/410) | 200 (accepted:false) |
+| `rate_limited` | Más de 30 entregas por hora del mismo remitente | 429 |
 | `vapid_missing` | Faltan las claves VAPID en los secretos | 500 |
 | `schema_mismatch` | La consulta a `gyste_messages` falla (columnas distintas) | 500 |
 | `server_error` | Falta una variable de Supabase o falla la lectura de suscripciones | 500 |
 
-## 2. Antes de desplegar: las claves VAPID
+## 2. Antes de desplegar: las claves VAPID EXISTENTES
 
-Las notificaciones Web Push necesitan un par de claves VAPID (pública y
-privada). Generarlas una sola vez en el ordenador de trabajo:
-
-```bash
-npx web-push generate-vapid-keys
-```
-
-Anotar la salida. La **pública** va al cliente de GYSTE (la suscripción
-Web Push ya la usa; confirmar que es la misma) y **ambas** van a los
-secretos de la función. La privada **nunca** va al código del cliente
+**NO generar claves nuevas.** Las suscripciones ya registradas se
+crearon con la clave pública de la v1. Si se ponen claves nuevas, esas
+suscripciones dejarán de funcionar y todos los usuarios tendrán que
+volver a aceptar las notificaciones. Poner en los secretos de la función
+las claves VAPID que ya usa la v1 desplegada (las mismas que usa el
+cliente para suscribirse). La privada **nunca** va al código del cliente
 ni al repositorio.
 
 ## 3. Subir el código al repositorio
 
-Copiar la carpeta a `supabase/functions/gyste-push-v2/` (con `index.ts` y
-`deno.json`). Es la primera Edge Function versionada del proyecto; no
-borrar ni mover nada existente.
+Copiar la carpeta a `supabase/functions/gyste-push-v2/` (con `index.ts`,
+`validators.ts`, `validators.test.ts` y `deno.json`). Sustituye el
+código de la v1; no borrar ni mover nada existente. Ejecutar las pruebas
+de los validadores antes de desplegar:
 
-## 4. Ejecutar la migración SQL
-
-En el editor SQL de Supabase (proyecto `fmmsfyenevlordrupzdw`), ejecutar
-`push-subscriptions-v01.sql`. Comprueba que la tabla existe y está vacía:
-
-```sql
-select count(*) from public.gyste_push_subscriptions;
+```bash
+deno test --allow-none supabase/functions/gyste-push-v2/validators.test.ts
 ```
 
-**Importante — el cliente debe guardar la suscripción.** Cuando un
-usuario acepta las notificaciones, el cliente de GYSTE debe insertar su
-suscripción (endpoint, p256dh, auth) en esta tabla con su propio
-`user_id`. Si el cliente ya guarda las suscripciones en otra tabla,
-adaptar el nombre de la tabla y las columnas en `index.ts` en vez de
-crear esta tabla, y anotarlo en la incidencia #15.
+(La lógica de los validadores se verificó en node: 7/7 grupos de
+pruebas, mismo archivo validators.ts. El envoltorio Deno.test no se
+ejecutó en el entorno de Muse por no haber Deno.)
+
+## 4. Ejecutar la migración SQL COMPATIBLE (v02, no la v01)
+
+En el editor SQL de Supabase (proyecto `fmmsfyenevlordrupzdw`), ejecutar
+`push-subscriptions-v02-migracion-compatible.sql`. Primero confirmar el
+esquema real (la consulta está en la cabecera del archivo). La v02 solo
+añade las columnas que falten (device_id, preview, etc.) y crea el
+índice único (user_id, device_id) y la tabla de límite de envíos. **No
+recrea la tabla ni toca sus políticas RLS.** No ejecutar la v01.
+
+**El cliente ya guarda la suscripción** llamando a la función con
+action "subscribe" (deviceId, endpoint, p256dh, auth, preview). No hay
+que cambiar el cliente: la v2.0 acepta exactamente esa llamada.
 
 ## 5. Desplegar
 
@@ -82,11 +83,12 @@ Desde la raíz del repositorio, con Supabase CLI y sesión iniciada:
 
 ```bash
 supabase link --project-ref fmmsfyenevlordrupzdw
-supabase secrets set VAPID_PUBLIC_KEY="..." VAPID_PRIVATE_KEY="..." VAPID_SUBJECT="mailto:soporte@gyste.app"
+supabase secrets set VAPID_PUBLIC_KEY="..." VAPID_PRIVATE_KEY="..." VAPID_SUBJECT="mailto:soporte@gyste.app" PUSH_RATE_LIMIT_PER_HOUR="30"
 supabase functions deploy gyste-push-v2
 ```
 
-**No usar `--no-verify-jwt`**: la función necesita el JWT para saber
+**Las claves VAPID son las EXISTENTES de la v1, no unas nuevas** (ver
+§2). **No usar `--no-verify-jwt`**: la función necesita el JWT para saber
 quién es el remitente. El despliegue normal verifica el token antes de
 ejecutar la función.
 
@@ -159,5 +161,7 @@ Chrome en ordenador). Anotar fecha, versión desplegada y cuentas.
 - No envía notificaciones a usuarios sin suscripción registrada.
 - No guarda la clave privada VAPID en el cliente ni en el repositorio.
 - No sustituye el aviso de prueba local del cliente.
-- No incluye limitación de envíos por usuario (mejora posterior; anotar
-  si se detecta abuso).
+- No genera claves VAPID nuevas (usa las existentes de la v1).
+- El límite de envíos es 30/hora por remitente (tabla
+  gyste_push_rate_limits); si se necesita otro valor, cambiar
+  PUSH_RATE_LIMIT_PER_HOUR, no quitar el límite.

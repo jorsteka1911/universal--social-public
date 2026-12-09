@@ -2,15 +2,28 @@
 -- Ejecutar en el editor SQL de Supabase, proyecto fmmsfyenevlordrupzdw.
 -- Incidencia #11. Paquete de integración de llamadas.
 --
--- IMPORTANTE — LEER ANTES DE EJECUTAR:
--- La rama experimental fix/gyste-auth-recovery-20261208 ya contiene su
--- propio archivo docs/gyste-call-v1-authorization.sql. ESE archivo es la
--- referencia autorizada: ChatGPT debe extraerlo de la rama y compararlo
--- con este. Si difieren, usar el de la rama (es el que se probó con el
--- módulo gyste-calls-v02.mjs) y anotar la diferencia en la incidencia #15.
--- Este archivo es la propuesta de Muse, escrita a partir de la descripción
--- de la auditoría (canales privados gyste-call:v1:<uid-a>:<uid-b>, solo los
--- dos participantes), porque Muse no puede leer la rama.
+-- CORRECCIÓN (2026-12-09, revisión de ChatGPT): el archivo de la rama
+-- experimental (docs/gyste-call-v1-authorization.sql) tiene DOS defectos
+-- que este archivo NO tiene y que hay que conocer antes de ejecutar:
+--   a) NO contiene "ALTER TABLE realtime.messages ENABLE ROW LEVEL
+--      SECURITY". Sin ese paso, sus políticas son inertes: RLS no está
+--      activado y todo el mundo podría leer/escribir en los canales.
+--      ESTE archivo sí incluye el ENABLE RLS (paso 1).
+--   b) Depende de gyste_private.can_message(otro), función que NO está
+--      definida en ningún archivo del repo. Si se usa el SQL de la rama,
+--      hay que definir can_message antes o la política fallará.
+--      ESTE archivo no depende de can_message: la política solo exige
+--      que el llamante sea uno de los dos participantes del canal.
+--      Contrapartida honesta: este archivo NO comprueba el bloqueo
+--      bilateral dentro de la política; el bloqueo lo aplica el cliente
+--      (solo llama a contactos no bloqueados). Si se quiere el bloqueo
+--      en la base de datos, definir can_message y usar el SQL de la rama
+--      MÁS el ENABLE RLS de este archivo.
+-- INVENTARIO REALTIME (verificado en el repo 2026-12-09): el único patrón
+-- de canal Realtime de toda la app es "gyste-call:v1:<uid>:<uid>".
+-- No hay otros canales (0 usos de .channel( en index.html, 0
+-- postgres_changes). Por tanto, activar RLS en realtime.messages solo
+-- afecta a las llamadas; no se rompe ninguna otra función.
 --
 -- Qué hace: activa RLS en realtime.messages y permite suscribirse (select)
 -- y publicar (insert) en un canal de llamada SOLO a los dos usuarios cuyos

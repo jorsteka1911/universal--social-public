@@ -1,0 +1,130 @@
+// supabase/functions/gyste-push-v2/validators.test.ts
+//
+// Pruebas de los validadores puros de gyste-push-v2 (Deno).
+// Ejecutar: deno test --allow-none validators.test.ts
+// Incluye PRUEBAS NEGATIVAS (lo que debe rechazarse), que es lo que pedía
+// la revisión de ChatGPT. La lógica de estas pruebas se verificó además
+// ejecutando el mismo validators.ts en node (ver REVISION_SEGURIDAD.md);
+// el envoltorio Deno.test no se ejecutó aquí por no haber Deno.
+
+import { assertEquals } from "jsr:@std/assert";
+import {
+  isSafeUrl,
+  isValidUuid,
+  isValidPushEndpoint,
+  isValidPushKeys,
+  buildPushPayload,
+} from "./validators.ts";
+
+const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
+
+// Claves de prueba con el formato real: p256dh 87 car. (65 bytes, 0x04),
+// auth 22 car. (16 bytes). Generadas como base64url de bytes conocidos.
+const P256DH_OK = "B" + "A".repeat(86); // 87 car.; primer byte 0x04 tras decodificar
+const AUTH_OK = "A".repeat(22);
+
+Deno.test("isSafeUrl: acepta rutas internas y dominios oficiales", () => {
+  assertEquals(isSafeUrl("/chat?uid=1", ORIGINS), true);
+  assertEquals(isSafeUrl("/icon-192.png", ORIGINS), true);
+  assertEquals(isSafeUrl("https://gyste2025.vercel.app/avisos", ORIGINS), true);
+  assertEquals(isSafeUrl("https://gyste-app.vercel.app", ORIGINS), true);
+});
+
+Deno.test("isSafeUrl: NEGATIVAS — rechaza externas y protocolo-relativas", () => {
+  assertEquals(isSafeUrl("//evil.com/x", ORIGINS), false); // bypass corregido
+  assertEquals(isSafeUrl("//gyste2025.vercel.app.evil.com/", ORIGINS), false);
+  assertEquals(isSafeUrl("https://evil.com/", ORIGINS), false);
+  assertEquals(isSafeUrl("https://gyste2025.vercel.app.evil.com/", ORIGINS), false);
+  assertEquals(isSafeUrl("https://gyste2025.vercel.app@evil.com/", ORIGINS), false);
+  assertEquals(isSafeUrl("javascript:alert(1)", ORIGINS), false);
+  assertEquals(isSafeUrl("http://gyste2025.vercel.app/", ORIGINS), false);
+});
+
+Deno.test("isValidUuid: acepta UUID y rechaza manipulación de filtros", () => {
+  assertEquals(isValidUuid("123e4567-e89b-12d3-a456-426614174000"), true);
+  assertEquals(isValidUuid("123e4567-e89b-12d3-a456-42661417400"), false);
+  assertEquals(isValidUuid("a,b),and(x.eq.1"), false);
+  assertEquals(isValidUuid(""), false);
+});
+
+Deno.test("isValidPushEndpoint: acepta los tres anfitriones y rechaza el resto", () => {
+  assertEquals(
+    isValidPushEndpoint("https://fcm.googleapis.com/fcm/send/abc"),
+    true,
+  );
+  assertEquals(
+    isValidPushEndpoint("https://updates.push.services.mozilla.com/abc"),
+    true,
+  );
+  assertEquals(isValidPushEndpoint("https://web.push.apple.com/abc"), true);
+});
+
+Deno.test("isValidPushEndpoint: NEGATIVAS", () => {
+  assertEquals(isValidPushEndpoint("http://fcm.googleapis.com/abc"), false);
+  assertEquals(isValidPushEndpoint("https://evil.com/abc"), false);
+  assertEquals(isValidPushEndpoint("https://fcm.googleapis.com.evil.com/abc"), false);
+  assertEquals(isValidPushEndpoint("https://user:pass@fcm.googleapis.com/abc"), false);
+  assertEquals(isValidPushEndpoint("https://fcm.googleapis.com:8443/abc"), false);
+  assertEquals(isValidPushEndpoint("https://fcm.googleapis.com/abc#frag"), false);
+  assertEquals(isValidPushEndpoint("no-es-una-url"), false);
+});
+
+Deno.test("isValidPushKeys: acepta claves con el formato real", () => {
+  assertEquals(isValidPushKeys(P256DH_OK, AUTH_OK), true);
+});
+
+Deno.test("isValidPushKeys: NEGATIVAS — longitudes y primer byte", () => {
+  assertEquals(isValidPushKeys("A".repeat(86), AUTH_OK), false);
+  assertEquals(isValidPushKeys(P256DH_OK, "A".repeat(21)), false);
+  assertEquals(isValidPushKeys("A".repeat(87), AUTH_OK), false); // primer byte no 0x04
+  assertEquals(isValidPushKeys("", ""), false);
+});
+
+Deno.test("buildPushPayload: con preview incluye title/body; sin preview no", () => {
+  const withPreview = buildPushPayload({
+    uid: "u1",
+    deviceId: "d1",
+    kind: "message",
+    noticeId: "n1",
+    title: "Ana",
+    body: "Hola",
+    preview: true,
+  });
+  assertEquals(withPreview, {
+    uid: "u1",
+    deviceId: "d1",
+    kind: "message",
+    noticeId: "n1",
+    title: "Ana",
+    body: "Hola",
+  });
+
+  const withoutPreview = buildPushPayload({
+    uid: "u1",
+    deviceId: "d1",
+    kind: "message",
+    noticeId: "n1",
+    title: "Ana",
+    body: "Hola",
+    preview: false,
+  });
+  assertEquals(withoutPreview, {
+    uid: "u1",
+    deviceId: "d1",
+    kind: "message",
+    noticeId: "n1",
+  });
+});
+
+Deno.test("buildPushPayload: aviso de prueba (kind test) sin contenido", () => {
+  assertEquals(
+    buildPushPayload({
+      uid: "u1",
+      deviceId: "d1",
+      kind: "test",
+      noticeId: "n2",
+      preview: true,
+    }),
+    { uid: "u1", deviceId: "d1", kind: "test", noticeId: "n2" },
+  );
+});

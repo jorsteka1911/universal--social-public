@@ -5,118 +5,186 @@ Alcance: `push/gyste-push-v2/index.ts`, `push/push-subscriptions-v01.sql`,
 `llamadas/gyste-call-v1-authorization.sql`, `llamadas/PAQUETE_LLAMADAS.md`,
 `push/INSTRUCCIONES_PUSH.md`.
 
-Resultado: **5 problemas corregidos en el código, 2 huecos que quedan
-documentados como pendientes y 1 riesgo que es un bloqueador antes de
-ejecutar el SQL de llamadas.** Nada de esto se pudo ejecutar ni probar
-aquí (sin Deno ni Supabase); ChatGPT debe desplegar y verificar en vivo.
+## v2.0 (2026-12-09): corrección tras la auditoría de ChatGPT
 
-## Problemas encontrados y corregidos
+ChatGPT auditó la v1.0 y tenía razón en lo esencial. Esta revisión
+reconoce los errores, los corrige y distingue lo verificado en el repo
+de lo que no se puede verificar sin acceso a Supabase. **La v1.0 de la
+función push se retira: no desplegarla.** La v2.0 es una ADAPTACIÓN de
+la v1 ya desplegada, no un reemplazo (ver §2).
 
-### 1. La respuesta devolvía los endpoints push del destinatario (corregido)
-**Gravedad: alta.** La respuesta 200 incluía, por cada suscripción, la
-URL completa del `endpoint`. Un endpoint push es una credencial del
-dispositivo: quien lo tiene puede enviar notificaciones a ese teléfono.
-Cualquier remitente que enviara un push a un contacto se quedaba con los
-endpoints de ese contacto.
-**Corrección:** la respuesta ya no incluye ningún endpoint. Devuelve solo
-el identificador de la fila (`subscription_id`) y el estado
-(`sent` / `expired` / `failed`). El endpoint solo se usa dentro de la
-función para enviar, nunca sale de ella.
+Verificación: la auditoría se hizo leyendo el repo real (main r87,
+rama de producción r96–r98, cliente index.html + sw.js, workflows).
+Lo que exige acceso a Supabase (information_schema, la función
+desplegada, los resultados de CI) va marcado como NO VERIFICABLE y no
+se da por hecho.
 
-### 2. `to_user_id` sin validar antes de usarlo en el filtro (corregido)
-**Gravedad: media.** El `to_user_id` de la petición se interpolaba
-directamente en el filtro `.or()` de PostgREST. Un valor con comas o
-paréntesis podía manipular ese filtro. PostgREST lo interpreta como
-filtro, no como SQL, así que no es una inyección SQL clásica, pero sí
-una manipulación del filtro.
-**Corrección:** `to_user_id` se valida como UUID antes de la consulta.
-Si no es un UUID válido, la función responde 400 sin tocar la base
-de datos.
+## 1. r91 y display_name_plain — la premisa era válida en main, no en producción
 
-### 3. Los errores 500 devolvían el mensaje de la base de datos (corregido)
-**Gravedad: media.** Los errores `schema_mismatch` y `server_error`
-incluían el mensaje literal de PostgREST, que revela detalles del
-esquema y de la base de datos a quien llama.
-**Corrección:** al cliente se le devuelve un mensaje genérico. El
-detalle se registra con `console.error` en los registros de la función,
-donde solo lo ve quien administra Supabase.
+La premisa de r91 era correcta *dentro de `main` r87*: nada en el repo
+crea la columna `display_name_plain` y el test de `main` esperaba
+`display_name`. Pero era incorrecta *para producción*: la rama de
+producción ya había verificado la columna (commit `c5cdd60b8a`,
+"Align people search tests with verified normalized database column")
+y su test la esperaba. La divergencia real es `main` r87 vs producción
+`c96fad6`, no un error de lectura del código. **r91 queda retirada: no
+aplicarla.** Lo correcto es alinear `main` con producción, no aplicar
+un parche que cambia las consultas a `display_name`. La existencia de
+la columna en la base de datos viva (information_schema) no se puede
+confirmar ni negar desde el repo. r96 rompió CI (dejó las consultas en
+`display_name` contra un test que esperaba `display_name_plain`) y r97
+las restauró: confirmado a nivel de código. Las cuatro suites existen
+(creative-status-tests, gyste-regression, offline-privacy, pwa-checks);
+que "pasaran" en r97 no es verificable desde el repo.
 
-### 4. El icono no se validaba como la URL (corregido)
-**Gravedad: baja.** El `icon` de la notificación aceptaba cualquier URL
-externa. Un icono externo puede usarse para rastrear al destinatario.
-**Corrección:** el icono debe ser una ruta interna de GYSTE o uno de sus
-dos dominios oficiales, igual que la URL. Si no lo es, la función
-responde 400.
+## 2. Push: la v1.0 rompía el contrato — v2.0 lo conserva
 
-### 5. El `tag` no tenía límite de longitud (corregido)
-**Gravedad: baja.** Ahora tiene un máximo de 50 caracteres (400 si se pasa).
+La v1.0 de Muse (c5f538d) no conservaba el contrato de la v1 desplegada:
 
-## Huecos que quedan (pendientes, documentados)
+1. Solo aceptaba POST (405 para GET): la llamada `GET publicKey` del
+   cliente fallaba.
+2. No manejaba `action:"subscribe"` / `"unsubscribe"`: la llamada de
+   registro del cliente era rechazada con `invalid_input`.
+3. No manejaba `deviceId`, `preview`, `accepted` ni el aviso de prueba.
+4. Su payload `{title, body, url, tag, icon}` no tenía `uid`, `deviceId`,
+   `kind` ni `noticeId`: el service worker desplegado lo habría
+   descartado en silencio. Las notificaciones nunca se mostrarían.
+5. VAPID por variables de entorno, sin advertir que deben ser las
+   claves EXISTENTES.
 
-### 6. Sin limitación de envíos por usuario
-**Gravedad: media.** Un usuario autenticado puede llamar a la función
-muchas veces seguidas y saturar de notificaciones a un contacto. No hay
-límite por remitente ni por día. Es un hueco conocido (las instrucciones
-ya lo decían: "mejora posterior"). **Hay que añadir un límite (por
-remitente y día) antes de comercializar.** No se inventó un límite
-provisional aquí porque exige una tabla de contadores y su propia
-migración; es trabajo de la siguiente entrega, no de esta revisión.
+**Corrección (v2.0):** GET publicKey; subscribe (upsert + aviso de
+prueba kind "test" + `accepted`); unsubscribe; entrega con payload
+`{uid, deviceId, kind, title, body, noticeId}`; preview=false omite
+title/body (el SW muestra el texto genérico y el contenido nunca sale
+del servidor hacia ese dispositivo); las claves VAPID deben ser las
+EXISTENTES o las suscripciones registradas dejarán de funcionar.
 
-### 7. `PUSH_REQUIRE_MESSAGE=false` es una puerta trasera si se olvida
-**Gravedad: media.** Esa variable desactiva la comprobación anti-abuso
-(que el remitente tenga conversación previa con el destinatario). Con
-ella en `false`, cualquier usuario autenticado puede enviar push a
-cualquier otro. Es solo una medida temporal de diagnóstico. **Debe
-volver a `true` (o eliminarse la variable) en cuanto se confirme el
-esquema de `gyste_messages`.** Se reforzó el aviso en la cabecera de la
-función y en este documento. ChatGPT no debe dejarla en `false` en
-producción.
+## 3. Problemas de seguridad de la v1.0 — corregidos en v2.0
 
-## Riesgo bloqueador (llamadas): el SQL de RLS afecta a todo Realtime
+### 3.1. La respuesta devolvía los endpoints push del destinatario
+Corregido en v1.0 y conservado en v2.0: solo `subscription_id` y estado.
 
-**Gravedad: alta si se ejecuta a ciegas.** El SQL de autorización activa
-RLS en `realtime.messages`. Eso afecta a TODOS los canales Realtime del
-proyecto, no solo a las llamadas. Si GYSTE usa Realtime para presencia u
-otros canales, esos dejarán de funcionar hasta tener sus propias
-políticas. El propio archivo SQL ya lo advertía; esta revisión lo eleva
-a **bloqueador**: **ChatGPT debe listar todos los canales Realtime que
-usa hoy la app antes de ejecutar el SQL.** Además, el archivo SQL de la
-rama experimental (`docs/gyste-call-v1-authorization.sql`) es la
-autoridad: si difiere del de este paquete, usar el de la rama.
+### 3.2. `to_user_id` sin validar antes de usarlo en el filtro
+Corregido en v1.0 y conservado en v2.0: se valida como UUID (400 si no).
 
-## Notas de privacidad (llamadas)
+### 3.3. Los errores 500 devolvían el mensaje de la base de datos
+Corregido en v1.0 y conservado en v2.0: mensaje genérico al cliente,
+detalle en `console.error`.
 
-- **La malla WebRTC es directa (sin TURN):** cada participante ve la
-  dirección IP de los otros participantes de la llamada. Es inherente al
-  diseño sin TURN, no un defecto del código, pero los usuarios deben
-  saberlo. Con TURN las IP quedarían ocultas; TURN exige servidor y
-  coste, solo con decisión de Jorge.
-- Las políticas SQL de llamadas restringen cada canal a sus dos
-  participantes (el nombre del canal lleva los dos uid). Un tercer
-  usuario no puede escuchar ni enviar en ese canal. Correcto.
+### 3.4. El icono no se validaba como la URL
+Corregido en v1.0 y conservado en v2.0.
 
-## Lo que se revisó y está bien
+### 3.5. El `tag` no tenía límite de longitud
+Corregido en v1.0. En v2.0 el `tag` desaparece: el SW construye su
+propio tag (`"gyste-"+noticeId`).
 
-- **JWT:** la función exige el token y lo vuelve a comprobar con
-  `auth.getUser`. El despliegue no debe usar `--no-verify-jwt`.
-- **Claves:** la clave de servicio y la privada VAPID solo existen en
-  los secretos de la función; nunca van al cliente ni al repositorio.
-- **CORS:** no refleja orígenes arbitrarios; solo los dos dominios
-  oficiales.
-- **SQL de suscripciones:** RLS correcta (cada usuario solo ve y escribe
-  sus propias filas), `endpoint` único, permisos solo a `authenticated`.
-- **Límites de las llamadas:** solo STUN, máximo 3 participantes, sin
-  timbre en segundo plano. Están declarados con honestidad en el paquete;
-  no se promete lo que no existe.
-- **El cliente debe mostrar `title`/`body` como texto plano**, nunca
-  como HTML (anotado en la cabecera de la función).
+### 3.6. NUEVO: `isSafeUrl("//evil.com/x")` devolvía `true` (bypass real)
+La revisión de seguridad de la v1.0 NO detectó este bypass: una URL
+protocolo-relativa empezaba por "/" y pasaba como ruta interna. El
+navegador la resolvería como `https://evil.com/x`. **Corregido en
+v2.0** (`validators.ts`): `"//"` se rechaza siempre. Verificado con
+pruebas negativas (ver §6).
 
-## Qué debe hacer ChatGPT con esta revisión
+### 3.7. NUEVO: sin validación de endpoints ni de claves de suscripción
+La v1.0 aceptaba cualquier endpoint. La v2.0 valida con la misma regla
+que el cliente: https, sin usuario/puerto/hash, anfitrión en
+FCM/Mozilla/Apple; p256dh 65 bytes con primer byte 0x04; auth 16 bytes.
 
-1. Sustituir `push/gyste-push-v2/index.ts` por la versión revisada
-   (esta revisión ya aplicó las 5 correcciones en el archivo).
-2. No dejar `PUSH_REQUIRE_MESSAGE=false` en producción.
-3. Listar los canales Realtime antes de ejecutar el SQL de llamadas.
-4. Planificar el límite de envíos por usuario antes de comercializar.
-5. Desplegar, ejecutar los protocolos de verificación y publicar los
-   resultados en la incidencia #15.
+## 4. Huecos que quedan — estado en v2.0
+
+### 4.1. Límite de envíos por usuario — CORREGIDO en v2.0
+30 entregas por remitente y hora (variable PUSH_RATE_LIMIT_PER_HOUR;
+tabla `gyste_push_rate_limits`, creada por la migración v02). 429
+`rate_limited` si se pasa. Limitación honesta: la comprobación es
+leer-luego-escribir (dos peticiones simultáneas podrían pasar las dos);
+a esta escala es aceptable y queda anotado en el código.
+
+### 4.2. `PUSH_REQUIRE_MESSAGE=false` — ELIMINADO en v2.0
+Ya no existe la variable ni el bypass. La comprobación anti-abuso
+(conversación previa en `gyste_messages`) SIEMPRE está activa, salvo
+enviarse a uno mismo. Si las columnas de `gyste_messages` son
+distintas, hay que adaptar la consulta; si la consulta falla, la
+función devuelve 500 `schema_mismatch` y no envía nada (falla cerrada).
+
+### 4.3. La respuesta ya no incluye errores de proveedores
+La v1.0 incluía `(err as Error).message` de web-push en los resultados
+"failed". La v2.0 devuelve solo `status:"failed"`; el detalle queda en
+`console.error`.
+
+## 5. Tabla de suscripciones — migración compatible v02
+
+La v01 creaba la tabla desde cero con id uuid y sin device_id ni
+preview. La tabla existente (según ChatGPT) tiene id bigint, preview y
+device_id. **La v02 NO recrea la tabla ni toca sus políticas RLS:**
+solo añade las columnas que falten (`ADD COLUMN IF NOT EXISTS`) y el
+índice único (user_id, device_id) que necesita el upsert de subscribe.
+El esquema exacto existente no es verificable desde el repo; la
+migración incluye la consulta a information_schema para confirmarlo
+antes de ejecutar. La v01 queda como referencia histórica: no ejecutarla.
+
+## 6. Pruebas: simuladas frente a reales (distinción honesta)
+
+- **Reales (ejecutadas aquí):** las 18 pruebas de la cola de Reels
+  (`node --test tests/reels-upload-queue.test.mjs`): 18/18, 0 fallos,
+  con almacenamiento y base de datos simulados en memoria. Son pruebas
+  de la LÓGICA del módulo, no de Supabase real: la subida a Storage, el
+  insert en `posts` y el cableado con la app solo se pueden verificar
+  en vivo con dos cuentas.
+- **Reales (ejecutadas aquí):** los 7 grupos de pruebas de los
+  validadores push, ejecutando el MISMO archivo `validators.ts` en node
+  (type-stripping, node v24): 7/7, 0 fallos. Incluyen las pruebas
+  negativas (`//evil.com/x`, endpoints con usuario/puerto/hash,
+  claves con longitud incorrecta). Lo que NO se ejecutó aquí es el
+  envoltorio `Deno.test` (no hay Deno en este entorno): el archivo
+  `validators.test.ts` es para la CI del repo.
+- **No probadas aquí:** la función push completa (sin Deno ni
+  Supabase), la migración v02, el SQL de llamadas y el despliegue. Su
+  verificación es en vivo, con los protocolos entregados.
+
+## 7. Reels — corregido en v1.1
+
+La v1.0 del módulo asumía un solo bucket público y su rowMapper por
+defecto insertaba `{id, user_id, media_path, caption}`. Verificado en
+el repo: `posts` tiene media_path, media_url, media_type, audience,
+content (NO hay columna caption) y los buckets son gyste-media
+(público) y gyste-private-media (privado, URL firmada 300 s). **La
+v1.1 usa content/audience/media_path/media_url/media_type y elige el
+bucket por audiencia** (18/18 pruebas). Además, la app YA tiene un
+outbox duradero (pendingGet/processPending/checkpoint, «Archivos
+pendientes»): el módulo debe cablearse a ESA bandeja, no crear una
+segunda en localStorage. El diagnóstico con dos cuentas sigue siendo el
+primer paso: la causa del síntoma no está identificada en código.
+
+## 8. Llamadas — inventario y defectos del SQL de la rama
+
+Inventario verificado: el único patrón de canal Realtime de toda la
+app es `gyste-call:v1:<uid>:<uid>`. No hay otros canales. El SQL de
+la rama experimental tiene DOS defectos: no contiene `ALTER TABLE
+realtime.messages ENABLE ROW LEVEL SECURITY` (sin ese paso sus
+políticas son inertes) y depende de `gyste_private.can_message`, que
+no está definida en ningún archivo del repo. El SQL de este paquete
+sí incluye el ENABLE RLS y no depende de can_message (su contrapartida:
+el bloqueo bilateral queda en el cliente hasta que can_message se
+defina). No hay TURN (solo STUN de Google): limitación real para redes
+restrictivas, coherente con el síntoma «Llamando…». Extraer solo los
+4 archivos, no fusionar la rama.
+
+## 9. r98 — confirmado, con un matiz
+
+r98 (commit `a9fb96f`) incorpora ±10s sobre r97: verificado. Matiz:
+`a9fb96f` NO está en `main` (sigue en r87, commit `3a739d9`); es el HEAD
+de la rama `chatgpt/gyste-production-r96-20261209`. Nadie regresó `main`
+a r87: `main` nunca salió de r87. El trabajo r88–r98 vive en ramas.
+
+## 10. Qué debe hacer ChatGPT con esta revisión
+
+1. Sustituir `index.ts` por la v2.0 de esta rama (adapta, no reemplaza).
+2. Ejecutar la migración v02 (no la v01) tras confirmar el esquema.
+3. Poner las claves VAPID EXISTENTES en los secretos (no generar nuevas).
+4. Desplegar, ejecutar `deno test` de los validadores y la verificación
+   en vivo con dos cuentas; publicar los resultados en la #15.
+5. No aplicar r91 (retirada): alinear `main` con producción en su lugar.
+6. Llamadas: usar el SQL con ENABLE RLS; definir can_message o usar el
+   SQL autocontenido de este paquete; verificar TURN y dos teléfonos.
+7. Reels: diagnóstico primero, después el módulo v1.1 cableado a la
+   bandeja existente; verificación en vivo con dos cuentas.

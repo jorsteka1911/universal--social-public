@@ -1,12 +1,12 @@
 # GYSTE — Persistencia de Reels: instrucciones para ChatGPT
 
-Fecha: 2026-12-09. Base: `main` r87 (commit `3a739d9`).
+Fecha: 2026-12-09 (v1.1). Base: `main` r87 (commit `3a739d9`).
 Prioridad de Jorge: que el segundo Reel no borre el primero.
 
 Archivos de este paquete:
 - `PROTOCOLO_DIAGNOSTICO.md` — investigación del síntoma en Supabase.
-- `gyste-reels-upload-queue-v01.mjs` — cola robusta de subida (nuevo módulo).
-- `tests/reels-upload-queue.test.mjs` — pruebas del módulo (16 pruebas, estilo
+- `gyste-reels-upload-queue-v01.mjs` — cola robusta de subida (nuevo módulo, v1.1).
+- `tests/reels-upload-queue.test.mjs` — pruebas del módulo (18 pruebas, estilo
   node:test del repo; se ejecutan sin el repositorio, con almacenamiento simulado).
 
 ## 1. Primero el diagnóstico, después el módulo
@@ -19,10 +19,14 @@ evidencia del protocolo.
    (A publica, B solo mira). Rellena la tabla de registro.
 2. Anota en qué fila de la tabla de interpretación (§7 del protocolo) encaja
    lo observado y compártela en la incidencia #15.
-3. **Ajuste obligatorio:** el paso 4.2 del protocolo muestra la fila completa
-   del Reel 1. Anota el nombre real de la columna que guarda el vídeo
-   (ruta o URL). El módulo usa `media_path` por defecto; si el nombre real
-   es otro, hay que pasarlo con `rowMapper` al crear la cola (paso 2.3).
+
+**Esquema verificado (v1.1):** las columnas de `posts` son id, content,
+user_id, likes, created_at, media_url, media_type, media_path, repost_of,
+audience. **NO existe columna `caption`.** Buckets: gyste-media (público)
+y gyste-private-media (privado); la audiencia decide el bucket y el
+privado usa URL firmada de 300 s. El módulo v1.1 ya usa este esquema por
+defecto; no hay que ajustar el rowMapper salvo que el esquema real difiera
+de lo verificado (entonces, anotarlo en la #15).
 
 ## 2. Aplicar el módulo
 
@@ -36,29 +40,26 @@ evidencia del protocolo.
 ```js
 import { createReelUploadQueue, createSupabaseAdapters } from './gyste-reels-upload-queue-v01.mjs';
 
-// Una sola vez al arrancar la app (supabase es el cliente ya inicializado,
-// '<bucket>' es el bucket público identificado en el protocolo, paso 0).
-const { storage, db } = createSupabaseAdapters(supabase, '<bucket>');
+// Una sola vez al arrancar la app (supabase es el cliente ya inicializado).
+// Los buckets son los reales de GYSTE: gyste-media (público) y
+// gyste-private-media (privado); la audiencia decide cuál se usa.
+const { storage, db } = createSupabaseAdapters(supabase);
 
 // En el flujo de publicación (sustituye la subida directa + el insert):
 const queue = createReelUploadQueue({
   storage,
   db,
-  outbox, // La bandeja de IndexedDB de «Archivos pendientes», adaptada a
-          // { load, save, remove }. Si no se adapta, usar
-          // createLocalStorageOutbox() del propio módulo.
+  outbox, // LA BANDEJA EXISTENTE de la app («Archivos pendientes»,
+          // IndexedDB: pendingGet / pendingRemove / pendingLock),
+          // adaptada a { load, save, remove }. NO crear una segunda
+          // bandeja: createLocalStorageOutbox() es solo para pruebas.
   userId: uid,
-  // OBLIGATORIO si la columna del vídeo no se llama `media_path`:
-  rowMapper: ({ postId, userId, path, caption, extra }) => ({
-    id: postId,
-    user_id: userId,
-    video_url: path, // <-- nombre real de la columna (ver paso 1.3)
-    caption: caption || '',
-    ...extra,
-  }),
+  // El rowMapper por defecto ya usa las columnas reales (content,
+  // audience, media_path, media_url, media_type). Solo sobrescribirlo
+  // si el esquema real difiere de lo verificado (anotarlo en la #15).
 });
 
-const r = await queue.publish({ file: videoFile, caption });
+const r = await queue.publish({ file: videoFile, content: text, audience });
 if (!r.ok) {
   // Mostrar el error y dejar el intento en «Archivos pendientes»:
   // NO borrar nada, NO reintentar en bucle. El usuario lo reanuda con

@@ -23,6 +23,25 @@
 //   5. Reintentos con espera creciente (backoff exponencial) y verificación
 //      de integridad tras cada subida.
 //
+// CORRECCIÓN v1.1 (2026-12-09, revisión de ChatGPT): el esquema real de
+// `posts` YA está verificado en el repo (main): las columnas son
+// id, content, user_id, likes, created_at, media_url, media_type,
+// media_path, repost_of, audience. NO existe columna `caption` en posts
+// (las menciones a "caption" en el repo son del generador de guiones).
+// La v1.0 usaba `caption` y un solo bucket público: tal cual, la inserción
+// fallaría en PostgREST (columna desconocida). La v1.1 usa content,
+// audience, media_path, media_url y media_type, y elige el bucket por
+// audiencia (public → gyste-media; resto → gyste-private-media, con URL
+// firmada de 300 s, como hace el código real).
+//
+// OUTBOX: la app YA tiene un sistema duradero de envíos pendientes
+// (pendingGet/pendingRemove/pendingLock, processPending, checkpoint(),
+// «Archivos pendientes» en IndexedDB, subida reanudable con
+// uploadGysteMedia). ESTE módulo NO lo sustituye: hay que cablear su
+// interfaz { load, save, remove } a esa bandeja existente (ver
+// INSTRUCCIONES_CHATGPT.md). createLocalStorageOutbox solo es una
+// alternativa para pruebas; en producción se usa la bandeja de la app.
+//
 // El módulo es AUTÓNOMO: no importa nada del repositorio, no depende de
 // index.html ni de ninguna función de GYSTE. Todo lo que necesita (Storage,
 // base de datos, bandeja de salida) se inyecta como dependencias, así se
@@ -31,18 +50,10 @@
 // Uso básico (ver INSTRUCCIONES_CHATGPT.md para el cableado completo):
 //
 //   import { createReelUploadQueue, createSupabaseAdapters } from './gyste-reels-upload-queue-v01.mjs';
-//   const { storage, db } = createSupabaseAdapters(supabase, '<bucket>');
+//   const { storage, db } = createSupabaseAdapters(supabase);
 //   const queue = createReelUploadQueue({ storage, db, outbox, userId });
-//   const r = await queue.publish({ file, caption: 'Mi Reel' });
+//   const r = await queue.publish({ file, content: 'Mi Reel', audience: 'public' });
 //   if (!r.ok) { /* mostrar r.reason; el intento queda pendiente para reanudar */ }
-//
-// ¡IMPORTANTE! La columna de la tabla `posts` que guarda el vídeo NO está
-// documentada en el código de main r87. El mapeo por defecto usa `media_path`.
-// ChatGPT DEBE ajustarlo con `rowMapper` al nombre real de la columna, que se
-// obtiene en el paso 4.2 del protocolo de diagnóstico (select * de la fila).
-// Si el nombre es distinto y no se ajusta, la inserción fallará y el módulo
-// devolverá el error sin crear la publicación (no se pierde nada, pero el
-// Reel no se publica).
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -120,9 +131,12 @@ export function createMemoryOutbox() {
 }
 
 /**
- * Outbox persistente en localStorage (clave JSON). La app debería usar su
- * bandeja de IndexedDB («Archivos pendientes») adaptada a esta misma interfaz
- * { load, save, remove }; este adaptador es una alternativa válida.
+ * Outbox persistente en localStorage (clave JSON). SOLO para pruebas o como
+ * alternativa si la app no tuviera bandeja propia. En GYSTE la app YA tiene
+ * su bandeja duradera («Archivos pendientes», IndexedDB, pendingGet /
+ * pendingRemove / pendingLock / processPending): hay que adaptar ESA
+ * bandeja a la interfaz { load, save, remove } y usarla, no crear una
+ * segunda bandeja en localStorage.
  */
 export function createLocalStorageOutbox(storageKey = 'gyste-reels-outbox-v01') {
   const read = () => {
@@ -153,27 +167,62 @@ export function createLocalStorageOutbox(storageKey = 'gyste-reels-outbox-v01') 
 // ---------------------------------------------------------------------------
 
 /**
- * Adapta el cliente de Supabase a las interfaces { storage, db } que espera
- * la cola. `supabase` es el cliente ya inicializado de la app y `bucket` el
- * bucket público de publicaciones (identificado en el protocolo, paso 0).
+ * Bucket de Storage según la audiencia de la publicación (misma regla que
+ * el código real de GYSTE): audiencia "public" → bucket público
+ * gyste-media; cualquier otra audiencia → bucket privado
+ * gyste-private-media (con URL firmada). No asumir nunca un solo bucket.
  */
-export function createSupabaseAdapters(supabase, bucket) {
+export function bucketForAudience(
+  audience,
+  buckets = { publicBucket: 'gyste-media', privateBucket: 'gyste-private-media' },
+) {
+  return audience === 'public' ? buckets.publicBucket : buckets.privateBucket;
+}
+
+/**
+ * Adapta el cliente de Supabase a las interfaces { storage, db } que espera
+ * la cola. `supabase` es el cliente ya inicializado de la app. Los buckets
+ * son los reales de GYSTE (gyste-media público, gyste-private-media
+ * privado); se pueden sobrescribir con `buckets` si cambian.
+ * storage.upload(path, file, { audience }) elige el bucket por audiencia y
+ * devuelve también la URL del objeto (pública, o firmada 300 s si es
+ * privado), que es el `media_url` de la fila de `posts`.
+ */
+export function createSupabaseAdapters(
+  supabase,
+  buckets = { publicBucket: 'gyste-media', privateBucket: 'gyste-private-media' },
+) {
   const storage = {
-    async upload(path, file, { onProgress } = {}) {
+    async upload(path, file, { audience = 'public', onProgress } = {}) {
+      const bucket = bucketForAudience(audience, buckets);
       const { data, error } = await supabase.storage
         .from(bucket)
         .upload(path, file, { upsert: false, contentType: file.type || 'video/mp4' });
+      if (error) return { ok: false, error };
       if (onProgress && data) onProgress(file.size || 0);
-      return error ? { ok: false, error } : { ok: true, data };
+      // media_url: pública si el bucket es público; firmada (300 s) si es privado.
+      let mediaUrl = null;
+      if (audience === 'public') {
+        const { data: pub } = supabase.storage.from(bucket).getPublicUrl(path);
+        mediaUrl = pub ? pub.publicUrl : null;
+      } else {
+        const { data: signed, error: signError } = await supabase.storage
+          .from(bucket)
+          .createSignedUrl(path, 300);
+        if (!signError && signed) mediaUrl = signed.signedUrl;
+      }
+      return { ok: true, data: { path, mediaUrl } };
     },
-    async exists(path) {
+    async exists(path, { audience = 'public' } = {}) {
+      const bucket = bucketForAudience(audience, buckets);
       const dir = path.split('/').slice(0, -1).join('/');
       const name = path.split('/').pop();
       const { data, error } = await supabase.storage.from(bucket).list(dir, { search: name });
       if (error || !data) return false;
       return data.some((f) => f.name === name);
     },
-    async sizeOf(path) {
+    async sizeOf(path, { audience = 'public' } = {}) {
+      const bucket = bucketForAudience(audience, buckets);
       const dir = path.split('/').slice(0, -1).join('/');
       const name = path.split('/').pop();
       const { data, error } = await supabase.storage.from(bucket).list(dir, { search: name });
@@ -182,7 +231,8 @@ export function createSupabaseAdapters(supabase, bucket) {
       const size = found && found.metadata ? Number(found.metadata.size) : NaN;
       return Number.isFinite(size) ? size : null;
     },
-    async remove(path) {
+    async remove(path, { audience = 'public' } = {}) {
+      const bucket = bucketForAudience(audience, buckets);
       await supabase.storage.from(bucket).remove([path]);
     },
   };
@@ -218,9 +268,11 @@ export function createSupabaseAdapters(supabase, bucket) {
  *              findPostById(id) -> row|null }
  * - outbox:  { load() -> entries[], save(entry), remove(idempotencyKey) }
  * - userId:  UUID del usuario que publica.
- * - rowMapper (opcional): ({ postId, userId, path, caption, extra }) -> fila de
- *              `posts`. Por defecto usa la columna `media_path`; AJUSTAR al
- *              nombre real (ver cabecera del archivo).
+ * - rowMapper (opcional): ({ postId, userId, path, mediaUrl, content,
+ *              audience, mediaType, extra }) -> fila de `posts`. Por
+ *              defecto usa las columnas reales verificadas en el repo:
+ *              content, audience, media_path, media_url, media_type.
+ *              NO existe columna `caption` en posts: no usarla.
  * - maxAttempts (opcional, por defecto 5), baseDelayMs (1000), capDelayMs (30000).
  * - sleep, now, randomUUID (opcionales; para pruebas).
  */
@@ -230,11 +282,14 @@ export function createReelUploadQueue(deps) {
     db,
     outbox,
     userId,
-    rowMapper = ({ postId, userId: uid, path, caption, extra }) => ({
+    rowMapper = ({ postId, userId: uid, path, mediaUrl, content, audience, mediaType, extra }) => ({
       id: postId,
       user_id: uid,
+      content: content || '',
+      audience: audience || 'public',
       media_path: path,
-      caption: caption || '',
+      media_url: mediaUrl || null,
+      media_type: mediaType || null,
       ...extra,
     }),
     maxAttempts = 5,
@@ -257,7 +312,7 @@ export function createReelUploadQueue(deps) {
    * - Llamar dos veces con el mismo idempotencyKey no duplica: la segunda
    *   llamada devuelve la misma publicación.
    */
-  async function publish({ file, caption = '', extra = {}, idempotencyKey = null }) {
+  async function publish({ file, content = '', audience = 'public', extra = {}, idempotencyKey = null }) {
     if (!file || !file.name || typeof file.size !== 'number') {
       return { ok: false, reason: 'archivo-invalido' };
     }
@@ -269,7 +324,7 @@ export function createReelUploadQueue(deps) {
     const existing = await db.findPostById(postId);
     if (existing) {
       await outbox.remove(key);
-      return { ok: true, postId, path: existing.media_path || existing.video_url || null, duplicate: true };
+      return { ok: true, postId, path: existing.media_path || null, duplicate: true };
     }
 
     // 2. Guardar el intento en la bandeja ANTES de subir nada (si la app se
@@ -280,7 +335,8 @@ export function createReelUploadQueue(deps) {
       userId,
       fileName: file.name,
       fileSize: file.size,
-      caption,
+      content,
+      audience,
       extra,
       state: 'pending',
       attempts: 0,
@@ -303,7 +359,16 @@ export function createReelUploadQueue(deps) {
     }
 
     // 4. Insertar la fila (solo ahora, con el objeto ya verificado).
-    const row = rowMapper({ postId, userId, path: uploaded.path, caption, extra });
+    const row = rowMapper({
+      postId,
+      userId,
+      path: uploaded.path,
+      mediaUrl: uploaded.mediaUrl || null,
+      content,
+      audience,
+      mediaType: file.type || null,
+      extra,
+    });
     const inserted = await insertWithRetry(row, postId);
     if (!inserted.ok) {
       entry.state = 'failed';
@@ -332,7 +397,7 @@ export function createReelUploadQueue(deps) {
       const path = buildFilePath(entry.userId, entry.postId, ext, attempt);
       let up;
       try {
-        up = await storage.upload(path, file, {});
+        up = await storage.upload(path, file, { audience: entry.audience || 'public' });
       } catch (e) {
         up = { ok: false, error: e };
       }
@@ -353,8 +418,8 @@ export function createReelUploadQueue(deps) {
       let exists = false;
       let size = null;
       try {
-        exists = await storage.exists(path);
-        if (exists) size = await storage.sizeOf(path);
+        exists = await storage.exists(path, { audience: entry.audience || 'public' });
+        if (exists) size = await storage.sizeOf(path, { audience: entry.audience || 'public' });
       } catch (e) {
         exists = false;
         lastError = e;
@@ -362,7 +427,7 @@ export function createReelUploadQueue(deps) {
       if (!exists) {
         lastError = new Error('verificacion-fallida: el objeto no existe tras la subida');
         // Limpiar el objeto no verificado para no dejar huérfanos en Storage.
-        try { await storage.remove(path); } catch { /* limpieza opcional */ }
+        try { await storage.remove(path, { audience: entry.audience || 'public' }); } catch { /* limpieza opcional */ }
         if (attempt === maxAttempts - 1) {
           return { ok: false, reason: 'verificacion-fallida' };
         }
@@ -372,7 +437,7 @@ export function createReelUploadQueue(deps) {
       if (size !== null && size !== file.size) {
         lastError = new Error(`verificacion-fallida: tamaño ${size} distinto de ${file.size}`);
         // Limpiar el objeto con tamaño incorrecto para no dejar huérfanos.
-        try { await storage.remove(path); } catch { /* limpieza opcional */ }
+        try { await storage.remove(path, { audience: entry.audience || 'public' }); } catch { /* limpieza opcional */ }
         if (attempt === maxAttempts - 1) {
           return { ok: false, reason: 'verificacion-fallida' };
         }
@@ -384,7 +449,7 @@ export function createReelUploadQueue(deps) {
       entry.state = 'uploaded';
       entry.updatedAt = now();
       await outbox.save(entry);
-      return { ok: true, path };
+      return { ok: true, path, mediaUrl: (up.data && up.data.mediaUrl) || null };
     }
     return { ok: false, reason: errorReason(lastError, 'subida-fallida') };
   }
@@ -443,7 +508,8 @@ export function createReelUploadQueue(deps) {
       }
       const r = await publish({
         file,
-        caption: entry.caption || '',
+        content: entry.content || '',
+        audience: entry.audience || 'public',
         extra: entry.extra || {},
         idempotencyKey: entry.idempotencyKey,
       });

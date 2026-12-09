@@ -11,6 +11,7 @@ import {
   createReelUploadQueue,
   createMemoryOutbox,
   buildFilePath,
+  bucketForAudience,
   backoffDelayMs,
   isRetryable,
   fileExtension,
@@ -22,17 +23,19 @@ import {
 // ---------------------------------------------------------------------------
 
 function makeFakeStorage() {
-  const objects = new Map(); // path -> { size }
+  const objects = new Map(); // path -> { size, audience }
   return {
     objects,
     uploads: 0,
-    async upload(path, file) {
+    lastAudience: null,
+    async upload(path, file, { audience = 'public' } = {}) {
       this.uploads += 1;
+      this.lastAudience = audience;
       if (objects.has(path)) {
         return { ok: false, error: { code: '23505', message: 'duplicate path', status: 409 } };
       }
-      objects.set(path, { size: file.size });
-      return { ok: true, data: { path } };
+      objects.set(path, { size: file.size, audience });
+      return { ok: true, data: { path, mediaUrl: `https://ejemplo.test/${path}` } };
     },
     async exists(path) { return objects.has(path); },
     async sizeOf(path) {
@@ -69,12 +72,12 @@ function makeFlakyStorage(base, { failUploads = 0, failVerify = false, wrongSize
   return {
     get objects() { return base.objects; },
     get uploads() { return base.uploads; },
-    async upload(path, file) {
+    async upload(path, file, opts = {}) {
       uploadCalls += 1;
       if (uploadCalls <= failUploads) {
         return { ok: false, error: { message: 'network timeout', status: 0 } };
       }
-      return base.upload(path, file);
+      return base.upload(path, file, opts);
     },
     async exists(path) {
       if (failVerify) return false;
@@ -166,7 +169,7 @@ test('publish: crea la publicación solo con el objeto verificado', async () => 
   const outbox = createMemoryOutbox();
   const queue = makeQueue({ storage, db, outbox });
 
-  const r = await queue.publish({ file: fakeFile(), caption: 'Mi Reel' });
+  const r = await queue.publish({ file: fakeFile(), content: 'Mi Reel', audience: 'public' });
 
   assert.equal(r.ok, true);
   assert.ok(r.postId);
@@ -176,10 +179,36 @@ test('publish: crea la publicación solo con el objeto verificado', async () => 
   assert.equal(await storage.sizeOf(r.path), 123456);
   const row = await db.findPostById(r.postId);
   assert.ok(row);
+  // Columnas reales de posts (verificadas en el repo): sin `caption`.
   assert.equal(row.media_path, r.path);
-  assert.equal(row.caption, 'Mi Reel');
+  assert.equal(row.media_url, `https://ejemplo.test/${r.path}`);
+  assert.equal(row.media_type, 'video/mp4');
+  assert.equal(row.content, 'Mi Reel');
+  assert.equal(row.audience, 'public');
+  assert.equal('caption' in row, false);
   assert.deepEqual(await outbox.load(), []);
   assert.deepEqual(await queue.listPending(), []);
+});
+
+test('bucketForAudience: público y privado usan buckets distintos', () => {
+  assert.equal(bucketForAudience('public'), 'gyste-media');
+  assert.equal(bucketForAudience('friends'), 'gyste-private-media');
+  assert.equal(bucketForAudience('private'), 'gyste-private-media');
+  assert.equal(bucketForAudience(undefined), 'gyste-private-media');
+});
+
+test('publish: la audiencia privada llega a Storage (bucket privado)', async () => {
+  const storage = makeFakeStorage();
+  const db = makeFakeDb();
+  const queue = makeQueue({ storage, db });
+
+  const r = await queue.publish({ file: fakeFile(), content: 'Solo amigos', audience: 'friends' });
+
+  assert.equal(r.ok, true);
+  assert.equal(storage.lastAudience, 'friends');
+  const row = await db.findPostById(r.postId);
+  assert.equal(row.audience, 'friends');
+  assert.equal(row.content, 'Solo amigos');
 });
 
 test('publish: el segundo Reel no toca el primero', async () => {
