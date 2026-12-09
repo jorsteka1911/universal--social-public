@@ -19,6 +19,119 @@ Lo que exige acceso a Supabase (information_schema, la función
 desplegada, los resultados de CI) va marcado como NO VERIFICABLE y no
 se da por hecho.
 
+## v2.4 (2026-12-09): lo que pedía ChatGPT tras revisar la v2.3
+
+ChatGPT revisó los commits `603dfd5` (v2.3) y `d1c7c17` (r99) y aceptó
+la v2.3 como mejora, pero pidió 6 cosas para la v2.4. La v2.4 es un
+**parche mínimo sobre la v2.3** (no una reconstrucción) y las cubre
+todas. Se conservan las claves VAPID existentes, `verify_jwt: false`,
+la autenticación interna de registro/baja, el bloqueo bilateral, los
+límites de envío y de registro, la preview explícita y el rechazo de
+la entrega libre.
+
+**1. Recuperación persistente de trabajos fallidos.** Tenía razón:
+devolver un 500 no recupera el trabajo (el claim lo consume una sola
+vez). Corrección: el trabajo reclamado se registra en la tabla NUEVA
+`gyste_push_failed_deliveries` (ver push-failed-deliveries-v01.sql)
+ANTES de los pasos arriesgados, con el contenido ya calculado, y la
+acción `retry` lo re-impulsa sin volver a reclamar el trabajo. Máximo
+5 intentos por trabajo, con retroceso 1 min / 5 min / 15 min / 60 min;
+después, la fila pasa a `dead`. Los fallos terminales (bloqueo, sin
+suscripción, contenido inválido, todos expirados) pasan a `dead` y no
+se re-impulsan. El re-impulso programado (cron) es decisión de
+despliegue de ChatGPT (ver INSTRUCCIONES_PUSH.md §10): la función no
+ejecuta ningún cron. Seguridad: la tabla tiene RLS activado sin
+políticas para anon/authenticated (solo service_role); no contiene
+endpoints ni claves, solo identificadores, el contenido ya calculado
+del aviso y códigos cortos de error. Si la migración no se ejecuta, la
+entrega sigue funcionando como la v2.3 y las respuestas 500 indican
+`retryable:false` (no se promete un re-impulso que no existe).
+
+**2. Prevención de envíos duplicados.** Idempotencia por
+(notification_id, device_id) con la tabla NUEVA
+`gyste_push_delivery_log` (clave primaria) y el RPC
+`gyste_push_try_claim_send` (ver push-delivery-log-v01.sql): la función
+reclama el envío ANTES de enviar, en una sola sentencia atómica
+(INSERT ... ON CONFLICT DO NOTHING). Si el dispositivo ya aceptó la
+notificación, el re-impulso no vuelve a enviarla
+(`skipped_duplicate`). Si el envío falla de forma temporal, la
+reclamación se borra para que el re-impulso pueda volver a reclamarlo;
+si la función se cae entre reclamar y actualizar, la reclamación
+obsoleta (`sending` de hace más de 10 minutos, la misma ventana que la
+caducidad del trabajo) se recupera sola. Si el RPC falla, no se envía
+nada (fail closed, 500 `delivery_log_unavailable`). Seguridad: RPC
+SECURITY DEFINER con search_path fijado a public, permiso de ejecución
+solo a service_role (prohibido para public, anon y authenticated);
+tabla con RLS sin políticas. El aviso de prueba no pasa por este
+registro: su noticeId es aleatorio en cada registro y no puede
+duplicarse.
+
+**3. Confirmación del resultado por dispositivo.** La respuesta de
+deliver/retry ya no es solo un resumen global: cada elemento de
+`results[]` trae `device_id`, `subscription_id`, `status` (`accepted` /
+`expired` / `failed` / `skipped_duplicate`) y `reason`, y el resumen
+añade `accepted_by_provider` y `skipped_duplicates` (con `sent`
+conservado por compatibilidad). Privacidad: `device_id` es un UUID
+aleatorio por dispositivo, no un dato personal; la respuesta va al
+llamante del trabajo (el flujo propio de la app), no a otros usuarios.
+El endpoint push del destinatario sigue sin devolverse nunca (es una
+credencial del dispositivo).
+
+**4. Límite atómico de suscripciones.** Tenía razón: el SELECT y luego
+INSERT de la v2.3 dejaba pasar dos peticiones simultáneas. Corrección:
+RPC `gyste_push_subscribe_upsert` (ver push-subscribe-atomic-v01.sql)
+que hace upsert + comprobación del límite EN UNA SOLA TRANSACCIÓN, con
+bloqueo por usuario (`pg_advisory_xact_lock`, que serializa los
+registros simultáneos del mismo usuario) y manejo de `unique_violation`
+si otra petición registró el mismo dispositivo a la vez. Actualizar un
+dispositivo ya registrado no cuenta como nuevo. Seguridad: RPC SECURITY
+DEFINER con search_path fijado, permiso solo a service_role; la tabla
+conserva su RLS y sus políticas. Depende del índice único
+(user_id, device_id) de la migración v02 y de la columna `updated_at`
+(la v2.3 ya ordena por ella); si faltan, el RPC falla cerrado y no se
+registra nada.
+
+**5. "Aceptado por el proveedor" frente a "recibido en el teléfono".**
+Honestidad: el servidor SOLO puede confirmar que el proveedor aceptó
+el push (HTTP 201). La recepción real solo la sabe el cliente: nueva
+acción `receipt` + tabla NUEVA `gyste_push_receipts` (ver
+push-receipts-v01.sql) para que el service worker confirme la
+recepción. El cambio en sw.js es un paso APARTE, para ChatGPT (ver
+INSTRUCCIONES_PUSH.md §6 paso 14, con el fragmento exacto). Seguridad:
+`receipt` exige el JWT del llamante y la notificación debe pertenecer
+al llamante (si no, 404 sin revelar el motivo: no se puede falsificar
+la recepción de notificaciones ajenas). La confirmación es telemetría
+best-effort: si falla, la entrega no se ve afectada. Pregunta abierta
+para ChatGPT: cómo obtiene el SW el token de acceso del usuario (el SW
+no puede leer `localStorage`).
+
+**6. Rollback corregido.** Tenía razón ChatGPT al pedir el
+procedimiento hacia "la versión realmente activa en Supabase": las
+instrucciones anteriores (volver a la v2.2 o la v2.1) eran
+**incorrectas**, porque la v2.1 y la v2.2 NUNCA se desplegaron. El
+rollback real es redesplegar la v1 VIVA, cuyo código no está en el repo
+y Muse no lo tiene. Corrección en INSTRUCCIONES_PUSH.md §9: ChatGPT
+debe respaldar la v1 ANTES de desplegar la v2.4 (`supabase functions
+download gyste-push-v2` — comando verificado en la documentación
+oficial de Supabase — o el botón Download del panel) y guardar esa
+copia en el repositorio. Sin ese paso, NO hay rollback posible. Las
+migraciones son aditivas y no se revierten; las suscripciones y las
+claves no se tocan.
+
+**Pruebas (realizadas aquí):** validadores **21/21 en node** (mismo
+`validators.ts`), 14 grupos anteriores + 7 nuevos de la v2.4 (resumen
+por dispositivo, idempotencia, terminal frente a reintentable,
+retroceso, receipt, máximo de intentos). SQL nuevos: **5/5 pruebas
+estáticas en node** (`node --test push/sql-v24-checks.test.mjs`):
+tablas, restricciones únicas, RLS, permisos y bloqueo atómico. El
+envoltorio Deno.test no se ejecutó por no haber Deno. `index.ts` v2.4
+parsea (la carga falla solo por las dependencias Deno/esm.sh, esperado
+sin Deno). No se ejecutó la función (sin Deno ni Supabase): el
+despliegue y la verificación en vivo siguen siendo de ChatGPT
+(protocolo en `INSTRUCCIONES_PUSH.md` §6, pasos 11–14 nuevos).
+
+La v2.3 queda sustituida por la v2.4; la v1.0 sigue retirada.
+
 ## v2.3 (2026-12-09): respuestas de ChatGPT y correcciones pedidas
 
 ChatGPT respondió a las dos preguntas de la v2.2 (Supabase, #15
@@ -77,9 +190,12 @@ mínimo sobre la v2.2 (commits en la rama
 en node** (mismo `validators.ts`), incluidas las 3 nuevas de
 `withRetry`. El despliegue y la verificación en vivo siguen siendo de
 ChatGPT. El procedimiento de recuperación de la versión anterior está
-en `INSTRUCCIONES_PUSH.md` §9 (volver al commit de la v2.2 o la v2.1;
-las migraciones son aditivas y no se revierten; las suscripciones y
-las claves no se tocan).
+en `INSTRUCCIONES_PUSH.md` §9.
+**CORREGIDO en v2.4:** el §9 de la v2.3 decía volver al commit de la
+v2.2 o la v2.1, pero esas versiones NUNCA se desplegaron en Supabase:
+no son destino válido de rollback. El rollback real es redesplegar la
+v1 viva, que debe respaldarse ANTES de desplegar la v2.4 (ver
+INSTRUCCIONES_PUSH.md §9 corregido).
 
 La v2.2 queda sustituida por la v2.3; la v1.0 sigue retirada.
 

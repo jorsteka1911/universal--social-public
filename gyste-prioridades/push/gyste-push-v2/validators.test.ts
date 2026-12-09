@@ -17,6 +17,13 @@ import {
   gysteNoticeLabel,
   gysteNoticePreview,
   withRetry,
+  // v2.4
+  MAX_DELIVERY_ATTEMPTS,
+  summarizeDeliveryResults,
+  isAlreadySent,
+  failureKind,
+  retryDelayMs,
+  isValidReceipt,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -211,4 +218,100 @@ Deno.test("withRetry: no reintenta si la primera llamada tiene éxito", async ()
   });
   assertEquals(result, 42);
   assertEquals(calls, 1);
+});
+
+// ---- v2.4: recuperación, idempotencia y confirmación por dispositivo ----
+
+Deno.test("v2.4 MAX_DELIVERY_ATTEMPTS: 5 intentos como máximo por trabajo", () => {
+  assertEquals(MAX_DELIVERY_ATTEMPTS, 5);
+});
+
+Deno.test("v2.4 summarizeDeliveryResults: cuenta por dispositivo, con duplicados", () => {
+  assertEquals(
+    summarizeDeliveryResults([
+      { status: "accepted" },
+      { status: "accepted" },
+      { status: "failed" },
+      { status: "expired" },
+      { status: "skipped_duplicate" },
+    ]),
+    {
+      sent: 2,
+      accepted_by_provider: 2,
+      failed: 1,
+      expired_removed: 1,
+      skipped_duplicates: 1,
+    },
+  );
+});
+
+Deno.test("v2.4 summarizeDeliveryResults: vacío y estados desconocidos no se cuentan", () => {
+  assertEquals(summarizeDeliveryResults([]), {
+    sent: 0,
+    accepted_by_provider: 0,
+    failed: 0,
+    expired_removed: 0,
+    skipped_duplicates: 0,
+  });
+  assertEquals(
+    summarizeDeliveryResults([
+      { status: "accepted" },
+      // @ts-expect-error estado desconocido: no debe contarse ni romper
+      { status: "misterioso" },
+    ]),
+    {
+      sent: 1,
+      accepted_by_provider: 1,
+      failed: 0,
+      expired_removed: 0,
+      skipped_duplicates: 0,
+    },
+  );
+});
+
+Deno.test("v2.4 isAlreadySent: solo 'accepted' bloquea el reenvío", () => {
+  assertEquals(isAlreadySent("accepted"), true);
+  assertEquals(isAlreadySent("failed"), false);
+  assertEquals(isAlreadySent("expired"), false);
+  assertEquals(isAlreadySent("sending"), false);
+  assertEquals(isAlreadySent(null), false);
+  assertEquals(isAlreadySent(undefined), false);
+  assertEquals(isAlreadySent(""), false);
+});
+
+Deno.test("v2.4 failureKind: terminales frente a reintentables", () => {
+  assertEquals(failureKind("blocked"), "terminal");
+  assertEquals(failureKind("no_subscription"), "terminal");
+  assertEquals(failureKind("all_expired"), "terminal");
+  assertEquals(failureKind("schema_mismatch"), "terminal");
+  assertEquals(failureKind("invalid_job"), "terminal");
+  assertEquals(failureKind("max_attempts_reached"), "terminal");
+  assertEquals(failureKind("send_failed"), "retryable");
+  assertEquals(failureKind("read_failed"), "retryable");
+  assertEquals(failureKind("rate_limited"), "retryable");
+  assertEquals(failureKind("rate_limit_unavailable"), "retryable");
+  assertEquals(failureKind("vapid_missing"), "retryable");
+  assertEquals(failureKind("server_error"), "retryable");
+  assertEquals(failureKind("delivery_log_unavailable"), "retryable");
+  // Código desconocido: reintentable (acotado por MAX_DELIVERY_ATTEMPTS).
+  assertEquals(failureKind("codigo_que_no_existe"), "retryable");
+});
+
+Deno.test("v2.4 retryDelayMs: retroceso creciente 1 min / 5 min / 15 min / 60 min", () => {
+  assertEquals(retryDelayMs(1), 60_000);
+  assertEquals(retryDelayMs(2), 300_000);
+  assertEquals(retryDelayMs(3), 900_000);
+  assertEquals(retryDelayMs(4), 3_600_000);
+  assertEquals(retryDelayMs(5), 3_600_000);
+  assertEquals(retryDelayMs(10), 3_600_000);
+  assertEquals(retryDelayMs(0), 60_000);
+  assertEquals(retryDelayMs(-1), 60_000);
+});
+
+Deno.test("v2.4 isValidReceipt: exige noticeId y deviceId como UUID", () => {
+  const uuid = "123e4567-e89b-12d3-a456-426614174000";
+  assertEquals(isValidReceipt(uuid, uuid), true);
+  assertEquals(isValidReceipt("no-es-uuid", uuid), false);
+  assertEquals(isValidReceipt(uuid, "no-es-uuid"), false);
+  assertEquals(isValidReceipt("", ""), false);
 });

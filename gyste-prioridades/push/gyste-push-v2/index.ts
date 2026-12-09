@@ -1,81 +1,105 @@
-// supabase/functions/gyste-push-v2/index.ts — v2.3 (2026-12-09)
+// supabase/functions/gyste-push-v2/index.ts — v2.4 (2026-12-09)
 //
 // GYSTE — Notificaciones push (Web Push / VAPID). Edge Function (Deno).
 // Incidencias #14 y #15.
 //
-// v2.3 ES UN PARCHE MÍNIMO SOBRE LA v2.2, NO UNA RECONSTRUCCIÓN. Corrige
-// lo que ChatGPT pidió tras revisar la v2.2 (Supabase, #15 comentario
-// 7544612498): los nombres reales del jsonb de claves, la posible
-// pérdida de notificaciones ante fallos temporales tras reclamar el
-// trabajo, y el abuso de notificaciones de prueba.
+// v2.4 ES UN PARCHE MÍNIMO SOBRE LA v2.3, NO UNA RECONSTRUCCIÓN. Incorpora
+// lo que ChatGPT pidió tras revisar la v2.3 (2026-12-09):
+//   1. Recuperación persistente de trabajos fallidos: la v2.3 devolvía
+//      un 500 si tras reclamar el trabajo fallaban todos los reintentos,
+//      y ese trabajo se perdía (el claim lo consume una sola vez).
+//      Ahora el trabajo reclamado se registra en la tabla NUEVA
+//      gyste_push_failed_deliveries (ver push-failed-deliveries-v01.sql)
+//      ANTES de los pasos arriesgados, y la acción "retry" re-impulsa
+//      la entrega desde ese registro. El re-impulso programado (cron)
+//      es decisión de despliegue de ChatGPT (ver INSTRUCCIONES_PUSH.md
+//      §10): la función no ejecuta ningún cron por sí misma.
+//   2. Prevención de envíos duplicados: idempotencia por
+//      (notification_id, device_id) con la tabla NUEVA
+//      gyste_push_delivery_log y el RPC gyste_push_try_claim_send (ver
+//      push-delivery-log-v01.sql). Si un dispositivo ya aceptó la
+//      notificación, el re-impulso no vuelve a enviarla.
+//   3. Confirmación del resultado por dispositivo: la respuesta de
+//      deliver/retry informa por dispositivo (accepted / expired /
+//      failed / skipped_duplicate + motivo), no solo un resumen global.
+//      "accepted" significa que el PROVEEDOR aceptó el push (HTTP 201),
+//      no que llegó al teléfono (ver punto 5).
+//   4. Límite atómico de suscripciones: el límite de 10 suscripciones
+//      por usuario se comprobaba con SELECT y luego INSERT (dos
+//      peticiones simultáneas podían pasar las dos). Ahora lo hace el
+//      RPC gyste_push_subscribe_upsert en una sola transacción con
+//      bloqueo por usuario (ver push-subscribe-atomic-v01.sql).
+//   5. "Aceptado por el proveedor" frente a "recibido en el teléfono":
+//      el servidor SOLO puede confirmar lo primero. La recepción real
+//      solo la sabe el cliente: nueva acción "receipt" + tabla NUEVA
+//      gyste_push_receipts (ver push-receipts-v01.sql) para que el
+//      service worker confirme la recepción. El cambio en sw.js es un
+//      paso APARTE, para ChatGPT (ver INSTRUCCIONES_PUSH.md §6 paso 14).
+//   6. Rollback corregido: la v2.1 (d646968) y la v2.2 (c61662a) NUNCA
+//      se desplegaron en Supabase, así que NO son destino válido de
+//      rollback. El rollback real es redesplegar la v1 VIVA, cuyo código
+//      no está en el repo: ChatGPT debe respaldarlo ANTES de desplegar
+//      la v2.4 (ver INSTRUCCIONES_PUSH.md §9).
 //
-// RESPUESTAS DE CHATGPT A LAS DOS PREGUNTAS DE LA v2.2 (confirmadas en
-// Supabase):
-//   - gyste_push_keys_v2 devuelve "publicKey" y "privateKey" (camelCase).
-//   - La función está activa con "verify_jwt: false".
-//   - gyste_push_claim_v2(job_token uuid) devuelve un UUID, consume el
-//     trabajo una sola vez y tiene una caducidad de 10 minutos.
+// SE CONSERVA DE LA v2.3: claves VAPID existentes por RPC (publicKey /
+// privateKey en camelCase, proposed en null, nunca generar nuevas);
+// verify_jwt: false y autenticación interna de subscribe/unsubscribe
+// (JWT verificado por la función); la entrega se autoriza por el trabajo
+// (job, sin JWT); remitente real actor_id; bloqueo bilateral
+// (gyste_blocks, ambos sentidos, fail closed); límite atómico de envíos
+// (30/hora por remitente); límite de registros de prueba (10/hora por
+// usuario); máximo 5 dispositivos por destinatario (updated_at
+// descendente, device_id no nulo); preview explícita por suscripción;
+// entrega libre con to_user_id/title/body prohibida (400); reintentos
+// con withRetry tras reclamar; el RPC de límite NO se reintenta.
 //
-// CORRECCIONES DE LA v2.3:
-//   1. getVapidKeys lee publicKey/privateKey (camelCase). Se conservan
-//      las claves existentes (proposed en null, nunca se generan otras).
-//   2. Pérdida de notificaciones tras reclamar: la reclamación consume
-//      el trabajo una sola vez, así que un fallo temporal después de
-//      reclamar lo perdería. Corrección: (a) las claves VAPID se leen
-//      ANTES de reclamar (si fallan, el trabajo NO se consume y se puede
-//      reintentar); (b) las lecturas posteriores a la reclamación
-//      (notificación, bloqueo, suscripciones) se reintentan con
-//      withRetry (3 intentos, 500 ms / 1 s / 2 s, dentro de la ventana
-//      de 10 minutos); (c) cada envío se reintenta si falla de forma
-//      temporal (no si rebota 404/410). El RPC de límite NO se reintenta
-//      (tiene efecto secundario: incrementa el contador). Si todo falla,
-//      se registra el id de la notificación y el trabajo, y se devuelve
-//      un 500 claro (no una pérdida silenciosa).
-//   3. Abuso de notificaciones de prueba: el aviso de prueba (kind
-//      "test") se enviaba sin límite. Corrección: (a) límite de 10
-//      registros por hora y usuario (RPC
-//      gyste_push_subscribe_rate_limit_check, ver
-//      push-subscribe-rate-limit-v01.sql); si se alcanza, 429 y no se
-//      envía el aviso; si el RPC falla, 500 y no se envía (fail closed).
-//      (b) máximo 10 suscripciones por usuario; si el dispositivo es
-//      nuevo y ya hay 10, 400 subscription_limit.
-//   4. Se conserva la configuración JWT actual (verify_jwt: false) y la
-//      autenticación interna de registro y baja (JWT verificado por la
-//      función para subscribe/unsubscribe; la entrega se autoriza por
-//      el trabajo).
-//   5. Privacidad, bloqueos y suscripciones: revisados (ver
-//      REVISION_SEGURIDAD.md, sección v2.3). Sin cambios de lógica: el
-//      remitente real es actor_id, el contenido solo se envía si los
-//      participantes coinciden y la suscripción tiene preview=true, el
-//      bloqueo bilateral se comprueba en ambos sentidos, máximo 5
-//      dispositivos por destinatario (updated_at descendente, device_id
-//      no nulo, endpoints re-validados antes de enviar).
 // CONTRATO DE LA FUNCIÓN VIVA (confirmado por ChatGPT en Supabase):
 //   GET  (sin cuerpo)  -> { publicKey }   (clave pública persistente,
 //          obtenida por RPC gyste_push_keys_v2, no por variables).
 //   POST { action:"subscribe", deviceId, endpoint, p256dh, auth, preview }
-//       -> upsert de la suscripción y aviso de prueba (kind "test");
-//          responde { ok:true, accepted:true, test:"sent" } SOLO si el
-//          aviso llegó. Si rebota (404/410), borra la suscripción y
-//          responde { accepted:false, code:"subscription_expired" }. Si
-//          falla de otra forma, { accepted:false, code:"test_failed" }.
-//          Límite: 10 registros por hora y usuario (RPC
-//          gyste_push_subscribe_rate_limit_check) y máximo 10
-//          suscripciones por usuario.
+//       -> upsert ATÓMICO de la suscripción (RPC
+//          gyste_push_subscribe_upsert: 'ok' o 'limit') y aviso de
+//          prueba (kind "test"); responde { ok:true, accepted:true,
+//          test:"sent" } SOLO si el aviso llegó. Si rebota (404/410),
+//          borra la suscripción y responde { accepted:false,
+//          code:"subscription_expired" }. Si falla de otra forma,
+//          { accepted:false, code:"test_failed" }. Límite: 10 registros
+//          por hora y usuario (RPC gyste_push_subscribe_rate_limit_check)
+//          y máximo 10 suscripciones por usuario (400
+//          subscription_limit si el dispositivo es nuevo y ya hay 10).
 //   POST { action:"unsubscribe", deviceId } -> borra la suscripción.
+//   POST { action:"receipt", noticeId, deviceId } (con JWT del llamante)
+//       -> registra que el teléfono RECIBIÓ el push (confirmación del
+//          service worker). La notificación debe pertenecer al llamante;
+//          si no, 404. Es telemetría best-effort: si falla, la entrega
+//          no se ve afectada. Requiere la tabla gyste_push_receipts.
 //   POST { action:"deliver", job }  (SOLO esta forma de entrega)
 //       -> reclama el trabajo con RPC gyste_push_claim_v2({job_token:
 //          job}) que devuelve el UUID de la notificación (consume el
-//          trabajo una sola vez; caducidad de 10 minutos); lee la
-//          notificación (gyste_notifications) y el mensaje asociado
-//          (gyste_messages por message_id); comprueba el bloqueo
-//          bilateral y el límite de envíos; entrega a un máximo de
-//          CINCO dispositivos con el payload que espera sw.js:
+//          trabajo una sola vez; caducidad de 10 minutos); REGISTRA el
+//          trabajo en gyste_push_failed_deliveries antes de los pasos
+//          arriesgados; lee la notificación (gyste_notifications) y el
+//          mensaje asociado (gyste_messages por message_id); comprueba
+//          el bloqueo bilateral y el límite de envíos; entrega a un
+//          máximo de CINCO dispositivos con el payload que espera sw.js:
 //          { uid, deviceId, kind, title, body, noticeId }.
 //          title = "{nombre del actor} {message}" (como el cliente);
 //          body = vista previa del mensaje (como el cliente), SOLO si
 //          los participantes coinciden y la suscripción tiene
-//          preview=true. Si no, title/body NO se envían.
+//          preview=true. Si no, title/body NO se envían. Antes de
+//          enviar a cada dispositivo, reclama el envío en
+//          gyste_push_delivery_log: si ya se aceptó antes, no se vuelve
+//          a enviar (skipped_duplicate).
+//   POST { action:"retry", job }  (sin JWT: la autorización es el
+//       propio trabajo, como en deliver) -> re-impulsa una entrega
+//       fallida registrada en gyste_push_failed_deliveries con
+//       status 'pending'. NO vuelve a reclamar el trabajo (ya está
+//       consumido): usa el contenido guardado (o relee la notificación
+//       si no se guardó) y repite el mismo camino que deliver (límite,
+//       bloqueo, suscripciones, envío con idempotencia). Máximo 5
+//       intentos por trabajo (MAX_DELIVERY_ATTEMPTS); después, la fila
+//       pasa a 'dead' y ya no se re-impulsa. Si no hay ninguna entrega
+//       pendiente para ese trabajo, 404 nothing_to_retry.
 //   NO existe entrega libre con title/body/to_user_id: esa forma está
 //   prohibida y la función la rechaza con 400.
 //
@@ -92,13 +116,18 @@
 //     CLOSED: si el límite falla o se alcanza, NO se envía nada.
 //   - Límite de registros (pruebas): 10/hora por usuario (RPC
 //     gyste_push_subscribe_rate_limit_check) y máximo 10 suscripciones
-//     por usuario.
-//   - Máximo 5 dispositivos por destinatario.
+//     por usuario (RPC gyste_push_subscribe_upsert, atómico).
+//   - Idempotencia: RPC gyste_push_try_claim_send (ver
+//     push-delivery-log-v01.sql), SECURITY DEFINER, solo service_role.
+//   - Receipts: solo service_role; la notificación debe pertenecer al
+//     llamante; la confirmación es telemetría y no afecta a la entrega.
+//   - Máximo 5 dispositivos por destinatario; máximo 5 intentos de
+//     entrega por trabajo.
 //   - La respuesta nunca devuelve endpoints push ni errores de proveedores.
 //   - job se valida como UUID antes de usarlo.
 //   - verify_jwt: false (confirmado). La función verifica el JWT ella
-//     misma para subscribe/unsubscribe; la entrega se autoriza por el
-//     trabajo.
+//     misma para subscribe/unsubscribe/receipt; la entrega y el
+//     re-impulso se autorizan por el trabajo.
 //
 // Variables de entorno (secretos de la función, nunca en el cliente):
 //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
@@ -107,21 +136,38 @@
 //   PUSH_SUBSCRIBE_RATE_LIMIT_PER_HOUR (opcional, 10 por defecto)
 //   PUSH_MAX_SUBSCRIPTIONS_PER_USER (opcional, 10 por defecto)
 //
-// Respuestas (entrega):
-//   200 { ok, sent, failed, expired_removed, results[] }
+// Respuestas (entrega y re-impulso):
+//   200 { ok, sent, accepted_by_provider, failed, expired_removed,
+//         skipped_duplicates, subscriptions_total, retryable, results[] }
+//       results[] por dispositivo: { device_id, subscription_id,
+//       status: "accepted" | "expired" | "failed" | "skipped_duplicate",
+//       reason, provider_accepted? }.
+//       "accepted" = el proveedor aceptó el push (NO es "recibido en el
+//       teléfono": eso solo lo confirma action "receipt").
+//       "sent" se conserva por compatibilidad con la v2.3 (mismo número
+//       que accepted_by_provider). "retryable" es true si algún
+//       dispositivo falló y la entrega se puede re-impulsar.
+//   200 { ok:false, code:"max_attempts_reached" } (retry: intentos agotados)
 //   400 { ok:false, code:"invalid_input" | "subscription_limit", ... }
-//   401 { ok:false, code:"unauthenticated", ... } (solo subscribe/unsubscribe)
+//   401 { ok:false, code:"unauthenticated", ... } (subscribe/unsubscribe/receipt)
 //   403 { ok:false, code:"blocked", ... } (bloqueo bilateral)
-//   404 { ok:false, code:"no_subscription" | "invalid_job", ... }
+//   404 { ok:false, code:"no_subscription" | "invalid_job" |
+//         "nothing_to_retry" | "not_found", ... }
 //   429 { ok:false, code:"rate_limited" | "subscribe_rate_limited", ... }
 //   500 { ok:false, code:"vapid_missing" | "schema_mismatch" |
 //         "rate_limit_unavailable" | "subscribe_rate_limit_unavailable" |
-//         "server_error", ... }
+//         "delivery_log_unavailable" | "server_error", ... }
+//       Las 500 tras reclamar el trabajo incluyen "retryable" (true si
+//       el trabajo quedó registrado para re-impulsarlo, false si no) y
+//       "job", para que el llamante pueda re-impulsarlo con
+//       action "retry".
 //
 // NO PROBADO AQUÍ: no hay Deno ni Supabase en este entorno. El despliegue
 // y la verificación en vivo (dos cuentas, registro, aviso de prueba,
-// entrega por trabajo, bloqueo bilateral en ambos sentidos, límite,
-// 5 dispositivos, preview on/off) son de ChatGPT.
+// entrega por trabajo, re-impulso, duplicados, bloqueo bilateral en
+// ambos sentidos, límite, 5 dispositivos, preview on/off, receipt) son
+// de ChatGPT. Los 4 SQL nuevos (tablas y RPC) solo se pueden verificar
+// ejecutándolos en Supabase.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "https://esm.sh/web-push@3.6.7";
@@ -134,6 +180,13 @@ import {
   gysteNoticeLabel,
   gysteNoticePreview,
   withRetry,
+  // v2.4
+  MAX_DELIVERY_ATTEMPTS,
+  summarizeDeliveryResults,
+  failureKind,
+  retryDelayMs,
+  isValidReceipt,
+  type DeliveryResultStatus,
 } from "./validators.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -498,6 +551,476 @@ async function sendToSubscription(
   return "failed";
 }
 
+// ---- v2.4: recuperación persistente, idempotencia y re-impulso ----
+
+type FailedDeliveryRow = {
+  job: string;
+  notification_id: string;
+  recipient_id: string | null;
+  sender_id: string | null;
+  kind: string;
+  title: string;
+  body: string;
+  status: string;
+  attempt_count: number;
+  last_error: string | null;
+  next_retry_at: string | null;
+};
+
+type DeliveryResultItem = {
+  device_id: string;
+  subscription_id: string;
+  status: DeliveryResultStatus;
+  reason?: string;
+  provider_accepted?: boolean;
+  action?: string;
+};
+
+/**
+ * Registra el trabajo reclamado en la tabla duradera
+ * gyste_push_failed_deliveries ANTES de los pasos arriesgados (leer la
+ * notificación, límite, bloqueo, suscripciones, envíos). La reclamación
+ * consume el trabajo una sola vez: sin este registro, un fallo posterior
+ * perdería la notificación. El intento inicial cuenta como intento 1.
+ * Best-effort: si la tabla no existe (migración
+ * push-failed-deliveries-v01.sql sin ejecutar), se registra el aviso y
+ * la entrega continúa con el comportamiento v2.3 (sin recuperación
+ * persistente). Devuelve false en ese caso, y la respuesta indicará
+ * retryable:false para no prometer un re-impulso que no existe.
+ */
+async function recordFailedDelivery(
+  client: ServiceClient,
+  job: string,
+  notificationId: string,
+): Promise<boolean> {
+  const { error } = await client.from("gyste_push_failed_deliveries").insert({
+    job,
+    notification_id: notificationId,
+    status: "pending",
+    attempt_count: 1,
+  });
+  if (error) {
+    console.error(
+      "gyste-push-v2: no se pudo registrar el trabajo reclamado (¿migración push-failed-deliveries-v01.sql sin ejecutar?):",
+      error.message,
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Actualiza la fila del trabajo registrado (contenido, estado, error,
+ * próximo reintento). Best-effort: si falla, solo queda en los
+ * registros; la entrega no se bloquea por no poder actualizar su fila.
+ */
+async function updateFailedDelivery(
+  client: ServiceClient,
+  job: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  const { error } = await client
+    .from("gyste_push_failed_deliveries")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("job", job);
+  if (error) {
+    console.error(
+      "gyste-push-v2: no se pudo actualizar el trabajo registrado:",
+      error.message,
+    );
+  }
+}
+
+/**
+ * Lee la fila del trabajo registrado por su job. Lanza una excepción si
+ * la lectura falla (para que el llamante responda 500); devuelve null
+ * si no hay ninguna fila (trabajo no registrado o ya terminado).
+ */
+async function readFailedDelivery(
+  client: ServiceClient,
+  job: string,
+): Promise<FailedDeliveryRow | null> {
+  const { data, error } = await client
+    .from("gyste_push_failed_deliveries")
+    .select(
+      "job,notification_id,recipient_id,sender_id,kind,title,body,status,attempt_count,last_error,next_retry_at",
+    )
+    .eq("job", job)
+    .maybeSingle();
+  if (error) {
+    throw new Error(
+      "gyste-push-v2 failed-delivery read error: " + error.message,
+    );
+  }
+  if (!data) return null;
+  return data as unknown as FailedDeliveryRow;
+}
+
+/**
+ * Reclama el envío a un dispositivo (idempotencia por notification_id +
+ * device_id, RPC gyste_push_try_claim_send, ver
+ * push-delivery-log-v01.sql). Devuelve { claimed:true } si se puede
+ * enviar, o { claimed:false, alreadySent:true } si este dispositivo ya
+ * aceptó esta notificación (no volver a enviar). Lanza una excepción si
+ * el RPC falla: fail closed, no se envía nada (la migración debe estar
+ * ejecutada antes de desplegar).
+ */
+async function claimSend(
+  client: ServiceClient,
+  notificationId: string,
+  deviceId: string,
+  subscriptionId: unknown,
+): Promise<{ claimed: boolean; alreadySent: boolean }> {
+  const { data, error } = await client.rpc("gyste_push_try_claim_send", {
+    p_notification_id: notificationId,
+    p_device_id: deviceId,
+    p_subscription_id: subscriptionId ?? null,
+  });
+  if (error) {
+    throw new Error("gyste-push-v2 delivery-log RPC error: " + error.message);
+  }
+  if (data === true) return { claimed: true, alreadySent: false };
+  return { claimed: false, alreadySent: true };
+}
+
+/**
+ * Marca el resultado de un envío reclamado en el registro de entregas:
+ * "accepted" (el proveedor aceptó: NO reenviar) o "expired" (el
+ * proveedor devolvió 404/410: la suscripción se borró). Best-effort:
+ * si falla, solo queda en los registros.
+ */
+async function markSendResult(
+  client: ServiceClient,
+  notificationId: string,
+  deviceId: string,
+  status: "accepted" | "expired",
+): Promise<void> {
+  const { error } = await client
+    .from("gyste_push_delivery_log")
+    .update({ status })
+    .eq("notification_id", notificationId)
+    .eq("device_id", deviceId);
+  if (error) {
+    console.error(
+      "gyste-push-v2: no se pudo marcar el envío en el registro:",
+      error.message,
+    );
+  }
+}
+
+/**
+ * Libera la reclamación de un envío que falló de forma temporal: borra
+ * la fila en estado "sending" para que el re-impulso pueda volver a
+ * reclamarlo. Si no se borrara, el re-impulso lo vería como ya enviado.
+ * Best-effort: si falla, solo queda en los registros (la reclamación
+ * obsoleta se recupera sola a los 10 minutos por el RPC).
+ */
+async function releaseSendClaim(
+  client: ServiceClient,
+  notificationId: string,
+  deviceId: string,
+): Promise<void> {
+  const { error } = await client
+    .from("gyste_push_delivery_log")
+    .delete()
+    .eq("notification_id", notificationId)
+    .eq("device_id", deviceId)
+    .eq("status", "sending");
+  if (error) {
+    console.error(
+      "gyste-push-v2: no se pudo liberar la reclamación de envío:",
+      error.message,
+    );
+  }
+}
+
+/**
+ * Ejecuta la entrega de una notificación ya reclamada (o re-impulsada):
+ * límite de envíos, bloqueo bilateral, suscripciones y envío por
+ * dispositivo, con idempotencia y confirmación por dispositivo. La usan
+ * tanto "deliver" como "retry", para no duplicar el camino. Asume que
+ * webpush ya tiene las claves VAPID configuradas (setVapidDetails lo
+ * hace el handler antes de llamar aquí).
+ * Actualiza la fila del trabajo registrado (si existe) con el resultado:
+ * 'sent' (al menos un dispositivo aceptó, o ya se había aceptado antes),
+ * 'dead' (terminal: bloqueo, contenido inválido, todos expirados,
+ * intentos agotados) o 'pending' (reintentable: próximo reintento con
+ * retroceso creciente; si se agotan los intentos, pasa a 'dead').
+ */
+async function runDelivery(
+  client: ServiceClient,
+  content: DeliveryContent,
+  job: string,
+  recorded: boolean,
+  attemptCount: number,
+): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  async function finish(
+    code: string | null,
+    outcome: "sent" | "dead" | "pending",
+    httpStatus: number,
+    body: Record<string, unknown>,
+  ): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+    if (recorded) {
+      let status = outcome;
+      let lastError = code;
+      let nextRetryAt: string | null = null;
+      if (outcome === "pending") {
+        // Red de seguridad: un fallo terminal nunca debe quedar
+        // pendiente, aunque el llamante lo pida (ver failureKind).
+        if (code !== null && failureKind(code) === "terminal") {
+          status = "dead";
+          lastError = code;
+        } else if (attemptCount >= MAX_DELIVERY_ATTEMPTS) {
+          status = "dead";
+          lastError = "max_attempts_reached";
+        } else {
+          nextRetryAt = new Date(
+            Date.now() + retryDelayMs(attemptCount),
+          ).toISOString();
+        }
+      }
+      await updateFailedDelivery(client, job, {
+        status,
+        last_error: lastError,
+        next_retry_at: nextRetryAt,
+      });
+    }
+    return { httpStatus, body };
+  }
+
+  // 6d. Límite de envíos ATÓMICO y FAIL CLOSED: si falla, NO se envía.
+  // NO se reintenta: el RPC tiene efecto secundario (incrementa el
+  // contador) y reintentarlo contaría dos veces. Solo si hay remitente
+  // real (actor_id). Una notificación del sistema (sin actor) no la
+  // envía un usuario, así que no hay remitente que limitar.
+  if (content.senderId) {
+    const limit = await checkRateLimitAtomic(client, content.senderId);
+    if (!limit.allowed) {
+      const isLimit = limit.retryAfterSeconds !== undefined;
+      const code = isLimit ? "rate_limited" : "rate_limit_unavailable";
+      return await finish(code, "pending", isLimit ? 429 : 500, {
+        ok: false,
+        code,
+        retryable: recorded,
+        job,
+        message: isLimit
+          ? `Has alcanzado el límite de ${RATE_LIMIT_PER_HOUR} notificaciones por hora.`
+          : "No se pudo comprobar el límite de envíos. No se envió nada; el trabajo queda registrado para re-impulsarlo.",
+        ...(isLimit ? { retry_after_seconds: limit.retryAfterSeconds } : {}),
+      });
+    }
+  }
+
+  // 6e. Bloqueo bilateral (gyste_blocks, ambos sentidos). La conversación
+  // previa NO basta. Se reintenta la consulta; si sigue fallando, se
+  // bloquea (fail closed) y no se envía. Solo si hay remitente real.
+  // Un bloqueo es terminal: reintentarlo no sirve (el bloqueo seguiría
+  // ahí); la fila pasa a 'dead' y no se vuelve a impulsar.
+  if (content.senderId && content.senderId !== content.recipientId) {
+    let blocked = true;
+    try {
+      blocked = await withRetry(() =>
+        isBlocked(client, content.senderId as string, content.recipientId),
+      );
+    } catch (err) {
+      console.error(
+        "gyste-push-v2 blocks check failed tras reintentos:",
+        (err as Error).message,
+      );
+      blocked = true; // fail closed
+    }
+    if (blocked) {
+      return await finish("blocked", "dead", 403, {
+        ok: false,
+        code: "blocked",
+        retryable: false,
+        job,
+        message:
+          "No se puede enviar la notificación: existe un bloqueo entre el remitente y el destinatario.",
+      });
+    }
+  }
+
+  // 6f. Suscripciones del destinatario: MÁXIMO 5 dispositivos.
+  // Orden: updated_at descendente (created_at NO existe en la tabla).
+  // Solo dispositivos con device_id no nulo. La lectura se reintenta.
+  // Sin suscripción es TERMINAL (no reintentable): no hay ningún
+  // dispositivo al que enviar, y reintentarlo no serviría; si el usuario
+  // registra un dispositivo después, la siguiente notificación (su
+  // propio trabajo) ya lo encontrará. La fila pasa a 'dead'.
+  let subs: Array<Record<string, unknown>>;
+  try {
+    subs = await withRetry(() =>
+      readSubscriptions(client, content.recipientId),
+    );
+  } catch (err) {
+    console.error(
+      "gyste-push-v2 subsError tras reintentos:",
+      (err as Error).message,
+      "job:", job,
+      "notification:", content.noticeId,
+    );
+    return await finish("read_failed", "pending", 500, {
+      ok: false,
+      code: "server_error",
+      retryable: recorded,
+      job,
+      message:
+        "No se pudieron leer las suscripciones push tras varios intentos. El trabajo queda registrado para re-impulsarlo.",
+    });
+  }
+  if (!subs || subs.length === 0) {
+    return await finish("no_subscription", "dead", 404, {
+      ok: false,
+      code: "no_subscription",
+      retryable: false,
+      job,
+      message:
+        "El destinatario no tiene ninguna suscripción push registrada.",
+    });
+  }
+
+  // 6g. Enviar a cada suscripción con el payload que espera sw.js.
+  // Antes de enviar, se re-validan el endpoint y las claves de cada
+  // suscripción; las inválidas no se envían (se cuentan como failed).
+  // Y se reclama el envío en el registro de entregas: si este
+  // dispositivo ya aceptó esta notificación, no se vuelve a enviar
+  // (skipped_duplicate). Si el RPC del registro falla, se aborta toda
+  // la entrega (fail closed): no se sabe qué se envió ya.
+  // El contenido (title/body) solo se envía si la vista previa calculada
+  // no está vacía Y la suscripción tiene preview=true (preferencia
+  // explícita). Si no, el SW muestra el texto genérico.
+  const results: DeliveryResultItem[] = [];
+  for (const sub of subs) {
+    const endpoint = String(sub.endpoint ?? "");
+    const p256dh = String(sub.p256dh ?? "");
+    const auth = String(sub.auth ?? "");
+    const deviceId = String(sub.device_id ?? "");
+    if (!isValidPushEndpoint(endpoint) || !isValidPushKeys(p256dh, auth)) {
+      console.error(
+        "gyste-push-v2: suscripción con endpoint o claves inválidos, no se envía:",
+        String(sub.id),
+      );
+      results.push({
+        device_id: deviceId,
+        subscription_id: String(sub.id),
+        status: "failed",
+        reason: "endpoint_or_keys_invalid",
+      });
+      continue;
+    }
+    let claim: { claimed: boolean; alreadySent: boolean };
+    try {
+      claim = await claimSend(
+        client,
+        content.noticeId,
+        deviceId,
+        sub.id,
+      );
+    } catch (err) {
+      console.error(
+        "gyste-push-v2 delivery-log RPC error:",
+        (err as Error).message,
+        "job:", job,
+        "notification:", content.noticeId,
+      );
+      return await finish("delivery_log_unavailable", "pending", 500, {
+        ok: false,
+        code: "delivery_log_unavailable",
+        retryable: recorded,
+        job,
+        message:
+          "No se pudo comprobar el registro de entregas (¿migración push-delivery-log-v01.sql sin ejecutar?). No se envió nada; el trabajo queda registrado para re-impulsarlo.",
+      });
+    }
+    if (!claim.claimed) {
+      // El registro dice que este dispositivo ya aceptó la notificación
+      // (o hay un envío en curso): no duplicar.
+      results.push({
+        device_id: deviceId,
+        subscription_id: String(sub.id),
+        status: "skipped_duplicate",
+        reason: "already_sent",
+      });
+      continue;
+    }
+    const payloadToSend = buildPushPayload({
+      uid: content.recipientId,
+      deviceId,
+      kind: content.kind,
+      noticeId: content.noticeId,
+      title: content.title,
+      body: content.body,
+      preview: content.body !== "" && sub.preview !== false,
+    });
+    const outcome = await sendToSubscription(
+      client,
+      { id: sub.id, endpoint, p256dh, auth },
+      payloadToSend,
+    );
+    // Nunca devolver el endpoint push del destinatario: es una credencial
+    // del dispositivo. Solo el identificador de dispositivo y de fila,
+    // y el estado. "accepted" = el proveedor aceptó el push (HTTP 201);
+    // NO es "recibido en el teléfono" (eso solo lo confirma "receipt").
+    if (outcome === "sent") {
+      await markSendResult(client, content.noticeId, deviceId, "accepted");
+      results.push({
+        device_id: deviceId,
+        subscription_id: String(sub.id),
+        status: "accepted",
+        reason: "provider_accepted",
+        provider_accepted: true,
+      });
+    } else if (outcome === "expired") {
+      await markSendResult(client, content.noticeId, deviceId, "expired");
+      results.push({
+        device_id: deviceId,
+        subscription_id: String(sub.id),
+        status: "expired",
+        reason: "subscription_expired",
+        action: "suscripción eliminada de la tabla",
+      });
+    } else {
+      // Fallo temporal: liberar la reclamación para que el re-impulso
+      // pueda volver a reclamar este dispositivo.
+      await releaseSendClaim(client, content.noticeId, deviceId);
+      results.push({
+        device_id: deviceId,
+        subscription_id: String(sub.id),
+        status: "failed",
+        reason: "send_failed",
+      });
+    }
+  }
+
+  const summary = summarizeDeliveryResults(results);
+  const body: Record<string, unknown> = {
+    ok: true,
+    sent: summary.sent,
+    accepted_by_provider: summary.accepted_by_provider,
+    failed: summary.failed,
+    expired_removed: summary.expired_removed,
+    skipped_duplicates: summary.skipped_duplicates,
+    subscriptions_total: subs.length,
+    retryable: summary.failed > 0,
+    results,
+  };
+  if (
+    summary.accepted_by_provider > 0 ||
+    summary.skipped_duplicates === subs.length
+  ) {
+    // Al menos un dispositivo aceptó, o todos ya lo habían aceptado
+    // antes: la entrega está hecha.
+    return await finish(null, "sent", 200, body);
+  }
+  if (summary.expired_removed === subs.length && subs.length > 0) {
+    // Todos los dispositivos expiraron: no hay nada que reintentar.
+    return await finish("all_expired", "dead", 200, body);
+  }
+  // Nada aceptado y algún fallo: queda pendiente para re-impulsarlo.
+  return await finish("send_failed", "pending", 200, body);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders(req) });
@@ -549,13 +1072,16 @@ Deno.serve(async (req: Request) => {
   const action = typeof payload.action === "string" ? payload.action : "";
 
   // 3. Autenticación del llamante (JWT de Supabase Auth).
-  // SOLO para subscribe/unsubscribe (contrato del cliente, que envía su
-  // token). La entrega (deliver) NO exige JWT: su autorización es el
-  // propio trabajo (el UUID de job, reclamado por RPC). En la v2.1 se
-  // exigía el JWT antes de reclamar el trabajo: eso rompía la
-  // autorización por trabajo que usa Supabase.
+  // SOLO para subscribe/unsubscribe/receipt (contrato del cliente, que
+  // envía su token). La entrega (deliver) y el re-impulso (retry) NO
+  // exigen JWT: su autorización es el propio trabajo (el UUID de job,
+  // reclamado por RPC en deliver y ya consumido en retry).
   let callerId = "";
-  if (action === "subscribe" || action === "unsubscribe") {
+  if (
+    action === "subscribe" ||
+    action === "unsubscribe" ||
+    action === "receipt"
+  ) {
     const authHeader = req.headers.get("Authorization") ?? "";
     if (!authHeader.toLowerCase().startsWith("bearer ")) {
       return jsonResponse(req, 401, {
@@ -604,51 +1130,39 @@ Deno.serve(async (req: Request) => {
         "Las claves p256dh/auth no tienen el formato esperado.",
       );
     }
-    // Límite de suscripciones por usuario (protege contra el abuso de
-    // registros: llenar la tabla con dispositivos). Si el dispositivo ya
-    // está registrado, actualizarlo no cuenta (es el mismo deviceId).
-    const { data: existingSubs, error: existingError } = await serviceClient
-      .from("gyste_push_subscriptions")
-      .select("device_id")
-      .eq("user_id", callerId);
-    if (existingError) {
-      console.error("gyste-push-v2 subscribe count error:", existingError.message);
-      return jsonResponse(req, 500, {
-        ok: false,
-        code: "server_error",
-        message: "No se pudo comprobar las suscripciones registradas.",
-      });
-    }
-    const alreadyRegistered = (existingSubs ?? []).some(
-      (s) => (s as Record<string, unknown>).device_id === deviceId,
+    // Registro ATÓMICO (v2.4, RPC gyste_push_subscribe_upsert, ver
+    // push-subscribe-atomic-v01.sql): el upsert y la comprobación del
+    // límite de 10 suscripciones por usuario se hacen EN UNA SOLA
+    // TRANSACCIÓN con bloqueo por usuario. La v2.3 hacía SELECT y luego
+    // INSERT: dos peticiones simultáneas podían pasar las dos y superar
+    // el límite. Si el dispositivo ya está registrado, actualizarlo no
+    // cuenta como nuevo (el RPC devuelve 'ok').
+    const { data: subResult, error: subRpcError } = await serviceClient.rpc(
+      "gyste_push_subscribe_upsert",
+      {
+        p_user_id: callerId,
+        p_device_id: deviceId,
+        p_endpoint: endpoint,
+        p_p256dh: p256dh,
+        p_auth: auth,
+        p_preview: preview,
+        p_limit: MAX_SUBSCRIPTIONS_PER_USER,
+      },
     );
-    if (!alreadyRegistered && (existingSubs ?? []).length >= MAX_SUBSCRIPTIONS_PER_USER) {
-      return jsonResponse(req, 400, {
-        ok: false,
-        code: "subscription_limit",
-        message: `Has alcanzado el máximo de ${MAX_SUBSCRIPTIONS_PER_USER} dispositivos registrados. Elimina uno antes de registrar otro.`,
-      });
-    }
-    const { error: upsertError } = await serviceClient
-      .from("gyste_push_subscriptions")
-      .upsert(
-        {
-          user_id: callerId,
-          device_id: deviceId,
-          endpoint,
-          p256dh,
-          auth,
-          preview,
-        },
-        { onConflict: "user_id,device_id" },
-      );
-    if (upsertError) {
-      console.error("gyste-push-v2 subscribe upsert error:", upsertError.message);
+    if (subRpcError) {
+      console.error("gyste-push-v2 subscribe RPC error:", subRpcError.message);
       return jsonResponse(req, 500, {
         ok: false,
         code: "server_error",
         message:
-          "No se pudo guardar la suscripción push. Comprueba que existe la tabla gyste_push_subscriptions con device_id y preview (ver push-subscriptions-v02-migracion-compatible.sql).",
+          "No se pudo guardar la suscripción push. Comprueba que existe la función gyste_push_subscribe_upsert (ver push-subscribe-atomic-v01.sql) y el índice único (user_id, device_id).",
+      });
+    }
+    if (subResult === "limit") {
+      return jsonResponse(req, 400, {
+        ok: false,
+        code: "subscription_limit",
+        message: `Has alcanzado el máximo de ${MAX_SUBSCRIPTIONS_PER_USER} dispositivos registrados. Elimina uno antes de registrar otro.`,
       });
     }
     // Límite de registros (avisos de prueba) por hora y usuario: protege
@@ -669,6 +1183,8 @@ Deno.serve(async (req: Request) => {
       });
     }
     // Aviso de prueba (kind "test"). Si rebota, la suscripción no sirve.
+    // (El aviso de prueba NO pasa por el registro de entregas: su
+    // noticeId es aleatorio en cada registro y no puede duplicarse.)
     const keys = await getVapidKeys(serviceClient);
     if (!keys.ok) {
       return jsonResponse(req, 500, {
@@ -749,6 +1265,254 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 200, { ok: true, removed: (count ?? 0) > 0 });
   }
 
+  // 5b. RECEIPT (v2.4): el service worker confirma que el push LLEGÓ al
+  // teléfono. HONESTIDAD: el servidor solo puede confirmar que el
+  // PROVEEDOR aceptó el push (201). La recepción real en el teléfono
+  // solo la sabe el cliente: el SW llama a esta acción cuando recibe el
+  // push (ver INSTRUCCIONES_PUSH.md §6 paso 14). Es telemetría
+  // best-effort: si falla (sin token, sin red, migración sin ejecutar),
+  // la entrega NO se ve afectada.
+  // Requiere JWT del llamante (como subscribe/unsubscribe) y que la
+  // notificación pertenezca al llamante: si no existe o es de otro
+  // usuario, 404 sin revelar el motivo (no se puede falsificar la
+  // recepción de notificaciones ajenas).
+  if (action === "receipt") {
+    const noticeId = typeof payload.noticeId === "string" ? payload.noticeId.trim() : "";
+    const deviceId = typeof payload.deviceId === "string" ? payload.deviceId.trim() : "";
+    if (!isValidReceipt(noticeId, deviceId)) {
+      return badInput(req, "noticeId y deviceId deben ser UUID válidos.");
+    }
+    const { data: n, error: nError } = await serviceClient
+      .from("gyste_notifications")
+      .select("id,user_id,kind")
+      .eq("id", noticeId)
+      .maybeSingle();
+    if (nError) {
+      console.error("gyste-push-v2 receipt read error:", nError.message);
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "server_error",
+        message: "No se pudo registrar la confirmación de recepción.",
+      });
+    }
+    const nRow = n as Record<string, unknown> | null;
+    if (!nRow || nRow.user_id !== callerId) {
+      return jsonResponse(req, 404, {
+        ok: false,
+        code: "not_found",
+        message:
+          "No hay ninguna notificación con ese identificador para este usuario.",
+      });
+    }
+    const { error: receiptError } = await serviceClient
+      .from("gyste_push_receipts")
+      .upsert(
+        {
+          notice_id: noticeId,
+          device_id: deviceId,
+          user_id: callerId,
+          kind: typeof nRow.kind === "string" ? nRow.kind : null,
+        },
+        { onConflict: "notice_id,device_id" },
+      );
+    if (receiptError) {
+      console.error("gyste-push-v2 receipt upsert error:", receiptError.message);
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "server_error",
+        message:
+          "No se pudo registrar la confirmación de recepción. Comprueba que existe la tabla gyste_push_receipts (ver push-receipts-v01.sql).",
+      });
+    }
+    return jsonResponse(req, 200, { ok: true, recorded: true });
+  }
+
+  // RETRY (v2.4): re-impulsar una entrega fallida registrada. Va antes
+  // de la entrega en el código porque el control de la acción 6 rechaza
+  // todo lo que no es "deliver".
+  // La autorización es el propio trabajo (el UUID de job, como en
+  // deliver): NO se exige JWT. NO vuelve a reclamar el trabajo (ya está
+  // consumido por deliver): busca la fila en
+  // gyste_push_failed_deliveries por su job y repite el mismo camino
+  // que deliver (límite, bloqueo, suscripciones, envío con
+  // idempotencia). Si no hay ninguna entrega pendiente para ese trabajo,
+  // 404 nothing_to_retry. Máximo 5 intentos por trabajo: después, la
+  // fila pasa a 'dead' y ya no se re-impulsa.
+  if (action === "retry") {
+    const job = typeof payload.job === "string" ? payload.job.trim() : "";
+    if (!isValidUuid(job)) {
+      return badInput(req, "job debe ser un UUID válido.");
+    }
+    // Claves VAPID ANTES de tocar nada: si fallan, no se pierde nada (el
+    // trabajo ya estaba consumido y la fila sigue pendiente).
+    const keys = await getVapidKeys(serviceClient);
+    if (!keys.ok) {
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "vapid_missing",
+        retryable: true,
+        job,
+        message: "No se pudieron leer las claves VAPID persistentes.",
+      });
+    }
+    webpush.setVapidDetails(
+      keys.keys.subject,
+      keys.keys.publicKey,
+      keys.keys.privateKey,
+    );
+    let row: FailedDeliveryRow | null;
+    try {
+      row = await readFailedDelivery(serviceClient, job);
+    } catch (err) {
+      console.error(
+        "gyste-push-v2 retry read error:",
+        (err as Error).message,
+      );
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "server_error",
+        retryable: true,
+        job,
+        message:
+          "No se pudo leer el trabajo registrado. El trabajo sigue pendiente; inténtalo de nuevo.",
+      });
+    }
+    if (!row || row.status !== "pending") {
+      return jsonResponse(req, 404, {
+        ok: false,
+        code: "nothing_to_retry",
+        message:
+          "No hay ninguna entrega pendiente para ese trabajo (ya se entregó, se marcó como terminada o no existe).",
+      });
+    }
+    if (row.attempt_count >= MAX_DELIVERY_ATTEMPTS) {
+      await updateFailedDelivery(serviceClient, job, {
+        status: "dead",
+        last_error: "max_attempts_reached",
+        next_retry_at: null,
+      });
+      return jsonResponse(req, 200, {
+        ok: false,
+        code: "max_attempts_reached",
+        message:
+          "Se agotaron los intentos de re-impulso para este trabajo.",
+      });
+    }
+    // Este re-impulso cuenta como un intento más.
+    const attemptCount = row.attempt_count + 1;
+    await updateFailedDelivery(serviceClient, job, {
+      attempt_count: attemptCount,
+    });
+    // Contenido: el guardado al reclamar. Si no se guardó (la lectura de
+    // la notificación falló en deliver), releer la notificación ahora.
+    // La relectura es lo único que puede fallar aquí de forma temporal;
+    // el resto del camino (límite, bloqueo, suscripciones, envío) lo
+    // hace runDelivery con sus propios reintentos.
+    let content: DeliveryContent | null = null;
+    if (row.recipient_id) {
+      content = {
+        recipientId: row.recipient_id,
+        senderId: row.sender_id,
+        title: row.title,
+        body: row.body,
+        kind: row.kind,
+        noticeId: row.notification_id,
+      };
+      if (content.title.length > 100 || content.body.length > 240) {
+        await updateFailedDelivery(serviceClient, job, {
+          status: "dead",
+          last_error: "schema_mismatch",
+          next_retry_at: null,
+        });
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "El contenido guardado del trabajo supera la longitud permitida.",
+        });
+      }
+    } else {
+      // Capturar el id en una constante: dentro del cierre de withRetry
+      // TypeScript no conserva el estrechamiento de `row` (let).
+      const notificationId = row.notification_id;
+      try {
+        content = await withRetry(() =>
+          readDeliveryContent(serviceClient, notificationId),
+        );
+      } catch (err) {
+        console.error(
+          "gyste-push-v2 retry: no se pudo releer la notificación tras reintentos:",
+          (err as Error).message,
+          "job:", job,
+          "notification:", row.notification_id,
+        );
+        await updateFailedDelivery(serviceClient, job, {
+          status: "pending",
+          last_error: "read_failed",
+          next_retry_at: new Date(
+            Date.now() + retryDelayMs(attemptCount),
+          ).toISOString(),
+        });
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: true,
+          job,
+          message:
+            "No se pudo leer la notificación del trabajo tras varios intentos. El trabajo sigue pendiente; inténtalo de nuevo.",
+        });
+      }
+      if (!content) {
+        await updateFailedDelivery(serviceClient, job, {
+          status: "dead",
+          last_error: "schema_mismatch",
+          next_retry_at: null,
+        });
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "La notificación del trabajo no existe o no trae los campos esperados. Revisar gyste_notifications.",
+        });
+      }
+      if (content.title.length > 100 || content.body.length > 240) {
+        await updateFailedDelivery(serviceClient, job, {
+          status: "dead",
+          last_error: "schema_mismatch",
+          next_retry_at: null,
+        });
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "El título o la vista previa superan la longitud permitida.",
+        });
+      }
+      // Guardar el contenido leído para el siguiente reintento.
+      await updateFailedDelivery(serviceClient, job, {
+        recipient_id: content.recipientId,
+        sender_id: content.senderId,
+        kind: content.kind,
+        title: content.title,
+        body: content.body,
+      });
+    }
+    const outcome = await runDelivery(
+      serviceClient,
+      content,
+      job,
+      true,
+      attemptCount,
+    );
+    return jsonResponse(req, outcome.httpStatus, outcome.body);
+  }
+
   // 6. ENTREGA: solo action "deliver" con job. La entrega libre
   // (title/body/to_user_id) NO existe y se rechaza con 400.
   // La autorización es el propio trabajo: NO se exige JWT aquí.
@@ -800,10 +1564,24 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  // 6b2. Registrar el trabajo reclamado en la tabla duradera ANTES de
+  // los pasos arriesgados (v2.4): si algo falla después, el trabajo no
+  // se pierde: queda en estado 'pending' y se puede re-impulsar con
+  // action "retry". Si la tabla no existe (migración sin ejecutar), la
+  // entrega continúa con el comportamiento v2.3 y las respuestas 500
+  // indicarán retryable:false.
+  const recorded = await recordFailedDelivery(
+    serviceClient,
+    job,
+    claimed.notificationId,
+  );
+
   // 6c. Leer la notificación real y su contenido (remitente, título,
   // vista previa, tipo). Si no existe o es inválida, no enviar. Las
   // lecturas se reintentan (withRetry) porque un fallo temporal después
-  // de reclamar perdería la notificación.
+  // de reclamar perdería la notificación. Si la lectura falla de forma
+  // temporal, la fila queda pendiente (reintentable); si la notificación
+  // no existe, la fila pasa a 'dead' (terminal).
   let content: DeliveryContent | null;
   try {
     content = await withRetry(() =>
@@ -816,171 +1594,76 @@ Deno.serve(async (req: Request) => {
       "job:", job,
       "notification:", claimed.notificationId,
     );
+    if (recorded) {
+      await updateFailedDelivery(serviceClient, job, {
+        status: "pending",
+        last_error: "read_failed",
+        next_retry_at: new Date(Date.now() + retryDelayMs(1)).toISOString(),
+      });
+    }
     return jsonResponse(req, 500, {
       ok: false,
       code: "schema_mismatch",
+      retryable: recorded,
+      job,
       message:
-        "No se pudo leer la notificación reclamada tras varios intentos. El trabajo ya fue consumido; revisa los registros de la función con el id de la notificación.",
+        "No se pudo leer la notificación reclamada tras varios intentos. El trabajo queda registrado para re-impulsarlo.",
     });
   }
   if (!content) {
+    if (recorded) {
+      await updateFailedDelivery(serviceClient, job, {
+        status: "dead",
+        last_error: "schema_mismatch",
+        next_retry_at: null,
+      });
+    }
     return jsonResponse(req, 500, {
       ok: false,
       code: "schema_mismatch",
+      retryable: false,
+      job,
       message:
         "La notificación reclamada no existe o no trae los campos esperados (destinatario, remitente, tipo). Revisar gyste_notifications.",
     });
   }
   if (content.title.length > 100 || content.body.length > 240) {
+    if (recorded) {
+      await updateFailedDelivery(serviceClient, job, {
+        status: "dead",
+        last_error: "schema_mismatch",
+        next_retry_at: null,
+      });
+    }
     return jsonResponse(req, 500, {
       ok: false,
       code: "schema_mismatch",
+      retryable: false,
+      job,
       message: "El título o la vista previa superan la longitud permitida.",
     });
   }
 
-  // 6d. Límite de envíos ATÓMICO y FAIL CLOSED: si falla, NO se envía.
-  // NO se reintenta: el RPC tiene efecto secundario (incrementa el
-  // contador) y reintentarlo contaría dos veces. Solo si hay remitente
-  // real (actor_id). Una notificación del sistema (sin actor) no la
-  // envía un usuario, así que no hay remitente que limitar.
-  if (content.senderId) {
-    const limit = await checkRateLimitAtomic(serviceClient, content.senderId);
-    if (!limit.allowed) {
-      const isLimit = limit.retryAfterSeconds !== undefined;
-      return jsonResponse(req, isLimit ? 429 : 500, {
-        ok: false,
-        code: isLimit ? "rate_limited" : "rate_limit_unavailable",
-        message: isLimit
-          ? `Has alcanzado el límite de ${RATE_LIMIT_PER_HOUR} notificaciones por hora.`
-          : "No se pudo comprobar el límite de envíos. No se envió nada; inténtalo de nuevo.",
-        ...(isLimit ? { retry_after_seconds: limit.retryAfterSeconds } : {}),
-      });
-    }
-  }
-
-  // 6e. Bloqueo bilateral (gyste_blocks, ambos sentidos). La conversación
-  // previa NO basta. Se reintenta la consulta; si sigue fallando, se
-  // bloquea (fail closed) y no se envía. Solo si hay remitente real.
-  if (content.senderId && content.senderId !== content.recipientId) {
-    let blocked = true;
-    try {
-      blocked = await withRetry(() =>
-        isBlocked(serviceClient, content.senderId as string, content.recipientId),
-      );
-    } catch (err) {
-      console.error(
-        "gyste-push-v2 blocks check failed tras reintentos:",
-        (err as Error).message,
-      );
-      blocked = true; // fail closed
-    }
-    if (blocked) {
-      return jsonResponse(req, 403, {
-        ok: false,
-        code: "blocked",
-        message:
-          "No se puede enviar la notificación: existe un bloqueo entre el remitente y el destinatario.",
-      });
-    }
-  }
-
-  // 6f. Suscripciones del destinatario: MÁXIMO 5 dispositivos.
-  // Orden: updated_at descendente (created_at NO existe en la tabla).
-  // Solo dispositivos con device_id no nulo. La lectura se reintenta.
-  let subs: Array<Record<string, unknown>>;
-  try {
-    subs = await withRetry(() =>
-      readSubscriptions(serviceClient, content.recipientId),
-    );
-  } catch (err) {
-    console.error(
-      "gyste-push-v2 subsError tras reintentos:",
-      (err as Error).message,
-      "job:", job,
-      "notification:", claimed.notificationId,
-    );
-    return jsonResponse(req, 500, {
-      ok: false,
-      code: "server_error",
-      message:
-        "No se pudieron leer las suscripciones push tras varios intentos. El trabajo ya fue consumido; revisa los registros de la función con el id de la notificación.",
-    });
-  }
-  if (!subs || subs.length === 0) {
-    return jsonResponse(req, 404, {
-      ok: false,
-      code: "no_subscription",
-      message:
-        "El destinatario no tiene ninguna suscripción push registrada.",
-    });
-  }
-
-  // 6g. Enviar a cada suscripción con el payload que espera sw.js.
-  // Antes de enviar, se re-validan el endpoint y las claves de cada
-  // suscripción; las inválidas no se envían (se cuentan como failed).
-  // El contenido (title/body) solo se envía si la vista previa calculada
-  // no está vacía Y la suscripción tiene preview=true (preferencia
-  // explícita). Si no, el SW muestra el texto genérico.
-  const results: Array<Record<string, string>> = [];
-  let sent = 0;
-  let failed = 0;
-  let expiredRemoved = 0;
-  for (const sub of subs) {
-    const endpoint = String(sub.endpoint ?? "");
-    const p256dh = String(sub.p256dh ?? "");
-    const auth = String(sub.auth ?? "");
-    if (!isValidPushEndpoint(endpoint) || !isValidPushKeys(p256dh, auth)) {
-      console.error(
-        "gyste-push-v2: suscripción con endpoint o claves inválidos, no se envía:",
-        String(sub.id),
-      );
-      failed++;
-      results.push({
-        subscription_id: String(sub.id),
-        status: "failed",
-        reason: "endpoint_or_keys_invalid",
-      });
-      continue;
-    }
-    const payloadToSend = buildPushPayload({
-      uid: content.recipientId,
-      deviceId: String(sub.device_id),
+  // Guardar el contenido calculado en la fila del trabajo, para que el
+  // re-impulso no tenga que volver a leer la notificación.
+  if (recorded) {
+    await updateFailedDelivery(serviceClient, job, {
+      recipient_id: content.recipientId,
+      sender_id: content.senderId,
       kind: content.kind,
-      noticeId: content.noticeId,
       title: content.title,
       body: content.body,
-      preview: content.body !== "" && sub.preview !== false,
     });
-    const outcome = await sendToSubscription(
-      serviceClient,
-      { id: sub.id, endpoint, p256dh, auth },
-      payloadToSend,
-    );
-    // Nunca devolver el endpoint push del destinatario: es una credencial
-    // del dispositivo. Solo el identificador de fila y el estado.
-    if (outcome === "sent") {
-      sent++;
-      results.push({ subscription_id: String(sub.id), status: "sent" });
-    } else if (outcome === "expired") {
-      expiredRemoved++;
-      results.push({
-        subscription_id: String(sub.id),
-        status: "expired",
-        action: "suscripción eliminada de la tabla",
-      });
-    } else {
-      failed++;
-      results.push({ subscription_id: String(sub.id), status: "failed" });
-    }
   }
 
-  return jsonResponse(req, 200, {
-    ok: true,
-    sent,
-    failed,
-    expired_removed: expiredRemoved,
-    subscriptions_total: subs.length,
-    results,
-  });
+  // 6d–6g. Límite, bloqueo, suscripciones y envío por dispositivo, con
+  // idempotencia y confirmación por dispositivo (ver runDelivery).
+  const outcome = await runDelivery(
+    serviceClient,
+    content,
+    job,
+    recorded,
+    1,
+  );
+  return jsonResponse(req, outcome.httpStatus, outcome.body);
 });

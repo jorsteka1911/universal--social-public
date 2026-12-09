@@ -180,3 +180,121 @@ export function buildPushPayload(input: {
   }
   return payload;
 }
+
+// ---- v2.4 (2026-12-09): recuperación de trabajos fallidos,
+// idempotencia por (notification_id, device_id), confirmación por
+// dispositivo y límite atómico de suscripciones. ----
+
+/** Número máximo de intentos de entrega de un trabajo (1 inicial + re-impulsos). */
+export const MAX_DELIVERY_ATTEMPTS = 5;
+
+/**
+ * Estado por dispositivo en la respuesta de deliver/retry.
+ * "accepted" = el PROVEEDOR push aceptó el envío (HTTP 201 de
+ * web-push). NO significa "recibido en el teléfono": eso solo lo sabe
+ * el cliente (ver action "receipt"). "skipped_duplicate" = este
+ * dispositivo ya aceptó esta notificación antes (idempotencia).
+ */
+export type DeliveryResultStatus =
+  | "accepted"
+  | "expired"
+  | "failed"
+  | "skipped_duplicate";
+
+/**
+ * Resume los resultados por dispositivo de una entrega en los
+ * contadores de la respuesta. "sent" se conserva por compatibilidad
+ * con la v2.3 (es el mismo número que "accepted_by_provider").
+ * Un estado desconocido no se cuenta (no se inventa un resultado).
+ */
+export function summarizeDeliveryResults(
+  results: Array<{ status: DeliveryResultStatus }>,
+): {
+  sent: number;
+  accepted_by_provider: number;
+  failed: number;
+  expired_removed: number;
+  skipped_duplicates: number;
+} {
+  let accepted = 0;
+  let failed = 0;
+  let expired = 0;
+  let skipped = 0;
+  for (const r of results) {
+    if (r.status === "accepted") accepted++;
+    else if (r.status === "failed") failed++;
+    else if (r.status === "expired") expired++;
+    else if (r.status === "skipped_duplicate") skipped++;
+  }
+  return {
+    sent: accepted,
+    accepted_by_provider: accepted,
+    failed,
+    expired_removed: expired,
+    skipped_duplicates: skipped,
+  };
+}
+
+/**
+ * ¿Ya se envió esta notificación a este dispositivo? Solo un registro
+ * con status "accepted" (el proveedor aceptó el push) bloquea el
+ * reenvío. Un "failed", "expired" o "sending" NO bloquea: el reintento
+ * puede volver a intentarlo (y un "expired" significa además que la
+ * suscripción se borrará). Sin registro (null/undefined), no se envió.
+ * NOTA: en la función (index.ts) esta regla la aplica el RPC
+ * gyste_push_try_claim_send de forma atómica (ver
+ * push-delivery-log-v01.sql); esta función pura documenta y prueba la
+ * regla sin tocar la base de datos.
+ */
+export function isAlreadySent(logStatus: string | null | undefined): boolean {
+  return logStatus === "accepted";
+}
+
+/**
+ * Clasifica un código de fallo de entrega: "terminal" (reintentarlo no
+ * sirve: bloqueo, sin suscripción, contenido inválido, intentos
+ * agotados) o "retryable" (puede recuperarse: fallo temporal, límite,
+ * claves, registro de entregas). El re-impulso solo reintenta los
+ * "retryable"; los "terminal" se marcan como terminados. Un código
+ * desconocido se trata como "retryable" (acotado por
+ * MAX_DELIVERY_ATTEMPTS): es más seguro reintentar un fallo que no se
+ * entiende que dar por perdida una notificación.
+ */
+export type FailureKind = "terminal" | "retryable";
+
+const TERMINAL_FAILURE_CODES = new Set([
+  "blocked",
+  "no_subscription",
+  "all_expired",
+  "schema_mismatch",
+  "invalid_job",
+  "max_attempts_reached",
+]);
+
+export function failureKind(code: string): FailureKind {
+  return TERMINAL_FAILURE_CODES.has(code) ? "terminal" : "retryable";
+}
+
+/**
+ * Espera antes del siguiente re-impulso, con retroceso creciente
+ * (backoff): 1 min, 5 min, 15 min y 60 min. `failedAttempts` es el
+ * número de intentos que ya han fallado (1 tras el primer fallo).
+ * A partir del 4.º intento fallido, la espera es siempre de 60 min.
+ */
+export function retryDelayMs(failedAttempts: number): number {
+  const delays = [60_000, 300_000, 900_000, 3_600_000];
+  const index = Math.min(
+    Math.max(failedAttempts - 1, 0),
+    delays.length - 1,
+  );
+  return delays[index];
+}
+
+/**
+ * ¿Es válida una confirmación de recepción (receipt)? noticeId y
+ * deviceId deben ser UUID. La comprobación de que la notificación
+ * pertenece al llamante la hace index.ts (no esta función pura).
+ */
+export function isValidReceipt(noticeId: string, deviceId: string): boolean {
+  return isValidUuid(noticeId) && isValidUuid(deviceId);
+}
