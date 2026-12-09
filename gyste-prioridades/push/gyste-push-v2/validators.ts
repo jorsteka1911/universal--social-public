@@ -120,6 +120,38 @@ export function gysteNoticeLabel(actorName: string, message: string): string {
 }
 
 /**
+ * Reintenta una operación asíncrona hasta N veces, con esperas crecientes.
+ * Solo para operaciones de LECTURA o sin efectos secundarios (leer las
+ * claves, leer la notificación, leer las suscripciones, comprobar el
+ * bloqueo). NO se usa para el RPC de límite (tiene efecto secundario:
+ * incrementa el contador) ni para reclamar el trabajo (lo consume).
+ * El `delay` es inyectable para poder probar la lógica sin esperar.
+ * La reclamación del trabajo tiene una caducidad de 10 minutos, así que
+ * los reintentos deben caber en esa ventana (3 intentos con 500 ms, 1 s
+ * y 2 s = ~3,5 s como máximo).
+ */
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  attempts = 3,
+  delaysMs: number[] = [500, 1000, 2000],
+  delay: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<T> {
+  let lastError: unknown = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1 && i < delaysMs.length) {
+        await delay(delaysMs[i]);
+      }
+    }
+  }
+  throw lastError;
+}
+
+/**
  * Construye el payload que espera el service worker de GYSTE (sw.js).
  * El SW descarta silenciosamente cualquier push sin uid/deviceId que
  * coincidan con el dispositivo activo. Si preview es false, NO se incluyen

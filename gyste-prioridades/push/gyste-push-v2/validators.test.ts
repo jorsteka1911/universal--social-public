@@ -16,6 +16,7 @@ import {
   buildPushPayload,
   gysteNoticeLabel,
   gysteNoticePreview,
+  withRetry,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -160,4 +161,54 @@ Deno.test("gysteNoticePreview: etiqueta por tipo de medio + cuerpo, 240 car.", (
     gysteNoticePreview({ content: "x".repeat(300), media_type: null }).length,
     240,
   );
+});
+
+Deno.test("withRetry: reintenta los fallos temporales y devuelve el éxito", async () => {
+  let calls = 0;
+  const delays: number[] = [];
+  const result = await withRetry(
+    async () => {
+      calls++;
+      if (calls < 3) throw new Error("fallo temporal");
+      return "ok";
+    },
+    3,
+    [500, 1000, 2000],
+    async (ms) => {
+      delays.push(ms);
+    },
+  );
+  assertEquals(result, "ok");
+  assertEquals(calls, 3);
+  assertEquals(delays, [500, 1000]);
+});
+
+Deno.test("withRetry: si todo falla, lanza el último error (no lo traga)", async () => {
+  let calls = 0;
+  let caught: unknown = null;
+  try {
+    await withRetry(
+      async () => {
+        calls++;
+        throw new Error("fallo " + calls);
+      },
+      3,
+      [500, 1000, 2000],
+      async () => {},
+    );
+  } catch (err) {
+    caught = err;
+  }
+  assertEquals(calls, 3);
+  assertEquals((caught as Error).message, "fallo 3");
+});
+
+Deno.test("withRetry: no reintenta si la primera llamada tiene éxito", async () => {
+  let calls = 0;
+  const result = await withRetry(async () => {
+    calls++;
+    return 42;
+  });
+  assertEquals(result, 42);
+  assertEquals(calls, 1);
 });

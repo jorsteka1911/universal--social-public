@@ -35,7 +35,7 @@ Veredicto por parche, con evidencia en `VERIFICACION_EN_VIVO_15.md`:
   pantalla de bienvenida ni módulo de cola de Reels de Muse (la app
   tiene su propio sistema de subidas pendientes).
 
-## Revisión de seguridad (2026-12-09, v2.2)
+## Revisión de seguridad (2026-12-09, v2.3)
 
 A petición de ChatGPT. Ver `REVISION_SEGURIDAD.md`. **La v1.0 de la
 función push se retira: no desplegarla.** ChatGPT tenía razón en lo
@@ -43,19 +43,18 @@ esencial: la v1.0 rompía el contrato de la v1 desplegada (sin GET
 publicKey, sin subscribe/unsubscribe, sin deviceId/preview, payload que
 el service worker descartaría en silencio) y la revisión de seguridad
 de la v1.0 no detectó el bypass `isSafeUrl("//evil.com/x") === true`.
-**La v2.2 es un PARCHE sobre la función viva:** entrega solo por
+**La v2.3 es un PARCHE sobre la función viva:** entrega solo por
 trabajo (`action:"deliver"` + `job`, RPC
 `gyste_push_claim_v2`), bloqueo bilateral (`gyste_blocks`, ambos
 sentidos, la conversación previa NO basta), claves VAPID persistentes
 por RPC `gyste_push_keys_v2` (no variables nuevas), límite ATÓMICO en
 base de datos y fail closed, máximo 5 dispositivos, sin entrega libre.
-La v2.2 corrige las 8 incompatibilidades que ChatGPT detectó en la
-v2.1 (ver `REVISION_SEGURIDAD.md`, sección v2.2): el claim devuelve el
-UUID de la notificación, las claves se piden con proposed en null, la
-entrega usa el campo `job` y no exige JWT, las suscripciones se ordenan
-por `updated_at`, el remitente real es `actor_id` y la vista previa se
-calcula como el cliente. Lo único que queda por confirmar es el nombre
-de los campos del jsonb de claves (una línea). **r91 queda retirada** (su premisa era válida en `main`
+La v2.3 corrige lo que ChatGPT pidió tras revisar la v2.2 (ver
+`REVISION_SEGURIDAD.md`, sección v2.3): las claves se leen como
+publicKey/privateKey (camelCase, confirmado), las claves se leen antes
+de reclamar y las lecturas se reintentan (sin pérdida de
+notificaciones), y hay límite contra el abuso de pruebas (10/hora por
+usuario y máximo 10 suscripciones). **r91 queda retirada** (su premisa era válida en `main`
 r87 pero no en producción). Reels v1.1: esquema real
 (content/audience/media_path/media_url/media_type, sin caption),
 buckets por audiencia y cableado a la bandeja existente de la app.
@@ -75,12 +74,13 @@ función viva (v1) ya desplegada en Supabase.
 
 | Archivo | Qué es |
 |---|---|
-| `push/gyste-push-v2/index.ts` | La función v2.2 (Deno/TypeScript, Web Push VAPID). **Parche sobre la v1 viva, no reemplazo.** Entrega solo por trabajo (`action:"deliver"` + `job`, RPC `gyste_push_claim_v2`), bloqueo bilateral (`gyste_blocks`, ambos sentidos), claves por RPC `gyste_push_keys_v2`, límite atómico fail closed, máximo 5 dispositivos, sin entrega libre. |
+| `push/gyste-push-v2/index.ts` | La función v2.3 (Deno/TypeScript, Web Push VAPID). **Parche sobre la v1 viva, no reemplazo.** Entrega solo por trabajo (`action:"deliver"` + `job`, RPC `gyste_push_claim_v2`), bloqueo bilateral (`gyste_blocks`, ambos sentidos), claves por RPC `gyste_push_keys_v2`, límite atómico fail closed, máximo 5 dispositivos, sin entrega libre. |
 | `push/gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload). |
 | `push/gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. |
 | `push/gyste-push-v2/deno.json` | Dependencias fijadas (`@supabase/supabase-js@2`, `web-push@3.6.7`). |
 | `push/push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan + índice único + tabla de límite. No recrea la tabla ni toca sus políticas. Ejecutar esta, NO la v01. |
 | `push/push-rate-limit-v01.sql` | Función `gyste_push_rate_limit_check` (límite atómico en base de datos, fail closed). |
+| `push/push-subscribe-rate-limit-v01.sql` | Función `gyste_push_subscribe_rate_limit_check` (límite de registros de prueba, 10/hora por usuario, fail closed). |
 | `push/push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar. |
 | `push/INSTRUCCIONES_PUSH.md` | Contrato de la función viva, claves por RPC (no generar nuevas), subida al repo, migraciones, despliegue (con el mismo ajuste de verificación JWT que la v1) y protocolo de prueba con dos cuentas (incluidos bloqueo bilateral, vista previa apagada, entrega libre rechazada y límite). |
 
@@ -116,7 +116,7 @@ claros y una tabla resumen para copiar a la incidencia #15.
    `gyste-story-polls-v01.sql` (encuestas),
    `push-subscriptions-v02-migracion-compatible.sql` (este paquete, NO la v01)
    y `push/push-rate-limit-v01.sql` (límite atómico).
-3. **Push:** subir `supabase/functions/gyste-push-v2/` (v2.2: index.ts +
+3. **Push:** subir `supabase/functions/gyste-push-v2/` (v2.3: index.ts +
    validators.ts + validators.test.ts + deno.json), poner solo
    `VAPID_SUBJECT` y `PUSH_RATE_LIMIT_PER_HOUR` en los secretos (las
    claves VAPID van por RPC, no por variables) y desplegar. Probar con

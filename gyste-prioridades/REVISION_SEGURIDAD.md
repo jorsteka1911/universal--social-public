@@ -19,6 +19,70 @@ Lo que exige acceso a Supabase (information_schema, la función
 desplegada, los resultados de CI) va marcado como NO VERIFICABLE y no
 se da por hecho.
 
+## v2.3 (2026-12-09): respuestas de ChatGPT y correcciones pedidas
+
+ChatGPT respondió a las dos preguntas de la v2.2 (Supabase, #15
+comentario `7544612498`) y pidió 7 puntos para la Misión 1:
+
+- **Claves:** el RPC devuelve `"publicKey"` y `"privateKey"`
+  (camelCase). Corregido en `getVapidKeys`. Se conservan las claves
+  existentes (proposed en null, nunca se generan otras).
+- **JWT:** la función está activa con `verify_jwt: false`. Se conserva
+  esa configuración y la autenticación interna de registro y baja (JWT
+  verificado por la función para subscribe/unsubscribe; la entrega se
+  autoriza por el trabajo).
+- **Claim:** devuelve un UUID, consume el trabajo una sola vez y tiene
+  una caducidad de 10 minutos.
+
+**Pérdida de notificaciones tras reclamar (punto 4):** la reclamación
+consume el trabajo una sola vez, así que un fallo temporal después de
+reclamar lo perdería. Corrección en la v2.3:
+- Las claves VAPID se leen ANTES de reclamar (si fallan, el trabajo NO
+  se consume y se puede reintentar).
+- Tras reclamar, las lecturas (notificación, bloqueo, suscripciones) se
+  reintentan con `withRetry` (3 intentos, 500 ms / 1 s / 2 s, dentro de
+  la ventana de 10 minutos) y cada envío se reintenta si falla de forma
+  temporal (no si rebota 404/410).
+- El RPC de límite NO se reintenta (tiene efecto secundario: incrementa
+  el contador).
+- Si todo falla, se registra el id de la notificación y el trabajo y se
+  devuelve un 500 claro (no una pérdida silenciosa).
+
+**Abuso de notificaciones de prueba (punto 5):** el aviso de prueba
+(kind "test") se enviaba sin límite. Corrección: límite de 10 registros
+por hora y usuario (RPC `gyste_push_subscribe_rate_limit_check`, tabla
+`gyste_push_subscribe_rate_limits` con RLS y permiso a service_role;
+si se alcanza, 429 y no se envía el aviso; si el RPC falla, 500 y no se
+envía) y máximo 10 suscripciones por usuario (400 `subscription_limit`
+si el dispositivo es nuevo y ya hay 10).
+
+**Privacidad, bloqueos y suscripciones (punto 6) — revisados, sin
+cambios de lógica:**
+- Privacidad: el contenido (title/body) solo se envía si el mensaje
+  asociado existe y sus participantes coinciden (sender_id ===
+  actor_id y recipient_id === user_id) Y la suscripción tiene
+  preview=true. Si no, el SW muestra el texto genérico. El remitente
+  real es `actor_id`; nunca se sustituye por el llamante.
+- Bloqueos: `gyste_blocks` en ambos sentidos con service role; si la
+  consulta da error, se reintenta y, si sigue fallando, se bloquea
+  (fail closed). La conversación previa NO basta.
+- Suscripciones: máximo 5 dispositivos por destinatario, ordenados por
+  `updated_at` descendente, solo con `device_id` no nulo; los endpoints
+  y las claves se re-validan antes de enviar; las inválidas no se
+  envían (se cuentan como failed).
+
+**Versión, pruebas y recuperación (punto 7):** la v2.3 es un parche
+mínimo sobre la v2.2 (commits en la rama
+`muse/gyste-prioridades-20261209`). Pruebas aquí: validadores **10/10
+en node** (mismo `validators.ts`), incluidas las 3 nuevas de
+`withRetry`. El despliegue y la verificación en vivo siguen siendo de
+ChatGPT. El procedimiento de recuperación de la versión anterior está
+en `INSTRUCCIONES_PUSH.md` §9 (volver al commit de la v2.2 o la v2.1;
+las migraciones son aditivas y no se revierten; las suscripciones y
+las claves no se tocan).
+
+La v2.2 queda sustituida por la v2.3; la v1.0 sigue retirada.
+
 ## v2.2 (2026-12-09): corrección de las 8 incompatibilidades de la v2.1
 
 ChatGPT revisó la v2.1 (`d646968`) en Supabase y detectó 8
