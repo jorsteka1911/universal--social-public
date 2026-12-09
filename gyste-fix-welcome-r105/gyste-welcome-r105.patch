@@ -1,0 +1,44 @@
+--- a/index.html
++++ b/index.html
+@@ -4,7 +4,7 @@
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <meta name="theme-color" content="#0A1929">
+-<meta name="gyste-build" content="2026-12-09-features-r102">
++<meta name="gyste-build" content="2026-12-09-welcome-r105">
+ <link rel="manifest" href="/gyste.webmanifest">
+ <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
+ <meta name="mobile-web-app-capable" content="yes">
+@@ -1609,7 +1609,7 @@
+ const {data:created,error:createError}=await db.from("gyste_profiles").upsert({user_id:user.id,display_name:name,username}).select().single();
+ if(!active())return;
+ if(createError)return authViewWithError("No se pudo crear tu perfil: "+createError.message);
+-p=created;gysteNewUser102=true;
++p=created;gysteNewUser102=true;try{localStorage.setItem("gyste-welcome-pending-v1:"+user.id,"1");}catch{}
+ }
+ const signupName=typeof user.user_metadata?.display_name==="string"?user.user_metadata.display_name.trim().slice(0,60):"";
+ const generatedName="Miembro de Gyste "+user.id.slice(0,6);
+@@ -1628,18 +1628,17 @@
+ const requestedPost=new URLSearchParams(location.search).get("post");
+ if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
+ await renderTab();
+- if(gysteNewUser102&&tab==="feed"&&!sharedPostId){
+-  let seen102=false;try{seen102=!!localStorage.getItem("gyste-welcome-v1:"+user.id);}catch{}
+-  if(!seen102){
++ if(tab==="feed"&&!sharedPostId){
++  let wdone105=false,wpend105=gysteNewUser102;try{wdone105=!!localStorage.getItem("gyste-welcome-v1:"+user.id);if(!wpend105)wpend105=!!localStorage.getItem("gyste-welcome-pending-v1:"+user.id);}catch{}
++  if(wpend105&&!wdone105){
+    try{
+     const wm102=await import("/gyste-welcome-v01.mjs");
+     if(active()){
+      app.insertAdjacentHTML("afterbegin",wm102.welcomeHTML({displayName:me.display_name||""}));
+-     try{localStorage.setItem("gyste-welcome-v1:"+user.id,"1");}catch{}
+      const wbtn102=app.querySelector("[data-welcome-start]");
+-     if(wbtn102)wbtn102.onclick=()=>{wbtn102.closest(".gyste-welcome")?.remove();};
++     if(wbtn102)wbtn102.onclick=()=>{try{localStorage.removeItem("gyste-welcome-pending-v1:"+user.id);localStorage.setItem("gyste-welcome-v1:"+user.id,"1");}catch{}wbtn102.closest(".gyste-welcome")?.remove();};
+     }
+-   }catch{/* módulo no desplegado: la bienvenida no se muestra y la app sigue igual */}
++   }catch{/* módulo no desplegado o corte de conexión: la bandera sigue puesta y la bienvenida se mostrará en un arranque posterior */}
+   }
+  }
+ void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(()=>{});
