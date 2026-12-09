@@ -1,9 +1,21 @@
--- GYSTE: registro de suscripciones push ATÓMICO (límite sin carreras) — v01 (v2.4)
+-- GYSTE: registro de suscripciones push ATÓMICO (límite sin carreras) — v01 (v2.4, corregido en v2.4.1)
 -- Ejecutar en el editor SQL de Supabase, proyecto fmmsfyenevlordrupzdw.
 -- Incidencia #15. Petición de ChatGPT (2026-12-09): el límite de 10
 -- suscripciones por usuario se comprobaba con SELECT y luego INSERT, así
 -- que dos peticiones simultáneas podían pasar las dos y superar el
 -- límite.
+--
+-- CORRECCIÓN v2.4.1 (2026-12-09): ChatGPT confirmó en el Supabase real
+-- que el device_id de la tabla de suscripciones es de tipo UUID, no
+-- TEXT. El parámetro p_device_id de este RPC se compara e inserta
+-- contra esa columna, así que también es uuid. El archivo es
+-- IDEMPOTENTE: si el RPC ya se creó con la firma antigua (p_device_id
+-- de tipo texto), el DROP de abajo lo elimina antes de crear el nuevo
+-- (en Postgres, cambiar el tipo de un parámetro crea una SOBRECARGA en
+-- vez de reemplazar la función, y PostgREST fallaría por ambigüedad).
+-- PREGUNTA ABIERTA: ChatGPT no ha confirmado si ya ejecutó las
+-- migraciones de la v2.4; si no, basta ejecutar este archivo corregido
+-- una vez. Confirmarlo en la #15.
 --
 -- QUÉ ES: RPC `gyste_push_subscribe_upsert` que hace el registro
 -- (upsert) y la comprobación del límite EN UNA SOLA TRANSACCIÓN:
@@ -43,9 +55,15 @@
 --
 -- No borra ni modifica ninguna otra tabla.
 
+-- Si el RPC ya existía con la firma antigua (p_device_id de tipo
+-- texto), eliminarlo: en Postgres, CREATE OR REPLACE con otro tipo de
+-- parámetro crea una SOBRECARGA distinta y PostgREST no sabría cuál
+-- llamar. Si no existía, este DROP no hace nada.
+drop function if exists public.gyste_push_subscribe_upsert(uuid, text, text, text, text, boolean, int);
+
 create or replace function public.gyste_push_subscribe_upsert(
   p_user_id uuid,
-  p_device_id text,
+  p_device_id uuid,
   p_endpoint text,
   p_p256dh text,
   p_auth text,
@@ -108,9 +126,9 @@ $$;
 -- Solo la función Edge (service_role) lo llama. Sin acceso para anon ni
 -- authenticated: un usuario no puede registrar dispositivos de otro
 -- usuario ni saltarse el límite.
-grant execute on function public.gyste_push_subscribe_upsert(uuid, text, text, text, text, boolean, int)
+grant execute on function public.gyste_push_subscribe_upsert(uuid, uuid, text, text, text, boolean, int)
   to service_role;
-revoke execute on function public.gyste_push_subscribe_upsert(uuid, text, text, text, text, boolean, int)
+revoke execute on function public.gyste_push_subscribe_upsert(uuid, uuid, text, text, text, boolean, int)
   from public, anon, authenticated;
 
 -- Comprobación rápida (no cambia datos reales: usa un UUID de prueba y

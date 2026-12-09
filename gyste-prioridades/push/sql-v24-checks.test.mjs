@@ -1,9 +1,11 @@
-// Pruebas estáticas de los SQL nuevos de la v2.4 (Node).
+// Pruebas estáticas de los SQL nuevos de la v2.4 y la v2.4.1 (Node).
 // Ejecutar: node --test push/sql-v24-checks.test.mjs
 //
 // QUÉ COMPRUEBA (real): que cada archivo SQL contiene las piezas que
-// exige el diseño v2.4 (tablas, restricciones únicas, RLS, permisos,
-// bloqueo atómico, recuperación de reclamaciones obsoletas).
+// exige el diseño v2.4/v2.4.1 (tablas, restricciones únicas, RLS,
+// permisos, bloqueo atómico, recuperación de reclamaciones obsoletas,
+// tipos uuid de device_id, el envoltorio transaccional de reclamación
+// y el SQL de cron con marcadores).
 // QUÉ NO COMPRUEBA (honesto): que el SQL se ejecute bien en Postgres.
 // Eso solo se puede verificar ejecutándolo en el editor SQL de Supabase
 // (ChatGPT): cada archivo incluye su propia comprobación rápida con
@@ -37,6 +39,7 @@ test("v2.4 push-failed-deliveries-v01.sql: tabla duradera de trabajos fallidos",
 test("v2.4 push-delivery-log-v01.sql: idempotencia por (notification_id, device_id)", () => {
   const sql = read("push-delivery-log-v01.sql");
   assert.match(sql, /create table if not exists public\.gyste_push_delivery_log/);
+  assert.match(sql, /device_id uuid not null/);
   assert.match(sql, /primary key \(notification_id, device_id\)/);
   assert.match(sql, /check \(status in \('sending', 'accepted', 'expired', 'failed'\)\)/);
   assert.match(sql, /alter table public\.gyste_push_delivery_log enable row level security/);
@@ -49,8 +52,8 @@ test("v2.4 push-delivery-log-v01.sql: idempotencia por (notification_id, device_
   assert.match(sql, /sent_at < now\(\) - interval '10 minutes'/);
   assert.match(sql, /returning 1/);
   assert.match(sql, /select exists \(select 1 from claimed\)/);
-  assert.match(sql, /grant execute on function public\.gyste_push_try_claim_send\(uuid, text, bigint\)\s*\n?\s*to service_role/);
-  assert.match(sql, /revoke execute on function public\.gyste_push_try_claim_send\(uuid, text, bigint\)\s*\n?\s*from public, anon, authenticated/);
+  assert.match(sql, /grant execute on function public\.gyste_push_try_claim_send\(uuid, uuid, bigint\)\s*\n?\s*to service_role/);
+  assert.match(sql, /revoke execute on function public\.gyste_push_try_claim_send\(uuid, uuid, bigint\)\s*\n?\s*from public, anon, authenticated/);
 });
 
 test("v2.4 push-subscribe-atomic-v01.sql: límite atómico de suscripciones", () => {
@@ -69,13 +72,14 @@ test("v2.4 push-subscribe-atomic-v01.sql: límite atómico de suscripciones", ()
   assert.match(sql, /if v_count >= p_limit then\s*\n?\s*return 'limit'/);
   // Duplicado simultáneo del mismo dispositivo: unique_violation.
   assert.match(sql, /exception when unique_violation then/);
-  assert.match(sql, /grant execute on function public\.gyste_push_subscribe_upsert\(uuid, text, text, text, text, boolean, int\)\s*\n?\s*to service_role/);
-  assert.match(sql, /revoke execute on function public\.gyste_push_subscribe_upsert\(uuid, text, text, text, text, boolean, int\)\s*\n?\s*from public, anon, authenticated/);
+  assert.match(sql, /grant execute on function public\.gyste_push_subscribe_upsert\(uuid, uuid, text, text, text, boolean, int\)\s*\n?\s*to service_role/);
+  assert.match(sql, /revoke execute on function public\.gyste_push_subscribe_upsert\(uuid, uuid, text, text, text, boolean, int\)\s*\n?\s*from public, anon, authenticated/);
 });
 
 test("v2.4 push-receipts-v01.sql: confirmación de recepción real", () => {
   const sql = read("push-receipts-v01.sql");
   assert.match(sql, /create table if not exists public\.gyste_push_receipts/);
+  assert.match(sql, /device_id uuid not null/);
   assert.match(sql, /primary key \(notice_id, device_id\)/);
   assert.match(sql, /user_id uuid not null/);
   assert.match(sql, /received_at timestamptz not null default now\(\)/);
@@ -83,12 +87,14 @@ test("v2.4 push-receipts-v01.sql: confirmación de recepción real", () => {
   assert.match(sql, /gyste_push_receipts_user_idx/);
 });
 
-test("v2.4 los 4 SQL nuevos no borran datos reales: solo limpian sus filas de prueba", () => {
+test("v2.4 + v2.4.1 los SQL no borran datos reales: solo limpian sus filas de prueba", () => {
   for (const name of [
     "push-failed-deliveries-v01.sql",
     "push-delivery-log-v01.sql",
     "push-subscribe-atomic-v01.sql",
     "push-receipts-v01.sql",
+    "push-claim-record-v01.sql",
+    "push-cron-retry-v01.sql",
   ]) {
     const sql = read(name);
     assert.doesNotMatch(sql, /^\s*drop table/m);
@@ -104,4 +110,85 @@ test("v2.4 los 4 SQL nuevos no borran datos reales: solo limpian sus filas de pr
       );
     }
   }
+});
+
+test("v2.4.1 device_id es uuid en todos los SQL (hecho verificado por ChatGPT en Supabase)", () => {
+  // Ningún archivo del paquete debe declarar device_id como text donde
+  // se refiere al dispositivo de la tabla real de suscripciones.
+  const badPatterns = [
+    /device_id text not null/,
+    /p_device_id text/,
+    /add column if not exists device_id text/,
+  ];
+  for (const name of [
+    "push-delivery-log-v01.sql",
+    "push-receipts-v01.sql",
+    "push-subscribe-atomic-v01.sql",
+    "push-subscriptions-v02-migracion-compatible.sql",
+  ]) {
+    const sql = read(name);
+    for (const bad of badPatterns) {
+      assert.doesNotMatch(sql, bad, `${name}: sigue un tipo text para device_id: ${bad}`);
+    }
+  }
+  // La tabla real: la migración compatible crea/corrige device_id uuid.
+  const mig = read("push-subscriptions-v02-migracion-compatible.sql");
+  assert.match(mig, /add column if not exists device_id uuid/);
+  // Corrección idempotente si alguna tabla se creó con text (bloque DO
+  // que consulta information_schema y convierte con USING ...::uuid).
+  for (const name of [
+    "push-delivery-log-v01.sql",
+    "push-receipts-v01.sql",
+    "push-subscriptions-v02-migracion-compatible.sql",
+  ]) {
+    const sql = read(name);
+    assert.match(sql, /information_schema\.columns/, `${name}: falta la corrección idempotente de tipo`);
+    assert.match(sql, /using device_id::uuid/, `${name}: falta la conversión segura a uuid`);
+  }
+  // Los RPC reciben p_device_id uuid y descartan la sobrecarga text
+  // antigua (si no, PostgREST podría resolver la llamada a la text).
+  const log = read("push-delivery-log-v01.sql");
+  assert.match(log, /p_device_id uuid/);
+  assert.match(log, /drop function if exists public\.gyste_push_try_claim_send\(uuid, text, bigint\)/);
+  const up = read("push-subscribe-atomic-v01.sql");
+  assert.match(up, /p_device_id uuid/);
+  assert.match(up, /drop function if exists public\.gyste_push_subscribe_upsert\(uuid, text, text, text, text, boolean, int\)/);
+});
+
+test("v2.4.1 push-claim-record-v01.sql: envoltorio transaccional reclamar + registrar", () => {
+  const sql = read("push-claim-record-v01.sql");
+  assert.match(sql, /create or replace function public\.gyste_push_claim_record_v1/);
+  assert.match(sql, /job_token uuid/);
+  assert.match(sql, /returns uuid/);
+  assert.match(sql, /security definer/);
+  assert.match(sql, /set search_path = public/);
+  // Dentro de la MISMA función (una sola transacción): primero reclama
+  // con el RPC existente y, si devuelve UUID, inserta el registro.
+  assert.match(sql, /v_notification_id := public\.gyste_push_claim_v2\(job_token\)/);
+  assert.match(sql, /if v_notification_id is null then\s*\n?\s*return null/);
+  assert.match(sql, /insert into public\.gyste_push_failed_deliveries/);
+  assert.match(sql, /on conflict \(job\) do nothing/);
+  assert.match(sql, /return v_notification_id/);
+  // Permisos: solo service_role, como el resto de RPC del paquete.
+  assert.match(sql, /grant execute on function public\.gyste_push_claim_record_v1\(uuid\)\s*\n?\s*to service_role/);
+  assert.match(sql, /revoke execute on function public\.gyste_push_claim_record_v1\(uuid\)\s*\n?\s*from public, anon, authenticated/);
+});
+
+test("v2.4.1 push-cron-retry-v01.sql: pg_cron + pg_net con marcadores, sin secretos reales", () => {
+  const sql = read("push-cron-retry-v01.sql");
+  assert.match(sql, /create extension if not exists pg_cron/);
+  assert.match(sql, /create extension if not exists pg_net/);
+  assert.match(sql, /cron\.schedule\(/);
+  assert.match(sql, /'gyste-push-retry-due'/);
+  assert.match(sql, /net\.http_post\(/);
+  assert.match(sql, /"action": "retry_due"/);
+  assert.match(sql, /x-cron-secret/);
+  // Marcadores claros para lo que ChatGPT debe rellenar; ningún secreto
+  // real en el archivo.
+  assert.match(sql, /<RELLENAR: SUPABASE_ANON_KEY>/);
+  assert.match(sql, /<RELLENAR: PUSH_CRON_SECRET>/);
+  // Re-ejecutable sin duplicar el trabajo y con instrucciones de
+  // desactivación (rollback).
+  assert.match(sql, /cron\.unschedule\('gyste-push-retry-due'\)/);
+  assert.match(sql, /cron\.job/);
 });

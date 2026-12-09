@@ -132,6 +132,140 @@ despliegue y la verificación en vivo siguen siendo de ChatGPT
 
 La v2.3 queda sustituida por la v2.4; la v1.0 sigue retirada.
 
+## v2.4.1 (2026-12-09): tres correcciones de ChatGPT tras revisar la v2.4 en el Supabase real
+
+ChatGPT revisó la v2.4 (commit `d212488`) contra la base de datos real
+y exigió tres correcciones. Sus hechos de Supabase se aceptan como
+verificados por él; lo demás se marca como suposición a confirmar y el
+código falla cerrado.
+
+**1. `device_id` es UUID, no TEXT (tipo incoherente corregido).** La
+v2.4 declaraba `device_id text` en la tabla nueva
+`gyste_push_delivery_log`, en el parámetro `p_device_id` de los RPC
+`gyste_push_try_claim_send` y `gyste_push_subscribe_upsert`, y dejaba
+`device_id text` en la migración v02 de la tabla real. Con la tabla
+real en uuid, las comparaciones y uniones entre ambos mundos habrían
+fallado o exigido conversiones implícitas frágiles. Corregido en los
+cuatro archivos: la tabla real y las dos tablas nuevas del paquete
+usan uuid, y ambos RPC reciben `p_device_id uuid`. Detalles de
+seguridad de la propia corrección:
+- Los archivos corregidos son **idempotentes**: si una tabla nueva ya
+  se hubiera creado con `text`, un bloque DO consulta
+  `information_schema` y convierte la columna con `USING
+  device_id::uuid` (falla en voz alta si hubiera valores no
+  convertibles, en vez de corromper datos). Si no se había ejecutado
+  nada, el `create table` ya nace en uuid.
+- Los RPC descartan su **sobrecarga antigua con `text`**
+  (`drop function if exists ... (uuid, text, ...)`): sin ese descarte
+  coexistirían dos firmas y PostgREST podría resolver una llamada a la
+  versión text. El descarte es de una firma exacta creada por este
+  mismo paquete, no un borrado genérico.
+- ChatGPT no confirmó si ya ejecutó las migraciones de la v2.4; la
+  pregunta queda en `INSTRUCCIONES_PUSH.md` §11 y el SQL es seguro en
+  ambos casos.
+
+**2. Reclamación + registro en UNA transacción (ventana de pérdida
+cerrada).** La v2.4 reclamaba con `gyste_push_claim_v2` y DESPUÉS
+insertaba el registro en `gyste_push_failed_deliveries` desde la
+función Edge: dos operaciones separadas. Si el proceso moría entre
+ambas, el trabajo quedaba consumido y sin registrar — exactamente la
+pérdida que la v2.4 pretendía eliminar, reducida a una ventana pequeña
+pero real. La v2.4.1 añade el RPC envoltorio
+`gyste_push_claim_record_v1(job_token uuid) RETURNS uuid`
+(`push-claim-record-v01.sql`): una sola función de Postgres que llama
+al claim y, si devuelve UUID, inserta el registro ANTES de devolver;
+si el INSERT falla, la transacción entera se revierte y el trabajo NO
+se consume. SECURITY DEFINER con `search_path = public` y ejecución
+solo para service_role, como el resto de RPC del paquete.
+Decisiones de seguridad asociadas:
+- **Sin repliegue no atómico:** si el envoltorio no existe en Supabase,
+  `index.ts` lo detecta (clasificador puro `classifyClaimRecordError`:
+  códigos PGRST202/42883 o mensaje de función no encontrada) y
+  responde 500 `deployment_incomplete` con `retryable:false` SIN
+  reclamar. Preferir no enviar nada a reabrir la ventana de pérdida.
+  El trabajo no se consume (sigue reclamable hasta su caducidad de 10
+  minutos), así que el coste es un despliegue detenido, no datos
+  perdidos. Otros errores del envoltorio → 500 `claim_failed`, con la
+  misma garantía (la transacción se revirtió).
+- **Suposición marcada para ChatGPT** (en el propio SQL y en §11):
+  que `gyste_push_claim_v2` es una función plpgsql normal invocable
+  desde otra función en la misma transacción, sin transacciones
+  autónomas/dblink/COMMIT internos. Si el claim trabajara en una
+  transacción autónoma, la reversión no desharía el consumo y la
+  atomicidad no se cumpliría; con plpgsql normal, la garantiza el
+  propio Postgres.
+- **Orden obligatorio:** el envoltorio debe existir ANTES de desplegar
+  el código v2.4.1 (§4 paso 5); si se despliega el código antes, cada
+  deliver responde `deployment_incomplete` y no se envía nada hasta
+  ejecutar la migración (falla cerrado y sin pérdida).
+
+**3. Re-impulso programado (`retry_due`) y duplicados tras
+interrupción post-envío.**
+- **Superficie nueva analizada:** la acción `retry_due` procesa en
+  lote (máx. 20) los trabajos `pending` vencidos reutilizando
+  `processRetryJob` — el mismo camino que `retry`, que vuelve a
+  comprobar límite, bloqueo bilateral e idempotencia en cada intento:
+  `retry_due` no crea envíos nuevos ni salta ningún control; solo
+  dispara re-impulsos de trabajos ya reclamados y registrados.
+- **Autorización:** secreto compartido en cabecera `x-cron-secret`
+  comparado con el secreto de función `PUSH_CRON_SECRET`
+  (validador puro `isValidCronSecret`: sin secreto configurado NADA es
+  válido; comparación que no sale al primer carácter distinto). Sin
+  secreto configurado → 503 `cron_not_configured` y no se procesa
+  nada: la función queda **desactivada por defecto**. Secreto
+  incorrecto o ausente → 401. No usa JWT a propósito: el llamante es
+  un programador servidor-a-servidor (pg_cron/pg_net), no un usuario.
+  El secreto real NO está en el repositorio: el SQL de cron solo lleva
+  el marcador `<RELLENAR: PUSH_CRON_SECRET>`, que ChatGPT rellena en
+  el editor SQL.
+- **pg_cron/pg_net NO se dan por activados:** el SQL
+  (`push-cron-retry-v01.sql`) los crea si puede y programa
+  `gyste-push-retry-due` cada 5 minutos, pero la activación y la
+  verificación (`cron.job`, `cron.job_run_details`) son pasos
+  explícitos de ChatGPT (§10). La función en sí no ejecuta ningún
+  cron. Al hacer rollback a la v1 hay que desprogramar el trabajo
+  (§9), porque la v1 no conoce `retry_due`.
+- **Duplicado tras interrupción post-envío (mitigación):** el registro
+  de idempotencia reclama ANTES de enviar; si el proceso muere tras
+  enviar pero antes de marcar `accepted`, la reclamación queda en
+  `sending` y se recupera sola a los 10 minutos — y el re-impulso
+  podría duplicar un push que SÍ llegó. La v2.4.1 añade, antes de
+  reclamar el reenvío, la consulta a `gyste_push_receipts` cuando la
+  reclamación es `sending` obsoleta (>10 min, constante
+  `STALE_SEND_CLAIM_MS`, misma ventana que la recuperación del RPC):
+  si el teléfono confirmó la recepción, se marca `accepted` y NO se
+  reenvía (regla pura `resendDecision`, probada). **Ventana residual
+  honesta:** proveedor aceptó + teléfono apagado/sin cobertura (sin
+  receipt) + proceso interrumpido → el reenvío sí ocurre; no hay
+  señal disponible para distinguirlo de un envío que nunca llegó. En
+  pantalla no se duplica: el service worker usa la etiqueta
+  `gyste-<noticeId>` y la segunda notificación reemplaza a la primera.
+  Las lecturas previas de esta mitigación, si fallan, no bloquean el
+  envío: se continúa con la reclamación atómica, que sí es fail
+  closed (la mitigación mejora la v2.4; no es un requisito para
+  enviar).
+
+**Pruebas (realizadas aquí):** validadores **25/25 en node** (mismo
+`validators.ts`): los 21 grupos anteriores + 4 nuevos de la v2.4.1
+(secreto de cron — incluido el caso "sin secreto configurado, nada es
+válido" —, clasificación del error del envoltorio con PGRST202/42883/
+solo-mensaje/otros, trabajos vencidos con orden y límite de lote, y la
+matriz completa de `resendDecision`). SQL: **8/8 pruebas estáticas en
+node** (`node --test push/sql-v24-checks.test.mjs`): las 5 de la v2.4
+actualizadas a las firmas uuid + 3 nuevas (tipos uuid y correcciones
+idempotentes en todos los SQL, estructura del envoltorio
+transaccional, SQL de cron con marcadores y sin secretos reales).
+`index.ts`, `validators.ts` y `validators.test.ts` parsean con el
+retirado de tipos de node (sin Deno no se puede ejecutar la función ni
+el envoltorio Deno.test: no se finge). El SQL tampoco se ejecutó en
+Postgres: su verificación real es ejecutarlo en Supabase (cada archivo
+trae su comprobación rápida) y el protocolo en vivo de
+`INSTRUCCIONES_PUSH.md` §6, incluido el **paso 15 nuevo**
+(retry_due: 503/401/200; duplicado post-interrupción con y sin
+receipt).
+
+La v2.4 queda sustituida por la v2.4.1; la v1.0 sigue retirada.
+
 ## v2.3 (2026-12-09): respuestas de ChatGPT y correcciones pedidas
 
 ChatGPT respondió a las dos preguntas de la v2.2 (Supabase, #15

@@ -24,6 +24,13 @@ import {
   failureKind,
   retryDelayMs,
   isValidReceipt,
+  // v2.4.1
+  isValidCronSecret,
+  classifyClaimRecordError,
+  isDueRetry,
+  selectDueJobs,
+  resendDecision,
+  STALE_SEND_CLAIM_MS,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -314,4 +321,138 @@ Deno.test("v2.4 isValidReceipt: exige noticeId y deviceId como UUID", () => {
   assertEquals(isValidReceipt("no-es-uuid", uuid), false);
   assertEquals(isValidReceipt(uuid, "no-es-uuid"), false);
   assertEquals(isValidReceipt("", ""), false);
+});
+
+// ---- v2.4.1: envoltorio transaccional, retry_due y receipts ----
+
+Deno.test("v2.4.1 isValidCronSecret: solo vale el secreto exacto y configurado", () => {
+  assertEquals(isValidCronSecret("secreto-largo-123", "secreto-largo-123"), true);
+  assertEquals(isValidCronSecret("secreto-largo-124", "secreto-largo-123"), false);
+  assertEquals(isValidCronSecret("corto", "secreto-largo-123"), false);
+  assertEquals(isValidCronSecret("", "secreto-largo-123"), false);
+  assertEquals(isValidCronSecret(null, "secreto-largo-123"), false);
+  assertEquals(isValidCronSecret(undefined, "secreto-largo-123"), false);
+  // Sin secreto configurado, NADA es válido (retry_due desactivado).
+  assertEquals(isValidCronSecret("secreto-largo-123", ""), false);
+  assertEquals(isValidCronSecret("secreto-largo-123", null), false);
+  assertEquals(isValidCronSecret("secreto-largo-123", undefined), false);
+  assertEquals(isValidCronSecret("", ""), false);
+});
+
+Deno.test("v2.4.1 classifyClaimRecordError: función no encontrada frente a otros errores", () => {
+  // PostgREST: la función no está en la caché del esquema.
+  assertEquals(
+    classifyClaimRecordError({
+      code: "PGRST202",
+      message:
+        "Could not find the function public.gyste_push_claim_record_v1(job_token) in the schema cache",
+    }),
+    "missing_function",
+  );
+  // Postgres: undefined_function.
+  assertEquals(
+    classifyClaimRecordError({
+      code: "42883",
+      message: "function public.gyste_push_claim_record_v1(uuid) does not exist",
+    }),
+    "missing_function",
+  );
+  // Solo por el mensaje, sin código.
+  assertEquals(
+    classifyClaimRecordError({
+      message: "Could not find the function gyste_push_claim_record_v1 in the schema cache",
+    }),
+    "missing_function",
+  );
+  // Otros errores: NO son "función no encontrada".
+  assertEquals(
+    classifyClaimRecordError({ code: "23505", message: "duplicate key value" }),
+    "other",
+  );
+  assertEquals(
+    classifyClaimRecordError({ code: "PGRST301", message: "Database connection error" }),
+    "other",
+  );
+  assertEquals(classifyClaimRecordError({ message: "fetch failed" }), "other");
+  assertEquals(classifyClaimRecordError(null), "other");
+  assertEquals(classifyClaimRecordError(undefined), "other");
+  assertEquals(classifyClaimRecordError({}), "other");
+});
+
+Deno.test("v2.4.1 isDueRetry/selectDueJobs: vencidos, orden y límite de lote", () => {
+  const now = Date.parse("2026-12-09T12:00:00.000Z");
+  const past = "2026-12-09T11:00:00.000Z";
+  const future = "2026-12-09T13:00:00.000Z";
+  assertEquals(isDueRetry({ status: "pending", attempt_count: 1, next_retry_at: past }, now), true);
+  assertEquals(isDueRetry({ status: "pending", attempt_count: 1, next_retry_at: null }, now), true);
+  assertEquals(isDueRetry({ status: "pending", attempt_count: 1, next_retry_at: future }, now), false);
+  assertEquals(isDueRetry({ status: "sent", attempt_count: 1, next_retry_at: past }, now), false);
+  assertEquals(isDueRetry({ status: "dead", attempt_count: 1, next_retry_at: past }, now), false);
+  // Intentos agotados: ya no se re-impulsa aunque la hora haya llegado.
+  assertEquals(
+    isDueRetry({ status: "pending", attempt_count: MAX_DELIVERY_ATTEMPTS, next_retry_at: past }, now),
+    false,
+  );
+  const rows = [
+    { job: "tarde", status: "pending", attempt_count: 1, next_retry_at: "2026-12-09T11:30:00.000Z", created_at: "2026-12-09T10:00:00.000Z" },
+    { job: "sin-espera", status: "pending", attempt_count: 1, next_retry_at: null, created_at: "2026-12-09T10:05:00.000Z" },
+    { job: "temprano", status: "pending", attempt_count: 2, next_retry_at: "2026-12-09T10:30:00.000Z", created_at: "2026-12-09T09:00:00.000Z" },
+    { job: "futuro", status: "pending", attempt_count: 1, next_retry_at: future, created_at: "2026-12-09T09:30:00.000Z" },
+    { job: "enviado", status: "sent", attempt_count: 1, next_retry_at: past, created_at: "2026-12-09T09:15:00.000Z" },
+  ];
+  // Orden: sin hora (null) primero, luego la hora más antigua; el
+  // futuro y el ya enviado quedan fuera.
+  assertEquals(
+    selectDueJobs(rows, now, 20).map((r) => r.job),
+    ["sin-espera", "temprano", "tarde"],
+  );
+  // Límite de lote.
+  assertEquals(
+    selectDueJobs(rows, now, 2).map((r) => r.job),
+    ["sin-espera", "temprano"],
+  );
+  assertEquals(selectDueJobs(rows, now, 0), []);
+  assertEquals(selectDueJobs([], now, 20), []);
+});
+
+Deno.test("v2.4.1 resendDecision: receipt + reclamación obsoleta = no reenviar", () => {
+  const now = Date.parse("2026-12-09T12:00:00.000Z");
+  const stale = new Date(now - STALE_SEND_CLAIM_MS - 1000).toISOString();
+  const fresh = new Date(now - 60_000).toISOString();
+  // El caso de la mitigación: 'sending' obsoleta y receipt existente.
+  assertEquals(
+    resendDecision({ logStatus: "sending", logSentAt: stale, receiptExists: true, nowMs: now }),
+    "skip_receipt_confirmed",
+  );
+  // Sin receipt: se procede (la reclamación atómica decide).
+  assertEquals(
+    resendDecision({ logStatus: "sending", logSentAt: stale, receiptExists: false, nowMs: now }),
+    "proceed",
+  );
+  // Reclamación reciente (otro envío en curso): no es el caso obsoleto.
+  assertEquals(
+    resendDecision({ logStatus: "sending", logSentAt: fresh, receiptExists: true, nowMs: now }),
+    "proceed",
+  );
+  // Otros estados o sin fila: la reclamación atómica decide igualmente.
+  assertEquals(
+    resendDecision({ logStatus: "accepted", logSentAt: stale, receiptExists: true, nowMs: now }),
+    "proceed",
+  );
+  assertEquals(
+    resendDecision({ logStatus: "expired", logSentAt: stale, receiptExists: true, nowMs: now }),
+    "proceed",
+  );
+  assertEquals(
+    resendDecision({ logStatus: null, logSentAt: null, receiptExists: true, nowMs: now }),
+    "proceed",
+  );
+  assertEquals(
+    resendDecision({ logStatus: "sending", logSentAt: null, receiptExists: true, nowMs: now }),
+    "proceed",
+  );
+  assertEquals(
+    resendDecision({ logStatus: "sending", logSentAt: "no-es-una-fecha", receiptExists: true, nowMs: now }),
+    "proceed",
+  );
 });

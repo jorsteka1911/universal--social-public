@@ -1,10 +1,48 @@
-// supabase/functions/gyste-push-v2/index.ts — v2.4 (2026-12-09)
+// supabase/functions/gyste-push-v2/index.ts — v2.4.1 (2026-12-09)
 //
 // GYSTE — Notificaciones push (Web Push / VAPID). Edge Function (Deno).
 // Incidencias #14 y #15.
 //
-// v2.4 ES UN PARCHE MÍNIMO SOBRE LA v2.3, NO UNA RECONSTRUCCIÓN. Incorpora
-// lo que ChatGPT pidió tras revisar la v2.3 (2026-12-09):
+// v2.4.1 ES UN PARCHE MÍNIMO SOBRE LA v2.4. Incorpora las 3 correcciones
+// que ChatGPT pidió tras revisar la v2.4 contra el Supabase real:
+//   A. device_id es UUID, no TEXT (hecho confirmado por ChatGPT en la
+//      tabla real de suscripciones). La corrección está en los SQL
+//      (push-delivery-log-v01.sql, push-receipts-v01.sql,
+//      push-subscribe-atomic-v01.sql y la migración v02): tipos uuid
+//      coherentes, corrección de tipo idempotente y DROP de las firmas
+//      antiguas de los RPC (cambiar un parámetro crea una sobrecarga).
+//      Aquí solo se documenta: la función ya validaba deviceId como
+//      UUID y PostgREST convierte la cadena al tipo uuid del RPC.
+//   B. Reclamación + registro en UNA SOLA TRANSACCIÓN: la v2.4 llamaba
+//      a gyste_push_claim_v2 y DESPUÉS insertaba en
+//      gyste_push_failed_deliveries; si el proceso moría entre ambas
+//      llamadas, el trabajo quedaba consumido y sin registrar. Ahora la
+//      entrega usa el RPC envoltorio gyste_push_claim_record_v1 (ver
+//      push-claim-record-v01.sql), que reclama y registra dentro de la
+//      misma transacción: si el registro falla, el consumo se revierte
+//      y el trabajo sigue reclamable. Si el envoltorio NO existe, la
+//      función responde 500 deployment_incomplete SIN reclamar nada
+//      (no se recurre a reclamar sin atomicidad).
+//   C. Recuperación automática programada + duplicados tras
+//      interrupción post-envío: nueva acción "retry_due", protegida por
+//      un secreto compartido (cabecera x-cron-secret contra el secreto
+//      PUSH_CRON_SECRET), que procesa los trabajos pendientes cuya hora
+//      de reintento ya llegó, reutilizando el mismo camino que "retry".
+//      El SQL de pg_cron + pg_net que la llama está en
+//      push-cron-retry-v01.sql y NO se da por activado: activarlo es
+//      decisión de ChatGPT (ver INSTRUCCIONES_PUSH.md §10). La función
+//      en sí no ejecuta ningún cron. Y antes de reenviar a un
+//      dispositivo con una reclamación de envío OBSOLETA ('sending' de
+//      hace más de 10 minutos: el proceso anterior se cayó tras enviar
+//      pero antes de marcar 'accepted'), se consulta gyste_push_receipts:
+//      si el teléfono confirmó la recepción, el envío original SÍ llegó
+//      y NO se reenvía. La ventana teórica restante (proveedor aceptó,
+//      teléfono sin confirmar) está documentada en
+//      INSTRUCCIONES_PUSH.md §8: puede duplicar, y la etiqueta
+//      gyste-<noticeId> del SW hace que la notificación visible se
+//      reemplace en pantalla en vez de duplicarse.
+//
+// v2.4 (base de esta versión):
 //   1. Recuperación persistente de trabajos fallidos: la v2.3 devolvía
 //      un 500 si tras reclamar el trabajo fallaban todos los reintentos,
 //      y ese trabajo se perdía (el claim lo consume una sola vez).
@@ -74,11 +112,14 @@
 //          si no, 404. Es telemetría best-effort: si falla, la entrega
 //          no se ve afectada. Requiere la tabla gyste_push_receipts.
 //   POST { action:"deliver", job }  (SOLO esta forma de entrega)
-//       -> reclama el trabajo con RPC gyste_push_claim_v2({job_token:
-//          job}) que devuelve el UUID de la notificación (consume el
-//          trabajo una sola vez; caducidad de 10 minutos); REGISTRA el
-//          trabajo en gyste_push_failed_deliveries antes de los pasos
-//          arriesgados; lee la notificación (gyste_notifications) y el
+//       -> reclama el trabajo Y lo registra en
+//          gyste_push_failed_deliveries EN LA MISMA TRANSACCIÓN, con el
+//          RPC envoltorio gyste_push_claim_record_v1({job_token: job})
+//          (v2.4.1; por dentro llama a gyste_push_claim_v2, que devuelve
+//          el UUID de la notificación, consume el trabajo una sola vez
+//          y tiene caducidad de 10 minutos). Si el envoltorio no existe
+//          en Supabase, 500 deployment_incomplete y el trabajo NO se
+//          consume. Lee la notificación (gyste_notifications) y el
 //          mensaje asociado (gyste_messages por message_id); comprueba
 //          el bloqueo bilateral y el límite de envíos; entrega a un
 //          máximo de CINCO dispositivos con el payload que espera sw.js:
@@ -89,7 +130,8 @@
 //          preview=true. Si no, title/body NO se envían. Antes de
 //          enviar a cada dispositivo, reclama el envío en
 //          gyste_push_delivery_log: si ya se aceptó antes, no se vuelve
-//          a enviar (skipped_duplicate).
+//          a enviar (skipped_duplicate); si la reclamación es obsoleta
+//          y hay receipt del teléfono, tampoco (v2.4.1).
 //   POST { action:"retry", job }  (sin JWT: la autorización es el
 //       propio trabajo, como en deliver) -> re-impulsa una entrega
 //       fallida registrada en gyste_push_failed_deliveries con
@@ -100,6 +142,15 @@
 //       intentos por trabajo (MAX_DELIVERY_ATTEMPTS); después, la fila
 //       pasa a 'dead' y ya no se re-impulsa. Si no hay ninguna entrega
 //       pendiente para ese trabajo, 404 nothing_to_retry.
+//   POST { action:"retry_due" }  (v2.4.1; SIN JWT: la autorización es
+//       el secreto compartido de la cabecera x-cron-secret, comparado
+//       con el secreto PUSH_CRON_SECRET de la función) -> procesa en
+//       lote (máximo 20) los trabajos 'pending' cuya hora de reintento
+//       ya llegó, con el mismo camino que "retry". Pensada para el
+//       trabajo de pg_cron de push-cron-retry-v01.sql. Sin secreto
+//       válido, 401; sin PUSH_CRON_SECRET configurado, 503
+//       cron_not_configured y no se procesa nada. Responde
+//       { ok:true, processed, results[] } con el resultado por trabajo.
 //   NO existe entrega libre con title/body/to_user_id: esa forma está
 //   prohibida y la función la rechaza con 400.
 //
@@ -119,15 +170,28 @@
 //     por usuario (RPC gyste_push_subscribe_upsert, atómico).
 //   - Idempotencia: RPC gyste_push_try_claim_send (ver
 //     push-delivery-log-v01.sql), SECURITY DEFINER, solo service_role.
+//     Su parámetro de dispositivo es uuid desde la v2.4.1 (como la
+//     tabla real de suscripciones).
+//   - Reclamación atómica (v2.4.1): RPC gyste_push_claim_record_v1
+//     (ver push-claim-record-v01.sql), SECURITY DEFINER, solo
+//     service_role: reclama el trabajo y lo registra en la misma
+//     transacción. Sin él, la entrega no reclama nada (fail closed).
+//   - retry_due (v2.4.1): secreto compartido en cabecera x-cron-secret
+//     (comparación de longitud constante); sin secreto configurado la
+//     acción está desactivada (503). El trabajo de pg_cron que la llama
+//     vive en la base de datos (push-cron-retry-v01.sql), no aquí.
 //   - Receipts: solo service_role; la notificación debe pertenecer al
 //     llamante; la confirmación es telemetría y no afecta a la entrega.
+//     Desde la v2.4.1, los receipts también evitan reenvíos duplicados
+//     cuando una reclamación de envío quedó obsoleta tras una caída.
 //   - Máximo 5 dispositivos por destinatario; máximo 5 intentos de
-//     entrega por trabajo.
+//     entrega por trabajo; máximo 20 trabajos por llamada a retry_due.
 //   - La respuesta nunca devuelve endpoints push ni errores de proveedores.
 //   - job se valida como UUID antes de usarlo.
 //   - verify_jwt: false (confirmado). La función verifica el JWT ella
 //     misma para subscribe/unsubscribe/receipt; la entrega y el
-//     re-impulso se autorizan por el trabajo.
+//     re-impulso se autorizan por el trabajo, y retry_due por el
+//     secreto de cron.
 //
 // Variables de entorno (secretos de la función, nunca en el cliente):
 //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
@@ -135,6 +199,9 @@
 //   PUSH_RATE_LIMIT_PER_HOUR (opcional, 30 por defecto)
 //   PUSH_SUBSCRIBE_RATE_LIMIT_PER_HOUR (opcional, 10 por defecto)
 //   PUSH_MAX_SUBSCRIPTIONS_PER_USER (opcional, 10 por defecto)
+//   PUSH_CRON_SECRET (opcional; v2.4.1: secreto compartido de la acción
+//     retry_due. Si no está configurado, retry_due responde 503 y no
+//     procesa nada. Debe coincidir con el del trabajo de pg_cron.)
 //
 // Respuestas (entrega y re-impulso):
 //   200 { ok, sent, accepted_by_provider, failed, expired_removed,
@@ -148,26 +215,39 @@
 //       que accepted_by_provider). "retryable" es true si algún
 //       dispositivo falló y la entrega se puede re-impulsar.
 //   200 { ok:false, code:"max_attempts_reached" } (retry: intentos agotados)
+//   200 { ok:true, processed, results[] } (retry_due: lote procesado;
+//         results[] por trabajo: { job, http_status, ok, code })
 //   400 { ok:false, code:"invalid_input" | "subscription_limit", ... }
-//   401 { ok:false, code:"unauthenticated", ... } (subscribe/unsubscribe/receipt)
+//   401 { ok:false, code:"unauthenticated", ... } (subscribe/unsubscribe/
+//         receipt sin JWT válido; retry_due sin el secreto de cron)
 //   403 { ok:false, code:"blocked", ... } (bloqueo bilateral)
 //   404 { ok:false, code:"no_subscription" | "invalid_job" |
 //         "nothing_to_retry" | "not_found", ... }
 //   429 { ok:false, code:"rate_limited" | "subscribe_rate_limited", ... }
 //   500 { ok:false, code:"vapid_missing" | "schema_mismatch" |
 //         "rate_limit_unavailable" | "subscribe_rate_limit_unavailable" |
-//         "delivery_log_unavailable" | "server_error", ... }
-//       Las 500 tras reclamar el trabajo incluyen "retryable" (true si
-//       el trabajo quedó registrado para re-impulsarlo, false si no) y
-//       "job", para que el llamante pueda re-impulsarlo con
+//         "delivery_log_unavailable" | "deployment_incomplete" |
+//         "claim_failed" | "server_error", ... }
+//       "deployment_incomplete" y "claim_failed" (v2.4.1) son de la
+//       reclamación atómica de deliver: en ambos casos el trabajo NO se
+//       consumió (sigue reclamable) y llevan "retryable":false y "job"
+//       (aquí "retryable" no aplica: lo que hay que repetir es la
+//       llamada a deliver, no la acción retry).
+//       Las demás 500 tras reclamar el trabajo incluyen "retryable"
+//       (true si el trabajo quedó registrado para re-impulsarlo, false
+//       si no) y "job", para que el llamante pueda re-impulsarlo con
 //       action "retry".
+//   503 { ok:false, code:"cron_not_configured", ... } (retry_due sin
+//         PUSH_CRON_SECRET configurado: no se procesa nada)
 //
 // NO PROBADO AQUÍ: no hay Deno ni Supabase en este entorno. El despliegue
 // y la verificación en vivo (dos cuentas, registro, aviso de prueba,
-// entrega por trabajo, re-impulso, duplicados, bloqueo bilateral en
+// entrega por trabajo, re-impulso manual y programado, duplicados —
+// también tras una interrupción post-envío —, bloqueo bilateral en
 // ambos sentidos, límite, 5 dispositivos, preview on/off, receipt) son
-// de ChatGPT. Los 4 SQL nuevos (tablas y RPC) solo se pueden verificar
-// ejecutándolos en Supabase.
+// de ChatGPT. Los SQL nuevos (las 4 tablas/RPC de la v2.4 corregidos en
+// la v2.4.1, el envoltorio transaccional y el trabajo de cron) solo se
+// pueden verificar ejecutándolos en Supabase.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "https://esm.sh/web-push@3.6.7";
@@ -187,6 +267,12 @@ import {
   retryDelayMs,
   isValidReceipt,
   type DeliveryResultStatus,
+  // v2.4.1
+  isValidCronSecret,
+  classifyClaimRecordError,
+  selectDueJobs,
+  resendDecision,
+  STALE_SEND_CLAIM_MS,
 } from "./validators.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -202,6 +288,16 @@ const SUBSCRIBE_RATE_LIMIT_PER_HOUR =
 const MAX_SUBSCRIPTIONS_PER_USER =
   Number(Deno.env.get("PUSH_MAX_SUBSCRIPTIONS_PER_USER") ?? "10") || 10;
 const MAX_DEVICES = 5;
+// v2.4.1: secreto compartido de la acción retry_due (re-impulso
+// programado). Si no está configurado, retry_due responde 503 y no
+// procesa nada: el re-impulso automático queda desactivado.
+const PUSH_CRON_SECRET = Deno.env.get("PUSH_CRON_SECRET") ?? "";
+// v2.4.1: máximo de trabajos procesados por llamada a retry_due (el
+// cron llama cada 5 minutos; el resto espera a la siguiente llamada).
+const RETRY_DUE_BATCH = 20;
+// v2.4.1: filas candidatas que retry_due lee antes de aplicar la regla
+// de vencimiento (selectDueJobs) en memoria.
+const RETRY_DUE_CANDIDATES = 100;
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
@@ -277,29 +373,66 @@ type DeliveryContent = {
 };
 
 /**
- * Reclama el trabajo por RPC. Firma real:
- * gyste_push_claim_v2(job_token uuid) RETURNS uuid. Devuelve el UUID de
- * la notificación (no un objeto con los datos). Si el trabajo no existe
- * o ya se reclamó, el RPC da error y no se envía nada.
+ * Reclama el trabajo Y lo registra en gyste_push_failed_deliveries EN
+ * LA MISMA TRANSACCIÓN (v2.4.1), con el RPC envoltorio
+ * gyste_push_claim_record_v1(job_token uuid) RETURNS uuid (ver
+ * push-claim-record-v01.sql). Por dentro, el envoltorio llama a
+ * gyste_push_claim_v2 (que devuelve el UUID de la notificación, no un
+ * objeto con los datos) e inserta el registro antes de devolver: si el
+ * registro falla, la transacción entera se revierte y el trabajo NO se
+ * consume.
+ *
+ * La v2.4 llamaba a gyste_push_claim_v2 y DESPUÉS insertaba el registro
+ * desde aquí: si el proceso moría entre ambas llamadas, el trabajo
+ * quedaba consumido y sin registrar (la notificación se perdía).
+ *
+ * Resultados:
+ * - { ok:true, notificationId }: reclamado y registrado atómicamente.
+ * - reason "invalid_job": el trabajo no existe o ya se reclamó (el
+ *   envoltorio devolvió null). No se envió ni se registró nada.
+ * - reason "deployment_incomplete": el RPC envoltorio NO existe en
+ *   Supabase (migración push-claim-record-v01.sql sin ejecutar). NO se
+ *   recurre a reclamar sin atomicidad: el trabajo no se consumió.
+ * - reason "claim_failed": el envoltorio devolvió otro error. Su
+ *   transacción se revirtió, así que el trabajo tampoco se consumió.
  */
-async function claimNotificationId(
+type ClaimAndRecordResult =
+  | { ok: true; notificationId: string }
+  | {
+    ok: false;
+    reason: "invalid_job" | "deployment_incomplete" | "claim_failed";
+  };
+
+async function claimAndRecord(
   client: ServiceClient,
   jobToken: string,
-): Promise<{ ok: true; notificationId: string } | { ok: false }> {
-  const { data, error } = await client.rpc("gyste_push_claim_v2", {
+): Promise<ClaimAndRecordResult> {
+  const { data, error } = await client.rpc("gyste_push_claim_record_v1", {
     job_token: jobToken,
   });
-  if (error || !data) {
+  if (error) {
+    const kind = classifyClaimRecordError(error);
     console.error(
-      "gyste-push-v2 claim error:",
-      error ? error.message : "sin datos",
+      "gyste-push-v2 claim+record error:",
+      error.message,
+      kind === "missing_function"
+        ? "(el RPC envoltorio no existe: falta ejecutar push-claim-record-v01.sql)"
+        : "(la transacción se revirtió: el trabajo no se consumió)",
     );
-    return { ok: false };
+    return {
+      ok: false,
+      reason: kind === "missing_function"
+        ? "deployment_incomplete"
+        : "claim_failed",
+    };
+  }
+  if (!data) {
+    return { ok: false, reason: "invalid_job" };
   }
   const notificationId = String(data);
   if (!isValidUuid(notificationId)) {
-    console.error("gyste-push-v2 claim: el RPC no devolvió un UUID");
-    return { ok: false };
+    console.error("gyste-push-v2 claim+record: el RPC no devolvió un UUID");
+    return { ok: false, reason: "claim_failed" };
   }
   return { ok: true, notificationId };
 }
@@ -577,37 +710,17 @@ type DeliveryResultItem = {
 };
 
 /**
- * Registra el trabajo reclamado en la tabla duradera
- * gyste_push_failed_deliveries ANTES de los pasos arriesgados (leer la
- * notificación, límite, bloqueo, suscripciones, envíos). La reclamación
- * consume el trabajo una sola vez: sin este registro, un fallo posterior
- * perdería la notificación. El intento inicial cuenta como intento 1.
- * Best-effort: si la tabla no existe (migración
- * push-failed-deliveries-v01.sql sin ejecutar), se registra el aviso y
- * la entrega continúa con el comportamiento v2.3 (sin recuperación
- * persistente). Devuelve false en ese caso, y la respuesta indicará
- * retryable:false para no prometer un re-impulso que no existe.
+ * NOTA v2.4.1: el registro inicial del trabajo reclamado en
+ * gyste_push_failed_deliveries YA NO se hace desde aquí. En la v2.4 lo
+ * insertaba una función recordFailedDelivery DESPUÉS de reclamar, y si
+ * el proceso moría entre la reclamación y el INSERT, el trabajo se
+ * perdía. Desde la v2.4.1 el registro lo hace el RPC envoltorio
+ * gyste_push_claim_record_v1 dentro de la misma transacción que la
+ * reclamación (ver claimAndRecord y push-claim-record-v01.sql): si la
+ * entrega llega hasta aquí, el trabajo YA está registrado
+ * (attempt_count 1, estado 'pending'). Aquí solo quedan la lectura y la
+ * actualización de esa fila.
  */
-async function recordFailedDelivery(
-  client: ServiceClient,
-  job: string,
-  notificationId: string,
-): Promise<boolean> {
-  const { error } = await client.from("gyste_push_failed_deliveries").insert({
-    job,
-    notification_id: notificationId,
-    status: "pending",
-    attempt_count: 1,
-  });
-  if (error) {
-    console.error(
-      "gyste-push-v2: no se pudo registrar el trabajo reclamado (¿migración push-failed-deliveries-v01.sql sin ejecutar?):",
-      error.message,
-    );
-    return false;
-  }
-  return true;
-}
 
 /**
  * Actualiza la fila del trabajo registrado (contenido, estado, error,
@@ -887,6 +1000,17 @@ async function runDelivery(
   // dispositivo ya aceptó esta notificación, no se vuelve a enviar
   // (skipped_duplicate). Si el RPC del registro falla, se aborta toda
   // la entrega (fail closed): no se sabe qué se envió ya.
+  // v2.4.1: antes de reclamar, se mira la fila actual del registro. Si
+  // es una reclamación 'sending' OBSOLETA (el proceso anterior se cayó
+  // después de enviar pero antes de marcar 'accepted'), se consulta
+  // gyste_push_receipts: si el teléfono confirmó la recepción, el envío
+  // original SÍ llegó — se marca 'accepted' y NO se reenvía. Sin
+  // receipt, se sigue el camino normal (el RPC recupera la reclamación
+  // obsoleta y se reenvía; la ventana teórica restante está documentada
+  // en INSTRUCCIONES_PUSH.md §8). Si estas lecturas fallan, se continúa
+  // con la reclamación atómica (que sí es fail closed): la mitigación
+  // es una mejora sobre el comportamiento v2.4, no un requisito para
+  // enviar.
   // El contenido (title/body) solo se envía si la vista previa calculada
   // no está vacía Y la suscripción tiene preview=true (preferencia
   // explícita). Si no, el SW muestra el texto genérico.
@@ -908,6 +1032,64 @@ async function runDelivery(
         reason: "endpoint_or_keys_invalid",
       });
       continue;
+    }
+    // v2.4.1: reclamación obsoleta + receipt = el envío original llegó.
+    {
+      const { data: logData, error: logError } = await client
+        .from("gyste_push_delivery_log")
+        .select("status,sent_at")
+        .eq("notification_id", content.noticeId)
+        .eq("device_id", deviceId)
+        .maybeSingle();
+      if (logError) {
+        console.error(
+          "gyste-push-v2 delivery-log read error (se continúa con la reclamación):",
+          logError.message,
+        );
+      } else if (logData) {
+        const logRow = logData as { status: string; sent_at: string };
+        const sentAtMs = Date.parse(logRow.sent_at);
+        const isStaleSending = logRow.status === "sending" &&
+          !Number.isNaN(sentAtMs) &&
+          Date.now() - sentAtMs > STALE_SEND_CLAIM_MS;
+        if (isStaleSending) {
+          let receiptExists = false;
+          const { data: receiptData, error: receiptError } = await client
+            .from("gyste_push_receipts")
+            .select("notice_id")
+            .eq("notice_id", content.noticeId)
+            .eq("device_id", deviceId)
+            .maybeSingle();
+          if (receiptError) {
+            console.error(
+              "gyste-push-v2 receipts read error (se continúa con la reclamación):",
+              receiptError.message,
+            );
+          } else {
+            receiptExists = !!receiptData;
+          }
+          if (
+            resendDecision({
+              logStatus: logRow.status,
+              logSentAt: logRow.sent_at,
+              receiptExists,
+              nowMs: Date.now(),
+            }) === "skip_receipt_confirmed"
+          ) {
+            // El teléfono confirmó la recepción: el envío original
+            // llegó aunque su proceso muriera antes de marcarlo. Se
+            // marca 'accepted' y NO se reenvía (sin duplicado).
+            await markSendResult(client, content.noticeId, deviceId, "accepted");
+            results.push({
+              device_id: deviceId,
+              subscription_id: String(sub.id),
+              status: "skipped_duplicate",
+              reason: "receipt_confirmed",
+            });
+            continue;
+          }
+        }
+      }
     }
     let claim: { claimed: boolean; alreadySent: boolean };
     try {
@@ -1021,6 +1203,188 @@ async function runDelivery(
   return await finish("send_failed", "pending", 200, body);
 }
 
+/**
+ * Procesa UN re-impulso: lee la fila del trabajo registrado y repite el
+ * mismo camino que deliver (contenido guardado o relectura, límite,
+ * bloqueo, suscripciones, envío con idempotencia) vía runDelivery. Lo
+ * usan la acción "retry" (un trabajo) y la acción "retry_due" (el lote
+ * programado), para no duplicar el camino. Asume que webpush ya tiene
+ * las claves VAPID configuradas (setVapidDetails lo hace el handler
+ * antes de llamar aquí). Devuelve el estado HTTP y el cuerpo que el
+ * handler debe responder (en retry_due, el cuerpo se resume por
+ * trabajo en la respuesta del lote).
+ */
+async function processRetryJob(
+  client: ServiceClient,
+  job: string,
+): Promise<{ httpStatus: number; body: Record<string, unknown> }> {
+  let row: FailedDeliveryRow | null;
+  try {
+    row = await readFailedDelivery(client, job);
+  } catch (err) {
+    console.error(
+      "gyste-push-v2 retry read error:",
+      (err as Error).message,
+    );
+    return {
+      httpStatus: 500,
+      body: {
+        ok: false,
+        code: "server_error",
+        retryable: true,
+        job,
+        message:
+          "No se pudo leer el trabajo registrado. El trabajo sigue pendiente; inténtalo de nuevo.",
+      },
+    };
+  }
+  if (!row || row.status !== "pending") {
+    return {
+      httpStatus: 404,
+      body: {
+        ok: false,
+        code: "nothing_to_retry",
+        message:
+          "No hay ninguna entrega pendiente para ese trabajo (ya se entregó, se marcó como terminada o no existe).",
+      },
+    };
+  }
+  if (row.attempt_count >= MAX_DELIVERY_ATTEMPTS) {
+    await updateFailedDelivery(client, job, {
+      status: "dead",
+      last_error: "max_attempts_reached",
+      next_retry_at: null,
+    });
+    return {
+      httpStatus: 200,
+      body: {
+        ok: false,
+        code: "max_attempts_reached",
+        message:
+          "Se agotaron los intentos de re-impulso para este trabajo.",
+      },
+    };
+  }
+  // Este re-impulso cuenta como un intento más.
+  const attemptCount = row.attempt_count + 1;
+  await updateFailedDelivery(client, job, {
+    attempt_count: attemptCount,
+  });
+  // Contenido: el guardado al reclamar. Si no se guardó (la lectura de
+  // la notificación falló en deliver), releer la notificación ahora.
+  // La relectura es lo único que puede fallar aquí de forma temporal;
+  // el resto del camino (límite, bloqueo, suscripciones, envío) lo
+  // hace runDelivery con sus propios reintentos.
+  let content: DeliveryContent | null = null;
+  if (row.recipient_id) {
+    content = {
+      recipientId: row.recipient_id,
+      senderId: row.sender_id,
+      title: row.title,
+      body: row.body,
+      kind: row.kind,
+      noticeId: row.notification_id,
+    };
+    if (content.title.length > 100 || content.body.length > 240) {
+      await updateFailedDelivery(client, job, {
+        status: "dead",
+        last_error: "schema_mismatch",
+        next_retry_at: null,
+      });
+      return {
+        httpStatus: 500,
+        body: {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "El contenido guardado del trabajo supera la longitud permitida.",
+        },
+      };
+    }
+  } else {
+    // Capturar el id en una constante: dentro del cierre de withRetry
+    // TypeScript no conserva el estrechamiento de `row` (let).
+    const notificationId = row.notification_id;
+    try {
+      content = await withRetry(() =>
+        readDeliveryContent(client, notificationId),
+      );
+    } catch (err) {
+      console.error(
+        "gyste-push-v2 retry: no se pudo releer la notificación tras reintentos:",
+        (err as Error).message,
+        "job:", job,
+        "notification:", row.notification_id,
+      );
+      await updateFailedDelivery(client, job, {
+        status: "pending",
+        last_error: "read_failed",
+        next_retry_at: new Date(
+          Date.now() + retryDelayMs(attemptCount),
+        ).toISOString(),
+      });
+      return {
+        httpStatus: 500,
+        body: {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: true,
+          job,
+          message:
+            "No se pudo leer la notificación del trabajo tras varios intentos. El trabajo sigue pendiente; inténtalo de nuevo.",
+        },
+      };
+    }
+    if (!content) {
+      await updateFailedDelivery(client, job, {
+        status: "dead",
+        last_error: "schema_mismatch",
+        next_retry_at: null,
+      });
+      return {
+        httpStatus: 500,
+        body: {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "La notificación del trabajo no existe o no trae los campos esperados. Revisar gyste_notifications.",
+        },
+      };
+    }
+    if (content.title.length > 100 || content.body.length > 240) {
+      await updateFailedDelivery(client, job, {
+        status: "dead",
+        last_error: "schema_mismatch",
+        next_retry_at: null,
+      });
+      return {
+        httpStatus: 500,
+        body: {
+          ok: false,
+          code: "schema_mismatch",
+          retryable: false,
+          job,
+          message:
+            "El título o la vista previa superan la longitud permitida.",
+        },
+      };
+    }
+    // Guardar el contenido leído para el siguiente reintento.
+    await updateFailedDelivery(client, job, {
+      recipient_id: content.recipientId,
+      sender_id: content.senderId,
+      kind: content.kind,
+      title: content.title,
+      body: content.body,
+    });
+  }
+  return await runDelivery(client, content, job, true, attemptCount);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders(req) });
@@ -1075,7 +1439,9 @@ Deno.serve(async (req: Request) => {
   // SOLO para subscribe/unsubscribe/receipt (contrato del cliente, que
   // envía su token). La entrega (deliver) y el re-impulso (retry) NO
   // exigen JWT: su autorización es el propio trabajo (el UUID de job,
-  // reclamado por RPC en deliver y ya consumido en retry).
+  // reclamado por RPC en deliver y ya consumido en retry). retry_due
+  // (v2.4.1) tampoco usa JWT: su autorización es el secreto compartido
+  // x-cron-secret, comprobado en su propio handler.
   let callerId = "";
   if (
     action === "subscribe" ||
@@ -1332,12 +1698,8 @@ Deno.serve(async (req: Request) => {
   // todo lo que no es "deliver".
   // La autorización es el propio trabajo (el UUID de job, como en
   // deliver): NO se exige JWT. NO vuelve a reclamar el trabajo (ya está
-  // consumido por deliver): busca la fila en
-  // gyste_push_failed_deliveries por su job y repite el mismo camino
-  // que deliver (límite, bloqueo, suscripciones, envío con
-  // idempotencia). Si no hay ninguna entrega pendiente para ese trabajo,
-  // 404 nothing_to_retry. Máximo 5 intentos por trabajo: después, la
-  // fila pasa a 'dead' y ya no se re-impulsa.
+  // consumido): el procesamiento lo hace processRetryJob, compartido
+  // con retry_due.
   if (action === "retry") {
     const job = typeof payload.job === "string" ? payload.job.trim() : "";
     if (!isValidUuid(job)) {
@@ -1360,157 +1722,119 @@ Deno.serve(async (req: Request) => {
       keys.keys.publicKey,
       keys.keys.privateKey,
     );
-    let row: FailedDeliveryRow | null;
-    try {
-      row = await readFailedDelivery(serviceClient, job);
-    } catch (err) {
+    const outcome = await processRetryJob(serviceClient, job);
+    return jsonResponse(req, outcome.httpStatus, outcome.body);
+  }
+
+  // RETRY_DUE (v2.4.1): re-impulso PROGRAMADO en lote. La llama el
+  // trabajo de pg_cron (push-cron-retry-v01.sql) o cualquier programador
+  // equivalente. La autorización NO es un JWT ni un trabajo: es el
+  // secreto compartido de la cabecera x-cron-secret, comparado con el
+  // secreto PUSH_CRON_SECRET de la función.
+  // - Sin PUSH_CRON_SECRET configurado: 503 cron_not_configured y no se
+  //   procesa nada (el re-impulso automático queda desactivado).
+  // - Con secreto pero cabecera ausente o incorrecta: 401 y no se
+  //   procesa nada.
+  // Procesa como máximo RETRY_DUE_BATCH trabajos 'pending' cuya hora de
+  // reintento ya llegó (la regla exacta es selectDueJobs, probada en
+  // validators.ts), cada uno con el mismo camino que "retry"
+  // (processRetryJob). Un trabajo que falle no detiene el lote.
+  if (action === "retry_due") {
+    if (!PUSH_CRON_SECRET) {
+      return jsonResponse(req, 503, {
+        ok: false,
+        code: "cron_not_configured",
+        message:
+          "PUSH_CRON_SECRET no está configurado en los secretos de la función: el re-impulso programado está desactivado y no se procesó ningún trabajo.",
+      });
+    }
+    if (!isValidCronSecret(req.headers.get("x-cron-secret"), PUSH_CRON_SECRET)) {
+      return jsonResponse(req, 401, {
+        ok: false,
+        code: "unauthenticated",
+        message:
+          "Falta el secreto de cron o no es correcto (cabecera x-cron-secret). No se procesó ningún trabajo.",
+      });
+    }
+    // Claves VAPID ANTES de tocar nada: si fallan, no se procesa nada y
+    // los trabajos siguen pendientes para la siguiente llamada.
+    const keys = await getVapidKeys(serviceClient);
+    if (!keys.ok) {
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "vapid_missing",
+        message:
+          "No se pudieron leer las claves VAPID persistentes. No se procesó ningún trabajo.",
+      });
+    }
+    webpush.setVapidDetails(
+      keys.keys.subject,
+      keys.keys.publicKey,
+      keys.keys.privateKey,
+    );
+    // Candidatos: trabajos 'pending', los de hora de reintento más
+    // antigua primero (sin hora, los primeros). La regla de vencimiento
+    // (estado, intentos, hora) la aplica selectDueJobs en memoria sobre
+    // estas filas: es la misma regla probada en los validadores.
+    const { data: candidates, error: candidatesError } = await serviceClient
+      .from("gyste_push_failed_deliveries")
+      .select("job,status,attempt_count,next_retry_at,created_at")
+      .eq("status", "pending")
+      .order("next_retry_at", { ascending: true, nullsFirst: true })
+      .order("created_at", { ascending: true })
+      .limit(RETRY_DUE_CANDIDATES);
+    if (candidatesError) {
       console.error(
-        "gyste-push-v2 retry read error:",
-        (err as Error).message,
+        "gyste-push-v2 retry_due candidates error:",
+        candidatesError.message,
       );
       return jsonResponse(req, 500, {
         ok: false,
         code: "server_error",
-        retryable: true,
-        job,
         message:
-          "No se pudo leer el trabajo registrado. El trabajo sigue pendiente; inténtalo de nuevo.",
+          "No se pudieron leer los trabajos pendientes. No se procesó ninguno.",
       });
     }
-    if (!row || row.status !== "pending") {
-      return jsonResponse(req, 404, {
-        ok: false,
-        code: "nothing_to_retry",
-        message:
-          "No hay ninguna entrega pendiente para ese trabajo (ya se entregó, se marcó como terminada o no existe).",
-      });
-    }
-    if (row.attempt_count >= MAX_DELIVERY_ATTEMPTS) {
-      await updateFailedDelivery(serviceClient, job, {
-        status: "dead",
-        last_error: "max_attempts_reached",
-        next_retry_at: null,
-      });
-      return jsonResponse(req, 200, {
-        ok: false,
-        code: "max_attempts_reached",
-        message:
-          "Se agotaron los intentos de re-impulso para este trabajo.",
-      });
-    }
-    // Este re-impulso cuenta como un intento más.
-    const attemptCount = row.attempt_count + 1;
-    await updateFailedDelivery(serviceClient, job, {
-      attempt_count: attemptCount,
-    });
-    // Contenido: el guardado al reclamar. Si no se guardó (la lectura de
-    // la notificación falló en deliver), releer la notificación ahora.
-    // La relectura es lo único que puede fallar aquí de forma temporal;
-    // el resto del camino (límite, bloqueo, suscripciones, envío) lo
-    // hace runDelivery con sus propios reintentos.
-    let content: DeliveryContent | null = null;
-    if (row.recipient_id) {
-      content = {
-        recipientId: row.recipient_id,
-        senderId: row.sender_id,
-        title: row.title,
-        body: row.body,
-        kind: row.kind,
-        noticeId: row.notification_id,
-      };
-      if (content.title.length > 100 || content.body.length > 240) {
-        await updateFailedDelivery(serviceClient, job, {
-          status: "dead",
-          last_error: "schema_mismatch",
-          next_retry_at: null,
-        });
-        return jsonResponse(req, 500, {
-          ok: false,
-          code: "schema_mismatch",
-          retryable: false,
-          job,
-          message:
-            "El contenido guardado del trabajo supera la longitud permitida.",
-        });
-      }
-    } else {
-      // Capturar el id en una constante: dentro del cierre de withRetry
-      // TypeScript no conserva el estrechamiento de `row` (let).
-      const notificationId = row.notification_id;
+    const dueRows = selectDueJobs(
+      (candidates ?? []) as Array<{
+        job: string;
+        status: string;
+        attempt_count: number;
+        next_retry_at: string | null;
+        created_at?: string;
+      }>,
+      Date.now(),
+      RETRY_DUE_BATCH,
+    );
+    const results: Array<Record<string, unknown>> = [];
+    for (const dueRow of dueRows) {
       try {
-        content = await withRetry(() =>
-          readDeliveryContent(serviceClient, notificationId),
-        );
+        const outcome = await processRetryJob(serviceClient, dueRow.job);
+        results.push({
+          job: dueRow.job,
+          http_status: outcome.httpStatus,
+          ok: outcome.body.ok === true,
+          code: typeof outcome.body.code === "string" ? outcome.body.code : null,
+        });
       } catch (err) {
         console.error(
-          "gyste-push-v2 retry: no se pudo releer la notificación tras reintentos:",
+          "gyste-push-v2 retry_due job error:",
           (err as Error).message,
-          "job:", job,
-          "notification:", row.notification_id,
+          "job:", dueRow.job,
         );
-        await updateFailedDelivery(serviceClient, job, {
-          status: "pending",
-          last_error: "read_failed",
-          next_retry_at: new Date(
-            Date.now() + retryDelayMs(attemptCount),
-          ).toISOString(),
-        });
-        return jsonResponse(req, 500, {
+        results.push({
+          job: dueRow.job,
+          http_status: 500,
           ok: false,
-          code: "schema_mismatch",
-          retryable: true,
-          job,
-          message:
-            "No se pudo leer la notificación del trabajo tras varios intentos. El trabajo sigue pendiente; inténtalo de nuevo.",
+          code: "server_error",
         });
       }
-      if (!content) {
-        await updateFailedDelivery(serviceClient, job, {
-          status: "dead",
-          last_error: "schema_mismatch",
-          next_retry_at: null,
-        });
-        return jsonResponse(req, 500, {
-          ok: false,
-          code: "schema_mismatch",
-          retryable: false,
-          job,
-          message:
-            "La notificación del trabajo no existe o no trae los campos esperados. Revisar gyste_notifications.",
-        });
-      }
-      if (content.title.length > 100 || content.body.length > 240) {
-        await updateFailedDelivery(serviceClient, job, {
-          status: "dead",
-          last_error: "schema_mismatch",
-          next_retry_at: null,
-        });
-        return jsonResponse(req, 500, {
-          ok: false,
-          code: "schema_mismatch",
-          retryable: false,
-          job,
-          message:
-            "El título o la vista previa superan la longitud permitida.",
-        });
-      }
-      // Guardar el contenido leído para el siguiente reintento.
-      await updateFailedDelivery(serviceClient, job, {
-        recipient_id: content.recipientId,
-        sender_id: content.senderId,
-        kind: content.kind,
-        title: content.title,
-        body: content.body,
-      });
     }
-    const outcome = await runDelivery(
-      serviceClient,
-      content,
-      job,
-      true,
-      attemptCount,
-    );
-    return jsonResponse(req, outcome.httpStatus, outcome.body);
+    return jsonResponse(req, 200, {
+      ok: true,
+      processed: results.length,
+      results,
+    });
   }
 
   // 6. ENTREGA: solo action "deliver" con job. La entrega libre
@@ -1552,29 +1876,53 @@ Deno.serve(async (req: Request) => {
     keys.keys.privateKey,
   );
 
-  // 6b. Reclamar el trabajo (RPC). Devuelve el UUID de la notificación.
-  // Consume el trabajo una sola vez; caducidad de 10 minutos. Si no
-  // existe o ya se reclamó, no enviar.
-  const claimed = await claimNotificationId(serviceClient, job);
+  // 6b. Reclamar el trabajo Y registrarlo, EN LA MISMA TRANSACCIÓN
+  // (v2.4.1, RPC envoltorio gyste_push_claim_record_v1). Devuelve el
+  // UUID de la notificación. Consume el trabajo una sola vez;
+  // caducidad de 10 minutos. Si el registro dentro del envoltorio
+  // falla, el consumo se revierte: el trabajo sigue reclamable.
+  const claimed = await claimAndRecord(serviceClient, job);
   if (!claimed.ok) {
-    return jsonResponse(req, 404, {
+    if (claimed.reason === "invalid_job") {
+      return jsonResponse(req, 404, {
+        ok: false,
+        code: "invalid_job",
+        message: "El trabajo (job) no existe o ya fue reclamado.",
+      });
+    }
+    if (claimed.reason === "deployment_incomplete") {
+      // El RPC envoltorio no existe: NO se recurre a reclamar sin
+      // atomicidad. El trabajo NO se ha consumido (sigue reclamable
+      // hasta su caducidad): no se pierde ninguna notificación, pero
+      // tampoco se envía nada hasta ejecutar la migración.
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "deployment_incomplete",
+        retryable: false,
+        job,
+        message:
+          "Falta el RPC gyste_push_claim_record_v1 (migración push-claim-record-v01.sql sin ejecutar). El trabajo NO se consumió: sigue reclamable. Ejecuta la migración antes de desplegar esta versión.",
+      });
+    }
+    // claim_failed: la transacción del envoltorio se revirtió, así que
+    // el trabajo NO se consumió. Lo que hay que repetir es esta llamada
+    // a deliver (no la acción retry: no hay nada registrado).
+    return jsonResponse(req, 500, {
       ok: false,
-      code: "invalid_job",
-      message: "El trabajo (job) no existe o ya fue reclamado.",
+      code: "claim_failed",
+      retryable: false,
+      job,
+      message:
+        "La reclamación atómica del trabajo falló y se revirtió: el trabajo NO se consumió. Vuelve a llamar a deliver con el mismo job.",
     });
   }
 
-  // 6b2. Registrar el trabajo reclamado en la tabla duradera ANTES de
-  // los pasos arriesgados (v2.4): si algo falla después, el trabajo no
-  // se pierde: queda en estado 'pending' y se puede re-impulsar con
-  // action "retry". Si la tabla no existe (migración sin ejecutar), la
-  // entrega continúa con el comportamiento v2.3 y las respuestas 500
-  // indicarán retryable:false.
-  const recorded = await recordFailedDelivery(
-    serviceClient,
-    job,
-    claimed.notificationId,
-  );
+  // 6b2. El trabajo YA está registrado en la tabla duradera (lo hizo el
+  // envoltorio en la misma transacción que la reclamación): si algo
+  // falla después, el trabajo no se pierde: queda en estado 'pending'
+  // y se puede re-impulsar con action "retry" o con el re-impulso
+  // programado "retry_due". Por eso `recorded` es siempre true aquí.
+  const recorded = true;
 
   // 6c. Leer la notificación real y su contenido (remitente, título,
   // vista previa, tipo). Si no existe o es inválida, no enviar. Las

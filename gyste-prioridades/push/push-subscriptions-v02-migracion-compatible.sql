@@ -9,6 +9,16 @@
 -- el upsert de subscribe. Si una columna ya existe, el ADD COLUMN IF NOT
 -- EXISTS no hace nada. No borra filas ni políticas.
 --
+-- CORRECCIÓN v2.4.1 (2026-12-09): ChatGPT confirmó en el Supabase real
+-- que el device_id de la tabla existente es de tipo UUID, no TEXT. La
+-- versión anterior de esta migración lo añadía como texto si faltaba:
+-- queda corregido a uuid. Si la tabla real ya lo tiene como uuid (el
+-- caso confirmado), el ADD COLUMN no hace nada y el bloque de
+-- corrección de tipo tampoco. Si una ejecución anterior de esta
+-- migración lo creó como texto, el bloque DO lo pasa a uuid (la
+-- conversión exige valores UUID válidos; lo son por construcción,
+-- porque la función solo acepta deviceId con formato UUID).
+--
 -- ANTES DE EJECUTAR, confirmar el esquema real con:
 --   select column_name, data_type, is_nullable
 --     from information_schema.columns
@@ -20,13 +30,32 @@
 -- device_id, preview), esta migración la crea; si ya existe, no la toca.
 
 -- 1. Columnas que usa la función gyste-push-v2 v2.0 (si faltan, se crean).
+-- device_id es UUID (confirmado por ChatGPT en el Supabase real, v2.4.1).
 alter table public.gyste_push_subscriptions
   add column if not exists user_id uuid,
-  add column if not exists device_id text,
+  add column if not exists device_id uuid,
   add column if not exists endpoint text,
   add column if not exists p256dh text,
   add column if not exists auth text,
   add column if not exists preview boolean not null default true;
+
+-- 1b. Corrección de tipo idempotente (v2.4.1): si device_id ya existía
+-- como texto (p. ej. porque una versión anterior de esta migración lo
+-- creó así), pasarlo a uuid. Si ya es uuid, este bloque no hace nada.
+do $$
+begin
+  if exists (
+    select 1
+      from information_schema.columns
+     where table_schema = 'public'
+       and table_name = 'gyste_push_subscriptions'
+       and column_name = 'device_id'
+       and data_type = 'text'
+  ) then
+    alter table public.gyste_push_subscriptions
+      alter column device_id type uuid using device_id::uuid;
+  end if;
+end $$;
 
 -- 2. Una fila por usuario y dispositivo: el upsert de subscribe usa
 -- (user_id, device_id) como conflicto. Si ya existe un índice igual con

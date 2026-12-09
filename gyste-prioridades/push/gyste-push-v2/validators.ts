@@ -298,3 +298,159 @@ export function retryDelayMs(failedAttempts: number): number {
 export function isValidReceipt(noticeId: string, deviceId: string): boolean {
   return isValidUuid(noticeId) && isValidUuid(deviceId);
 }
+
+// ---- v2.4.1 (2026-12-09): correcciones de ChatGPT tras revisar la
+// v2.4 contra el Supabase real: (1) device_id es UUID (corrección en
+// los SQL, sin lógica aquí); (2) reclamación + registro en una sola
+// transacción (RPC gyste_push_claim_record_v1; aquí solo se clasifica
+// su error); (3) re-impulso programado (action "retry_due", protegida
+// por secreto) y comprobación de receipts antes de reenviar una
+// reclamación obsoleta. ----
+
+/**
+ * ¿Es válido el secreto de cron presentado en la cabecera x-cron-secret?
+ * Solo si hay un secreto CONFIGURADO (expected no vacío) y el presentado
+ * coincide exactamente. Sin secreto configurado, NADA es válido: la
+ * acción retry_due queda desactivada (index.ts responde 503 antes de
+ * llamar aquí). La comparación recorre siempre toda la cadena (tiempo
+ * aproximadamente constante) para no filtrar el secreto por tiempos.
+ */
+export function isValidCronSecret(
+  provided: string | null | undefined,
+  expected: string | null | undefined,
+): boolean {
+  if (!expected) return false;
+  if (!provided) return false;
+  if (provided.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < provided.length; i++) {
+    diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Clasifica el error del RPC envoltorio gyste_push_claim_record_v1:
+ * "missing_function" si el RPC no existe en Supabase (la migración
+ * push-claim-record-v01.sql no se ha ejecutado: PostgREST devuelve
+ * PGRST202; Postgres, el SQLSTATE 42883) u "other" para cualquier otro
+ * error. La distinción importa: sin el envoltorio, la función NO debe
+ * reclamar el trabajo sin atomicidad (responde 500
+ * deployment_incomplete); con cualquier otro error, la transacción del
+ * envoltorio se revirtió y el trabajo tampoco se consumió (500
+ * claim_failed). En ambos casos el trabajo sigue reclamable.
+ */
+export type ClaimRecordErrorKind = "missing_function" | "other";
+
+export function classifyClaimRecordError(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): ClaimRecordErrorKind {
+  if (!error) return "other";
+  const code = String(error.code ?? "");
+  if (code === "PGRST202" || code === "42883") return "missing_function";
+  const message = String(error.message ?? "").toLowerCase();
+  if (
+    message.includes("gyste_push_claim_record_v1") &&
+    (message.includes("could not find") ||
+      message.includes("does not exist") ||
+      message.includes("not found"))
+  ) {
+    return "missing_function";
+  }
+  return "other";
+}
+
+/**
+ * ¿Le toca ya el re-impulso a esta fila de gyste_push_failed_deliveries?
+ * Solo si está 'pending', no ha agotado los intentos
+ * (MAX_DELIVERY_ATTEMPTS) y su hora de reintento ya llegó
+ * (next_retry_at null = sin espera programada: le toca). Una fecha
+ * ilegible no bloquea el re-impulso (se trata como vencida): la fila la
+ * escribió la propia función y un dato corrupto no debe perder la
+ * notificación. Es la MISMA regla que aplica la consulta de index.ts;
+ * esta función pura la documenta y la prueba sin base de datos.
+ */
+export function isDueRetry(
+  row: {
+    status: string;
+    attempt_count: number;
+    next_retry_at: string | null;
+  },
+  nowMs: number,
+): boolean {
+  if (row.status !== "pending") return false;
+  if (row.attempt_count >= MAX_DELIVERY_ATTEMPTS) return false;
+  if (row.next_retry_at === null) return true;
+  const t = Date.parse(row.next_retry_at);
+  if (Number.isNaN(t)) return true;
+  return t <= nowMs;
+}
+
+/**
+ * Selecciona los trabajos vencidos de una lista de filas, en el orden
+ * en que deben procesarse (primero los de hora de reintento más antigua;
+ * los de next_retry_at null, los primeros; desempate por created_at) y
+ * con el límite de lote indicado. La usa action "retry_due" sobre las
+ * filas candidatas que lee de la tabla.
+ */
+export function selectDueJobs<
+  T extends {
+    status: string;
+    attempt_count: number;
+    next_retry_at: string | null;
+    created_at?: string;
+  },
+>(rows: T[], nowMs: number, limit: number): T[] {
+  const timeOf = (value: string | null | undefined): number => {
+    if (!value) return 0;
+    const t = Date.parse(value);
+    return Number.isNaN(t) ? 0 : t;
+  };
+  return rows
+    .filter((r) => isDueRetry(r, nowMs))
+    .sort((a, b) => {
+      const byRetry = timeOf(a.next_retry_at) - timeOf(b.next_retry_at);
+      if (byRetry !== 0) return byRetry;
+      return timeOf(a.created_at) - timeOf(b.created_at);
+    })
+    .slice(0, Math.max(limit, 0));
+}
+
+/**
+ * Ventana tras la cual una reclamación de envío en estado 'sending' se
+ * considera OBSOLETA (la función se cayó entre reclamar y marcar el
+ * resultado): 10 minutos, la misma que la caducidad del trabajo y la
+ * recuperación del RPC gyste_push_try_claim_send.
+ */
+export const STALE_SEND_CLAIM_MS = 600_000;
+
+export type ResendDecision = "proceed" | "skip_receipt_confirmed";
+
+/**
+ * Antes de reenviar a un dispositivo: ¿hay que saltárselo porque el
+ * teléfono YA confirmó la recepción? Solo en un caso muy concreto: la
+ * fila del registro de entregas está en 'sending' OBSOLETA (el proceso
+ * anterior se cayó después de enviar pero antes de marcar 'accepted')
+ * Y existe un receipt para (notification_id, device_id). Entonces el
+ * envío original SÍ llegó: index.ts marca la fila 'accepted' y no
+ * reenvía. En cualquier otro caso, "proceed": la reclamación atómica
+ * del RPC decide (si la fila ya es 'accepted', no se reenvía igualmente).
+ * NOTA: esta regla no cierra del todo la ventana de duplicados — si el
+ * proveedor aceptó pero el teléfono nunca confirmó (apagado, sin
+ * cobertura, SW sin el cambio de receipt), el reenvío puede duplicar;
+ * ver la documentación honesta en INSTRUCCIONES_PUSH.md §8.
+ */
+export function resendDecision(input: {
+  logStatus: string | null | undefined;
+  logSentAt: string | null | undefined;
+  receiptExists: boolean;
+  nowMs: number;
+}): ResendDecision {
+  if (input.logStatus !== "sending") return "proceed";
+  if (!input.receiptExists) return "proceed";
+  const t = input.logSentAt ? Date.parse(input.logSentAt) : NaN;
+  if (Number.isNaN(t)) return "proceed";
+  return input.nowMs - t > STALE_SEND_CLAIM_MS
+    ? "skip_receipt_confirmed"
+    : "proceed";
+}

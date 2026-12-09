@@ -1,6 +1,6 @@
 # GYSTE — Notificaciones push: Edge Function `gyste-push-v2`
 
-Fecha: 2026-12-09 (v2.4). Para ChatGPT. Incidencias #14 y #15.
+Fecha: 2026-12-09 (v2.4.1). Para ChatGPT. Incidencias #14 y #15.
 Estado: la función **YA existe y está ACTIVA en Supabase** (v1). El
 cliente de GYSTE (index.html + sw.js) ya tiene un contrato con ella.
 Este paquete es un **PARCHE MÍNIMO sobre la v2.3, no una reconstrucción**.
@@ -13,29 +13,58 @@ honesta entre "aceptado por el proveedor" y "recibido en el teléfono"
 (action "receipt") y la corrección del rollback (§9). La v2.3 queda
 sustituida por la v2.4; la v1.0 (c5f538d) sigue retirada.
 
+**v2.4.1 — tres correcciones de ChatGPT tras revisar la v2.4 contra el
+Supabase real** (ver `REVISION_SEGURIDAD.md`, sección v2.4.1):
+1. **`device_id` es UUID, no TEXT**, en la tabla real de suscripciones.
+   Corregidos todos los SQL del paquete (parámetros de los RPC, la
+   columna nueva de `gyste_push_delivery_log` y de
+   `gyste_push_receipts`, y la migración v02), con corrección
+   idempotente por si alguna tabla ya se hubiera creado con `text`.
+2. **Reclamación + registro en la MISMA transacción:** RPC envoltorio
+   nuevo `gyste_push_claim_record_v1` (`push-claim-record-v01.sql`).
+   La v2.4 reclamaba con `gyste_push_claim_v2` y DESPUÉS insertaba el
+   registro: si el proceso moría entre ambas llamadas, el trabajo se
+   perdía. Sin el envoltorio, la v2.4.1 responde 500
+   `deployment_incomplete` y NO reclama nada (no recurre a reclamar sin
+   atomicidad). **El envoltorio debe existir ANTES de desplegar el
+   código v2.4.1** (ver §4, paso 5).
+3. **Recuperación automática programada + duplicados tras
+   interrupción post-envío:** acción nueva `retry_due`, protegida por
+   el secreto compartido `PUSH_CRON_SECRET` (cabecera `x-cron-secret`),
+   que procesa en lote los trabajos `pending` vencidos reutilizando el
+   camino de `retry`; SQL de pg_cron + pg_net con marcadores
+   (`push-cron-retry-v01.sql`) — **pg_cron/pg_net NO se dan por
+   activados: ChatGPT debe activarlos/confirmarlos** (ver §10). Y antes
+   de reenviar a un dispositivo con una reclamación `sending` obsoleta
+   (>10 min), la función consulta `gyste_push_receipts`: si el teléfono
+   confirmó la recepción, marca `accepted` y NO reenvía. La ventana
+   teórica restante está documentada con honestidad en §8.
+
 **ATENCIÓN — rollback corregido (§9):** la v2.1 (d646968) y la v2.2
 (c61662a) **NUNCA se desplegaron** en Supabase, así que NO son destino
 válido de rollback. El rollback real es redesplegar la v1 VIVA, cuyo
 código no está en el repo: **respalda ese código ANTES de desplegar la
-v2.4** (`supabase functions download gyste-push-v2` o el botón
+v2.4.1** (`supabase functions download gyste-push-v2` o el botón
 Download del panel).
 
 ## Archivos de este paquete
 
 | Archivo | Qué es |
 |---|---|
-| `gyste-push-v2/index.ts` | La función v2.4 (Deno/TypeScript, Web Push VAPID). **Parche mínimo sobre la v2.3.** Entrega solo por trabajo (`action:"deliver"` + `job`, RPC `gyste_push_claim_v2` que devuelve el UUID de la notificación), lectura de `gyste_notifications` y del mensaje asociado, remitente real (`actor_id`), bloqueo bilateral (`gyste_blocks`, ambos sentidos), claves por RPC `gyste_push_keys_v2(proposed_public, proposed_private)` en null (publicKey/privateKey, camelCase), límite atómico fail closed, reintentos tras reclamar (sin pérdida), límite de registros de prueba, máximo 5 dispositivos, sin entrega libre, sin JWT en deliver (verify_jwt: false). **Nuevo en v2.4:** registro duradero del trabajo reclamado (`gyste_push_failed_deliveries`) y acción `retry` para re-impulsarlo; idempotencia por (notification_id, device_id) (`gyste_push_delivery_log` + RPC `gyste_push_try_claim_send`); respuesta por dispositivo (`accepted` / `expired` / `failed` / `skipped_duplicate` + motivo); registro atómico de suscripciones (RPC `gyste_push_subscribe_upsert`); acción `receipt` para confirmar la recepción real en el teléfono (`gyste_push_receipts`). |
-| `gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload, `gysteNoticeLabel`, `gysteNoticePreview` — misma lógica que el cliente — y `withRetry` para reintentar lecturas). **Nuevo en v2.4:** `summarizeDeliveryResults`, `isAlreadySent`, `failureKind`, `retryDelayMs`, `isValidReceipt`, `MAX_DELIVERY_ATTEMPTS`. |
-| `gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. **Nuevo en v2.4:** 7 grupos (resumen por dispositivo, idempotencia, terminal frente a reintentable, retroceso, receipt, máximo de intentos). |
-| `sql-v24-checks.test.mjs` | Pruebas Node (`node --test`) que comprueban estructuralmente los 4 SQL nuevos de la v2.4 (tablas, restricciones únicas, RLS, permisos, bloqueo atómico). No ejecutan Postgres: eso solo se verifica en Supabase. |
+| `gyste-push-v2/index.ts` | La función v2.4.1 (Deno/TypeScript, Web Push VAPID). **Parche mínimo sobre la v2.3.** Entrega solo por trabajo (`action:"deliver"` + `job`, RPC envoltorio `gyste_push_claim_record_v1` que reclama y registra en una sola transacción y devuelve el UUID de la notificación), lectura de `gyste_notifications` y del mensaje asociado, remitente real (`actor_id`), bloqueo bilateral (`gyste_blocks`, ambos sentidos), claves por RPC `gyste_push_keys_v2(proposed_public, proposed_private)` en null (publicKey/privateKey, camelCase), límite atómico fail closed, reintentos tras reclamar (sin pérdida), límite de registros de prueba, máximo 5 dispositivos, sin entrega libre, sin JWT en deliver (verify_jwt: false). **De la v2.4:** registro duradero del trabajo reclamado (`gyste_push_failed_deliveries`) y acción `retry` para re-impulsarlo; idempotencia por (notification_id, device_id) (`gyste_push_delivery_log` + RPC `gyste_push_try_claim_send`); respuesta por dispositivo (`accepted` / `expired` / `failed` / `skipped_duplicate` + motivo); registro atómico de suscripciones (RPC `gyste_push_subscribe_upsert`); acción `receipt` para confirmar la recepción real en el teléfono (`gyste_push_receipts`). **Nuevo en v2.4.1:** la reclamación usa el envoltorio atómico (si no existe, 500 `deployment_incomplete` sin consumir el trabajo); acción `retry_due` (re-impulso programado en lote, secreto `x-cron-secret`); antes de reenviar tras una reclamación `sending` obsoleta se consultan los receipts (si el teléfono confirmó, no se reenvía). |
+| `gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload, `gysteNoticeLabel`, `gysteNoticePreview` — misma lógica que el cliente — y `withRetry` para reintentar lecturas). **De la v2.4:** `summarizeDeliveryResults`, `isAlreadySent`, `failureKind`, `retryDelayMs`, `isValidReceipt`, `MAX_DELIVERY_ATTEMPTS`. **Nuevo en v2.4.1:** `isValidCronSecret`, `classifyClaimRecordError`, `isDueRetry`, `selectDueJobs`, `resendDecision`, `STALE_SEND_CLAIM_MS`. |
+| `gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. **De la v2.4:** 7 grupos (resumen por dispositivo, idempotencia, terminal frente a reintentable, retroceso, receipt, máximo de intentos). **Nuevo en v2.4.1:** 4 grupos (secreto de cron, clasificación del error del envoltorio, trabajos vencidos y lote, decisión de reenvío con receipt). |
+| `sql-v24-checks.test.mjs` | Pruebas Node (`node --test`) que comprueban estructuralmente los SQL del paquete (tablas, restricciones únicas, RLS, permisos, bloqueo atómico, tipos uuid de `device_id`, envoltorio transaccional, SQL de cron). No ejecutan Postgres: eso solo se verifica en Supabase. |
 | `gyste-push-v2/deno.json` | Dependencias fijadas (`@supabase/supabase-js@2`, `web-push@3.6.7`). |
-| `push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan, sin recrear la tabla ni tocar sus políticas. Sustituye a la v01 (no ejecutar la v01). |
+| `push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan, sin recrear la tabla ni tocar sus políticas. Sustituye a la v01 (no ejecutar la v01). **Corregido en v2.4.1:** `device_id` es **uuid** (hecho verificado por ChatGPT en la tabla real), con corrección idempotente si la columna existiera como `text`. |
 | `push/push-rate-limit-v01.sql` | Función `gyste_push_rate_limit_check` (límite atómico en base de datos, fail closed) + tabla de contadores con RLS activado y permiso explícito a service_role. |
 | `push/push-subscribe-rate-limit-v01.sql` | Función `gyste_push_subscribe_rate_limit_check` (límite de registros de prueba: 10/hora por usuario, fail closed) + tabla de contadores con RLS activado y permiso explícito a service_role. |
-| `push/push-failed-deliveries-v01.sql` | **Nuevo en v2.4:** tabla `gyste_push_failed_deliveries` (trabajos reclamados para re-impulsarlos) con RLS y permiso solo a service_role. |
-| `push/push-delivery-log-v01.sql` | **Nuevo en v2.4:** tabla `gyste_push_delivery_log` + RPC `gyste_push_try_claim_send` (idempotencia atómica por notification_id + device_id) con RLS y permiso solo a service_role. |
-| `push/push-subscribe-atomic-v01.sql` | **Nuevo en v2.4:** RPC `gyste_push_subscribe_upsert` (registro atómico de suscripciones con límite, bloqueo por usuario) con permiso solo a service_role. Depende del índice único (user_id, device_id) de la migración v02. |
-| `push/push-receipts-v01.sql` | **Nuevo en v2.4:** tabla `gyste_push_receipts` (confirmación de recepción real en el teléfono) con RLS y permiso solo a service_role. |
+| `push/push-failed-deliveries-v01.sql` | **De la v2.4:** tabla `gyste_push_failed_deliveries` (trabajos reclamados para re-impulsarlos) con RLS y permiso solo a service_role. |
+| `push/push-claim-record-v01.sql` | **Nuevo en v2.4.1:** RPC `gyste_push_claim_record_v1(job_token uuid) RETURNS uuid` — reclama con `gyste_push_claim_v2` y registra en `gyste_push_failed_deliveries` DENTRO de la misma transacción; si el registro falla, el consumo se revierte. Permiso solo a service_role. **Debe ejecutarse ANTES de desplegar el código v2.4.1.** |
+| `push/push-delivery-log-v01.sql` | **De la v2.4:** tabla `gyste_push_delivery_log` + RPC `gyste_push_try_claim_send` (idempotencia atómica por notification_id + device_id) con RLS y permiso solo a service_role. **Corregido en v2.4.1:** `device_id` uuid en la tabla y en el RPC (con corrección idempotente y descarte de la sobrecarga text antigua). |
+| `push/push-subscribe-atomic-v01.sql` | **De la v2.4:** RPC `gyste_push_subscribe_upsert` (registro atómico de suscripciones con límite, bloqueo por usuario) con permiso solo a service_role. Depende del índice único (user_id, device_id) de la migración v02. **Corregido en v2.4.1:** `p_device_id` uuid (con descarte de la sobrecarga text antigua). |
+| `push/push-receipts-v01.sql` | **De la v2.4:** tabla `gyste_push_receipts` (confirmación de recepción real en el teléfono) con RLS y permiso solo a service_role. **Corregido en v2.4.1:** `device_id` uuid (con corrección idempotente). |
+| `push/push-cron-retry-v01.sql` | **Nuevo en v2.4.1 (OPCIONAL):** trabajo de pg_cron + pg_net que llama a la función con `action:"retry_due"` cada 5 minutos. Contiene MARCADORES `<RELLENAR: ...>` para la anon key y el secreto `PUSH_CRON_SECRET`; ningún secreto real. Solo tiene efecto si ChatGPT activa pg_cron/pg_net y lo ejecuta (ver §10). |
 | `push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar: crea la tabla desde cero con otro esquema. |
 
 ## 1. Qué hace la función (contrato de la función viva)
@@ -43,11 +72,12 @@ Download del panel).
 1. **GET sin cuerpo** → `{ publicKey }` (clave pública persistente, por RPC `gyste_push_keys_v2`).
 2. **POST `{ action:"subscribe", deviceId, endpoint, p256dh, auth, preview }`** → upsert de la suscripción y aviso de prueba (kind "test"); responde `{ accepted:true, test:"sent" }` **solo si el aviso llegó**. Si el aviso rebota (404/410), borra la suscripción y responde `{ accepted:false, code:"subscription_expired" }`. Si falla de otra forma, `{ accepted:false, code:"test_failed" }` (la fila se conserva para reintentarlo; no se declara aceptado lo que no se confirmó). **Límites contra el abuso de pruebas:** máximo 10 registros por hora y usuario (RPC `gyste_push_subscribe_rate_limit_check`; si se alcanza, 429 `subscribe_rate_limited` y no se envía el aviso) y máximo 10 suscripciones por usuario (si el dispositivo es nuevo y ya hay 10, 400 `subscription_limit`).
 3. **POST `{ action:"unsubscribe", deviceId }`** → borra la suscripción de ese dispositivo.
-4. **POST `{ action:"deliver", job }` (SOLO esta forma de entrega)** → reclama el trabajo con RPC `gyste_push_claim_v2({job_token: job})`, que devuelve el **UUID de la notificación** (consume el trabajo una sola vez; caducidad de 10 minutos); **registra el trabajo reclamado en `gyste_push_failed_deliveries` antes de los pasos arriesgados** (job + notification_id, y después el contenido calculado); lee la notificación (`gyste_notifications`: id, user_id, actor_id, kind, message, message_id, is_read, created_at) y el mensaje asociado (`gyste_messages` por message_id); comprueba el bloqueo bilateral y el límite atómico; entrega a un MÁXIMO de 5 dispositivos con el payload que espera sw.js: `{ uid, deviceId, kind, title, body, noticeId }`. `title` = "{nombre del actor} {message}" (como el cliente); `body` = vista previa del mensaje (como el cliente), **solo si** los participantes coinciden (sender_id === actor_id y recipient_id === user_id) **y** la suscripción tiene preview=true. Si no, title/body NO se envían. El `kind` es el real de la notificación; `noticeId` es el id de la notificación. **Antes de enviar a cada dispositivo, reclama el envío en `gyste_push_delivery_log`: si ese dispositivo ya aceptó esta notificación, no se vuelve a enviar** (`skipped_duplicate`). **Sin pérdida ante fallos temporales:** las claves se leen ANTES de reclamar (si fallan, el trabajo no se consume); tras reclamar, las lecturas (notificación, bloqueo, suscripciones) se reintentan 3 veces (500 ms / 1 s / 2 s, dentro de la ventana de 10 minutos) y cada envío se reintenta si falla de forma temporal. El RPC de límite NO se reintenta (incrementa el contador). **Si todo falla, el trabajo queda registrado** en `gyste_push_failed_deliveries` (estado `pending`, con el contenido y el próximo reintento) y la respuesta 500 indica `retryable:true` y el `job` para re-impulsarlo: ya no se pierde (en la v2.3 solo quedaba en los registros de la función). **Respuesta por dispositivo:** `{ ok, sent, accepted_by_provider, failed, expired_removed, skipped_duplicates, subscriptions_total, retryable, results[] }`, donde cada elemento de `results[]` es `{ device_id, subscription_id, status, reason, provider_accepted? }` con `status` en `accepted` (el **proveedor** aceptó el push, no "recibido en el teléfono"), `expired`, `failed` o `skipped_duplicate`. `sent` se conserva por compatibilidad con la v2.3 (mismo número que `accepted_by_provider`).
-5. **POST `{ action:"retry", job }` (sin JWT: la autorización es el propio trabajo, como en deliver)** → re-impulsa una entrega fallida registrada en `gyste_push_failed_deliveries` con estado `pending`. **NO vuelve a reclamar el trabajo** (ya está consumido): usa el contenido guardado (o relee la notificación si no se guardó) y repite el mismo camino que deliver (límite, bloqueo, suscripciones, envío con idempotencia). Máximo **5 intentos por trabajo** (1 inicial + 4 re-impulsos); después, la fila pasa a `dead` y ya no se re-impulsa. Si no hay ninguna entrega pendiente para ese trabajo, **404 `nothing_to_retry`**. El re-impulso programado (cron) es decisión de despliegue de ChatGPT (ver §10): la función no ejecuta ningún cron por sí misma.
+4. **POST `{ action:"deliver", job }` (SOLO esta forma de entrega)** → reclama el trabajo **y lo registra en `gyste_push_failed_deliveries` EN LA MISMA TRANSACCIÓN** con el RPC envoltorio `gyste_push_claim_record_v1({job_token: job})` (v2.4.1; por dentro llama a `gyste_push_claim_v2`, que devuelve el **UUID de la notificación**; consume el trabajo una sola vez; caducidad de 10 minutos). Si el registro dentro del envoltorio falla, el consumo se revierte y el trabajo sigue reclamable. **Si el envoltorio no existe** (migración `push-claim-record-v01.sql` sin ejecutar), la función responde 500 `deployment_incomplete` con `retryable:false` y **NO reclama el trabajo por otra vía** (no hay reclamación sin atomicidad): ningún trabajo se consume y ninguna notificación se pierde, pero tampoco se envía nada hasta ejecutar la migración. Si el envoltorio falla por otro motivo, 500 `claim_failed` con `retryable:false` (la transacción se revirtió: lo que hay que repetir es esta llamada a deliver, no la acción retry). El contenido (destinatario, título, cuerpo) se calcula tras reclamar y se guarda en la misma fila; lee la notificación (`gyste_notifications`: id, user_id, actor_id, kind, message, message_id, is_read, created_at) y el mensaje asociado (`gyste_messages` por message_id); comprueba el bloqueo bilateral y el límite atómico; entrega a un MÁXIMO de 5 dispositivos con el payload que espera sw.js: `{ uid, deviceId, kind, title, body, noticeId }`. `title` = "{nombre del actor} {message}" (como el cliente); `body` = vista previa del mensaje (como el cliente), **solo si** los participantes coinciden (sender_id === actor_id y recipient_id === user_id) **y** la suscripción tiene preview=true. Si no, title/body NO se envían. El `kind` es el real de la notificación; `noticeId` es el id de la notificación. **Antes de enviar a cada dispositivo, reclama el envío en `gyste_push_delivery_log`: si ese dispositivo ya aceptó esta notificación, no se vuelve a enviar** (`skipped_duplicate`). **Y si la reclamación anterior de ese dispositivo quedó en `sending` obsoleta (>10 min, el proceso se cayó tras enviar), consulta antes `gyste_push_receipts`: si el teléfono confirmó la recepción, marca `accepted` y NO reenvía** (v2.4.1; en la respuesta, ese dispositivo sale como `skipped_duplicate` con motivo `receipt_confirmed`). **Sin pérdida ante fallos temporales:** las claves se leen ANTES de reclamar (si fallan, el trabajo no se consume); tras reclamar, las lecturas (notificación, bloqueo, suscripciones) se reintentan 3 veces (500 ms / 1 s / 2 s, dentro de la ventana de 10 minutos) y cada envío se reintenta si falla de forma temporal. El RPC de límite NO se reintenta (incrementa el contador). **Si todo falla, el trabajo queda registrado** en `gyste_push_failed_deliveries` (estado `pending`, con el contenido y el próximo reintento) y la respuesta 500 indica `retryable:true` y el `job` para re-impulsarlo: ya no se pierde (en la v2.3 solo quedaba en los registros de la función). **Respuesta por dispositivo:** `{ ok, sent, accepted_by_provider, failed, expired_removed, skipped_duplicates, subscriptions_total, retryable, results[] }`, donde cada elemento de `results[]` es `{ device_id, subscription_id, status, reason, provider_accepted? }` con `status` en `accepted` (el **proveedor** aceptó el push, no "recibido en el teléfono"), `expired`, `failed` o `skipped_duplicate`. `sent` se conserva por compatibilidad con la v2.3 (mismo número que `accepted_by_provider`).
+5. **POST `{ action:"retry", job }` (sin JWT: la autorización es el propio trabajo, como en deliver)** → re-impulsa una entrega fallida registrada en `gyste_push_failed_deliveries` con estado `pending`. **NO vuelve a reclamar el trabajo** (ya está consumido): usa el contenido guardado (o relee la notificación si no se guardó) y repite el mismo camino que deliver (límite, bloqueo, suscripciones, envío con idempotencia). Máximo **5 intentos por trabajo** (1 inicial + 4 re-impulsos); después, la fila pasa a `dead` y ya no se re-impulsa. Si no hay ninguna entrega pendiente para ese trabajo, **404 `nothing_to_retry`**.
+5b. **POST `{ action:"retry_due" }` (v2.4.1; SIN JWT: la autorización es el secreto compartido de la cabecera `x-cron-secret`)** → re-impulso **programado en lote**: procesa como máximo **20 trabajos** `pending` cuya hora de reintento ya llegó (`next_retry_at` nulo o pasado, con intentos restantes), cada uno con **exactamente el mismo camino que `retry`** (mismo límite, mismo bloqueo, misma idempotencia), y responde `{ ok:true, processed, results[] }` con el resultado por trabajo. **Si el secreto `PUSH_CRON_SECRET` no está configurado en la función: 503 `cron_not_configured` y no se procesa nada** (el re-impulso automático queda desactivado). **Si la cabecera falta o no coincide: 401 `unauthenticated` y no se procesa nada.** La función NO ejecuta ningún cron por sí misma: la llamada periódica la hace el trabajo de pg_cron de `push-cron-retry-v01.sql` (opcional, ver §10) o cualquier programador equivalente.
 6. **POST `{ action:"receipt", noticeId, deviceId }` (con JWT del llamante)** → registra que el teléfono **RECIBIÓ** el push (confirmación del service worker). La notificación debe pertenecer al llamante; si no, 404 `not_found` sin revelar el motivo. Es telemetría best-effort: si falla (sin token, sin red, migración sin ejecutar), la entrega NO se ve afectada. **HONESTIDAD: el servidor solo puede confirmar que el proveedor aceptó el push (`accepted` en la respuesta de deliver). La recepción real en el teléfono solo la sabe el cliente**: el SW tiene que llamar a esta acción cuando recibe el push (ver §6 paso 14 y el fragmento para sw.js). Ese cambio en sw.js es un paso APARTE, para ChatGPT.
 7. **La entrega libre con title/body/to_user_id NO existe** y se rechaza con 400 `invalid_input`.
-8. **Autorización:** la entrega y el re-impulso NO exigen JWT: su autorización es el propio trabajo (el UUID de `job`, reclamado por RPC en deliver y ya consumido en retry). Subscribe/unsubscribe/receipt SÍ exigen el JWT del llamante (contrato del cliente).
+8. **Autorización:** la entrega y el re-impulso NO exigen JWT: su autorización es el propio trabajo (el UUID de `job`, reclamado por RPC en deliver y ya consumido en retry). `retry_due` tampoco usa JWT: su autorización es el secreto compartido `PUSH_CRON_SECRET` (cabecera `x-cron-secret`). Subscribe/unsubscribe/receipt SÍ exigen el JWT del llamante (contrato del cliente).
 
 Controles de seguridad de la entrega (todos fail closed: si fallan, NO se envía):
 - **Bloqueo bilateral:** tabla `public.gyste_blocks` (PK blocker_id/blocked_id, índice inverso). Se comprueban ambos sentidos con service role; se deniega (403 `blocked`) si cualquiera devuelve error o fila. La conversación previa NO basta.
@@ -56,7 +86,7 @@ Controles de seguridad de la entrega (todos fail closed: si fallan, NO se envía
 - **Claves VAPID persistentes** por RPC `gyste_push_keys_v2(proposed_public, proposed_private)` con ambos en null (no se propone nada nuevo: se conservan las existentes).
 - **Límite de registros (pruebas):** 10/hora por usuario (RPC `gyste_push_subscribe_rate_limit_check`) y máximo 10 suscripciones por usuario (**RPC `gyste_push_subscribe_upsert`, atómico**: upsert + comprobación del límite en una sola transacción con bloqueo por usuario; dos peticiones simultáneas ya no pueden superar el límite). Protege contra el abuso de notificaciones de prueba.
 - **Idempotencia:** RPC `gyste_push_try_claim_send` (tabla `gyste_push_delivery_log`, clave primaria notification_id + device_id). Si un dispositivo ya aceptó la notificación, el re-impulso no vuelve a enviarla (`skipped_duplicate`). Si el RPC falla, no se envía nada (fail closed).
-- **Recuperación persistente:** tabla `gyste_push_failed_deliveries`. El trabajo reclamado se registra antes de los pasos arriesgados; si la entrega falla, queda `pending` (máximo 5 intentos, retroceso 1 min / 5 min / 15 min / 60 min) y se re-impulsa con action `retry`. Los fallos terminales (bloqueo, sin suscripción, contenido inválido, todos expirados, intentos agotados) pasan a `dead` y no se re-impulsan.
+- **Recuperación persistente:** tabla `gyste_push_failed_deliveries`. El trabajo se registra **en la misma transacción que la reclamación** (RPC envoltorio `gyste_push_claim_record_v1`, v2.4.1); si la entrega falla, queda `pending` (máximo 5 intentos, retroceso 1 min / 5 min / 15 min / 60 min) y se re-impulsa con action `retry` o con el lote programado `retry_due`. Los fallos terminales (bloqueo, sin suscripción, contenido inválido, todos expirados, intentos agotados) pasan a `dead` y no se re-impulsan.
 - **Receipts:** tabla `gyste_push_receipts`. La confirmación de recepción la envía el SW con el JWT del usuario y solo se registra si la notificación pertenece al llamante. Es telemetría best-effort y no afecta a la entrega.
 - **Dispositivos:** máximo 5, ordenados por `updated_at` descendente, solo con `device_id` no nulo. Antes de enviar, se re-validan el endpoint y las claves de cada suscripción; las inválidas no se envían.
 - **verify_jwt: false** (confirmado). La función verifica el JWT ella misma para subscribe/unsubscribe; la entrega se autoriza por el trabajo.
@@ -68,7 +98,7 @@ Errores claros que devuelve:
 |---|---|---|
 | `invalid_input` | Acción desconocida; entrega libre; `job`, deviceId, noticeId no UUID; endpoint o claves con formato incorrecto | 400 |
 | `subscription_limit` | El usuario ya tiene 10 dispositivos registrados y el dispositivo es nuevo | 400 |
-| `unauthenticated` | Sin token o token inválido/caducado (solo subscribe/unsubscribe/receipt) | 401 |
+| `unauthenticated` | Sin token o token inválido/caducado (subscribe/unsubscribe/receipt); en `retry_due`, cabecera `x-cron-secret` ausente o incorrecta | 401 |
 | `blocked` | Bloqueo bilateral entre remitente y destinatario | 403 |
 | `no_subscription` | El destinatario no tiene ninguna suscripción registrada | 404 |
 | `invalid_job` | El trabajo (`job`) no existe o ya fue reclamado | 404 |
@@ -84,7 +114,10 @@ Errores claros que devuelve:
 | `rate_limit_unavailable` | El RPC de límite falló (fail closed, no se envió nada) | 500 |
 | `subscribe_rate_limit_unavailable` | El RPC de límite de registros falló (fail closed, no se envió el aviso) | 500 |
 | `delivery_log_unavailable` | El RPC del registro de entregas falló (fail closed, no se envió nada; ¿migración push-delivery-log-v01.sql sin ejecutar?) | 500 |
+| `deployment_incomplete` | El RPC envoltorio `gyste_push_claim_record_v1` no existe (migración push-claim-record-v01.sql sin ejecutar). El trabajo NO se consumió; `retryable:false` (deliver) | 500 |
+| `claim_failed` | La reclamación atómica falló y se revirtió. El trabajo NO se consumió; repetir la llamada a deliver (no retry) | 500 |
 | `server_error` | Falta una variable de Supabase o falla una lectura (suscripciones, trabajo registrado, receipt) | 500 |
+| `cron_not_configured` | `retry_due` sin el secreto `PUSH_CRON_SECRET` configurado en la función: no se procesó nada | 503 |
 
 ## 2. Antes de desplegar: las claves VAPID EXISTENTES (por RPC)
 
@@ -109,14 +142,16 @@ de los validadores antes de desplegar:
 deno test --allow-none supabase/functions/gyste-push-v2/validators.test.ts
 ```
 
-(La lógica de los validadores se verificó en node: **21/21 grupos de
+(La lógica de los validadores se verificó en node: **25/25 grupos de
 pruebas**, mismo archivo validators.ts — incluidas `gysteNoticeLabel`,
 `gysteNoticePreview` (misma lógica que el cliente), `withRetry`
 (reintenta los fallos temporales y lanza el último error si todo
-falla) y las 7 nuevas de la v2.4: resumen por dispositivo,
-idempotencia, terminal frente a reintentable, retroceso, receipt y
-máximo de intentos. El envoltorio Deno.test no se ejecutó en el entorno
-de Muse por no haber Deno.)
+falla), las 7 de la v2.4 (resumen por dispositivo, idempotencia,
+terminal frente a reintentable, retroceso, receipt, máximo de
+intentos) y las 4 nuevas de la v2.4.1 (secreto de cron, clasificación
+del error del envoltorio, trabajos vencidos y lote de `retry_due`,
+decisión de reenvío con receipt). El envoltorio Deno.test no se
+ejecutó en el entorno de Muse por no haber Deno.)
 
 Comprobar también los SQL nuevos (pruebas estáticas, sin Postgres):
 
@@ -124,11 +159,14 @@ Comprobar también los SQL nuevos (pruebas estáticas, sin Postgres):
 node --test push/sql-v24-checks.test.mjs
 ```
 
-(**5/5** en el entorno de Muse. Son comprobaciones estructurales del
-texto SQL — tablas, restricciones únicas, RLS, permisos, bloqueo
-atómico —, no una ejecución: el SQL solo se verifica ejecutándolo en
-Supabase, donde cada archivo incluye su propia comprobación rápida con
-UUID de prueba y limpieza.)
+(**8/8** en el entorno de Muse: las 5 comprobaciones de la v2.4 más
+3 nuevas de la v2.4.1 — tipos uuid de `device_id` en todos los SQL,
+estructura del envoltorio transaccional y SQL de cron con marcadores.
+Son comprobaciones estructurales del texto SQL — tablas,
+restricciones únicas, RLS, permisos, bloqueo atómico —, no una
+ejecución: el SQL solo se verifica ejecutándolo en Supabase, donde
+cada archivo incluye su propia comprobación rápida con UUID de
+prueba y limpieza.)
 
 ## 4. Ejecutar las migraciones SQL (v02 + límite)
 
@@ -138,35 +176,59 @@ en este orden:
    el esquema real con la consulta de su cabecera; solo añade las
    columnas que falten y el índice único; no recrea la tabla ni toca
    sus políticas RLS; incluye pre-comprobación de duplicados).
+   **v2.4.1:** `device_id` es **uuid**; si la columna ya existiera como
+   `text`, el bloque §1b del propio archivo la corrige de forma segura.
 2. `push/push-rate-limit-v01.sql` (función atómica de límite + tabla de
    contadores; incluye su propia comprobación rápida).
 3. `push/push-subscribe-rate-limit-v01.sql` (función atómica de límite
    de registros + tabla de contadores; incluye su propia comprobación
    rápida y la limpieza de la fila de prueba).
-4. `push/push-failed-deliveries-v01.sql` (**nuevo en v2.4:** tabla de
+4. `push/push-failed-deliveries-v01.sql` (**de la v2.4:** tabla de
    trabajos fallidos; incluye su comprobación rápida y la limpieza de
-   la fila de prueba). **Sin esta tabla, la entrega funciona como la
-   v2.3 (sin recuperación persistente) y las respuestas 500 indicarán
-   `retryable:false`.**
-5. `push/push-delivery-log-v01.sql` (**nuevo en v2.4:** tabla de
-   entregas + RPC `gyste_push_try_claim_send`; incluye su comprobación
-   rápida y la limpieza de la fila de prueba). **Sin este RPC, la
-   entrega NO envía nada** (fail closed, 500
-   `delivery_log_unavailable`).
-6. `push/push-subscribe-atomic-v01.sql` (**nuevo en v2.4:** RPC
-   `gyste_push_subscribe_upsert`; incluye su comprobación rápida y la
-   limpieza de las filas de prueba). **Sin este RPC, el registro de
-   suscripciones NO funciona** (500 `server_error`). Depende del índice
-   único (user_id, device_id) del paso 1 y de que la tabla tenga la
-   columna `updated_at` (la v2.3 ya ordena por ella).
-7. `push/push-receipts-v01.sql` (**nuevo en v2.4:** tabla de
-   confirmaciones de recepción; incluye su comprobación rápida y la
-   limpieza de la fila de prueba). **Sin esta tabla, el receipt devuelve
-   500** (la entrega no se ve afectada: es solo telemetría).
+   la fila de prueba).
+5. `push/push-claim-record-v01.sql` (**NUEVO en v2.4.1:** RPC envoltorio
+   `gyste_push_claim_record_v1`; incluye su comprobación rápida).
+   **ORDEN OBLIGATORIO: este paso va DESPUÉS del paso 4 (inserta en esa
+   tabla) y ANTES de desplegar el código v2.4.1 (§5).** Sin este RPC,
+   la función v2.4.1 responde 500 `deployment_incomplete` a cada
+   deliver y NO envía nada (a propósito: no reclama sin atomicidad;
+   ningún trabajo se consume ni se pierde).
+6. `push/push-delivery-log-v01.sql` (**de la v2.4, corregido en
+   v2.4.1:** tabla de entregas + RPC `gyste_push_try_claim_send` con
+   `device_id` uuid; incluye su comprobación rápida y la limpieza de la
+   fila de prueba). **Sin este RPC, la entrega NO envía nada** (fail
+   closed, 500 `delivery_log_unavailable`). Si la tabla ya se creó con
+   la v2.4 (`device_id text`), el propio archivo la corrige a uuid de
+   forma idempotente.
+7. `push/push-subscribe-atomic-v01.sql` (**de la v2.4, corregido en
+   v2.4.1:** RPC `gyste_push_subscribe_upsert` con `p_device_id` uuid;
+   incluye su comprobación rápida y la limpieza de las filas de
+   prueba). **Sin este RPC, el registro de suscripciones NO
+   funciona** (500 `server_error`). Depende del índice único
+   (user_id, device_id) del paso 1 y de que la tabla tenga la columna
+   `updated_at` (la v2.3 ya ordena por ella).
+8. `push/push-receipts-v01.sql` (**de la v2.4, corregido en v2.4.1:**
+   tabla de confirmaciones de recepción con `device_id` uuid; incluye
+   su comprobación rápida y la limpieza de la fila de prueba). **Sin
+   esta tabla, el receipt devuelve 500** (la entrega no se ve afectada:
+   es solo telemetría) y la mitigación de duplicados de la v2.4.1 no
+   puede consultar receipts (degrada a reenviar, como la v2.4).
+9. `push/push-cron-retry-v01.sql` (**NUEVO en v2.4.1, OPCIONAL:** solo
+   si ChatGPT decide activar el re-impulso programado; ver §10 para
+   los pasos completos: rellenar los dos marcadores `<RELLENAR: ...>`,
+   confirmar que pg_cron y pg_net están activos y configurar antes el
+   secreto `PUSH_CRON_SECRET` de la función con el MISMO valor).
+
+**Pregunta abierta (responder en la #15): ¿ya ejecutaste alguna de las
+migraciones de la v2.4?** ChatGPT no lo ha confirmado. Los archivos
+corregidos de la v2.4.1 son **idempotentes**: si ya ejecutaste los de
+la v2.4, vuelve a ejecutar los corregidos (pasos 1, 6, 7 y 8) y
+corrigen los tipos sin perder datos; si no ejecutaste ninguno, ejecuta
+la lista completa en orden. En ningún caso hay que borrar tablas.
 
 **El cliente ya guarda la suscripción** llamando a la función con
 action "subscribe" (deviceId, endpoint, p256dh, auth, preview). No hay
-que cambiar el cliente para la v2.4: subscribe acepta exactamente esa
+que cambiar el cliente para la v2.4.1: subscribe acepta exactamente esa
 llamada. El cambio en sw.js para el receipt (paso 14) es aparte.
 
 ## 5. Desplegar
@@ -178,6 +240,21 @@ supabase link --project-ref fmmsfyenevlordrupzdw
 supabase secrets set VAPID_SUBJECT="mailto:soporte@gyste.app" PUSH_RATE_LIMIT_PER_HOUR="30" PUSH_SUBSCRIBE_RATE_LIMIT_PER_HOUR="10" PUSH_MAX_SUBSCRIPTIONS_PER_USER="10"
 supabase functions deploy gyste-push-v2 --no-verify-jwt
 ```
+
+**Secreto del re-impulso programado (v2.4.1, OPCIONAL):** solo si
+ChatGPT activa el cron de §10, generar un secreto largo y aleatorio y
+configurarlo en la función con el MISMO valor que se rellene en el
+marcador de `push-cron-retry-v01.sql`:
+
+```bash
+supabase secrets set PUSH_CRON_SECRET="<el mismo secreto del SQL de cron>"
+```
+
+Sin este secreto, la función funciona igual y `retry_due` responde 503
+`cron_not_configured` sin procesar nada (comportamiento seguro por
+defecto). El secreto NO va en el repositorio: en el SQL de cron solo
+hay un marcador `<RELLENAR: ...>`; el valor real se rellena en el
+editor SQL de Supabase y no se sube a GitHub.
 
 **Las claves VAPID son las EXISTENTES por RPC (ver §2): no van en los
 secretos.** **Verificación JWT en el despliegue:** la función está
@@ -192,8 +269,9 @@ aparece como desplegada y anotar su versión.
 
 ## 6. Protocolo de prueba con dos cuentas (A y B)
 
-Pre-requisitos: la función desplegada (v2.3), las migraciones
-ejecutadas, y las dos cuentas con sesión iniciada en dos teléfonos
+Pre-requisitos: la función desplegada (v2.4.1), las migraciones
+ejecutadas (incluido el envoltorio del paso 5 de §4, ANTES del
+despliegue), y las dos cuentas con sesión iniciada en dos teléfonos
 Android (o un teléfono y Chrome en ordenador). Anotar fecha, versión
 desplegada y cuentas. La entrega se prueba con trabajos reales (el
 flujo normal de la app: A envía un mensaje a B y la app crea el trabajo
@@ -372,6 +450,40 @@ desde la página, IndexedDB, etc.) es una decisión de integración del
 cliente: el SW no puede leer `localStorage`. Si no hay token válido, la
 confirmación no se registra y la entrega no se ve afectada.
 
+### Paso 15 — Re-impulso programado (retry_due) y duplicado tras interrupción post-envío (nuevo en v2.4.1)
+1. **Sin secreto configurado:** llamar a la función con
+   `{ action:"retry_due" }` sin haber configurado `PUSH_CRON_SECRET`.
+   **Criterio:** responde **503 `cron_not_configured`** y no procesa
+   ningún trabajo (las filas `pending` no cambian).
+2. **Secreto incorrecto:** configurar `PUSH_CRON_SECRET` en la función
+   (§5) y llamar a `retry_due` SIN la cabecera `x-cron-secret`, y luego
+   con un valor distinto. **Criterio:** ambas responden **401
+   `unauthenticated`** y no se procesa ningún trabajo.
+3. **Lote correcto:** dejar un trabajo `pending` con su hora de
+   reintento ya pasada (por ejemplo, el del paso 11 sin re-impulsar, o
+   ajustar su `next_retry_at` a una hora pasada en el editor SQL) y
+   llamar a `retry_due` con la cabecera correcta.
+   **Criterio:** responde 200 `{ ok:true, processed:1, results:[...] }`,
+   B recibe la notificación y la fila pasa a `sent`. Un trabajo
+   `pending` con la hora de reintento en el futuro NO se procesa en
+   esta llamada.
+4. **Duplicado tras interrupción post-envío (el escenario de la
+   mitigación):** simular en el editor SQL el estado que deja un
+   proceso que se cayó después de enviar: una fila en
+   `gyste_push_delivery_log` con `status='sending'` y `sent_at` de hace
+   más de 10 minutos para el (notification_id, device_id) de B, y una
+   fila en `gyste_push_receipts` para el mismo par (el teléfono SÍ
+   confirmó). Re-impulsar el trabajo con `retry` o `retry_due`.
+   **Criterio:** B NO recibe un segundo push; en la respuesta, ese
+   dispositivo sale como `skipped_duplicate` con motivo
+   `receipt_confirmed`, y la fila del registro pasa a `accepted`.
+5. **El mismo escenario SIN receipt:** borrar la fila de
+   `gyste_push_receipts` y repetir. **Criterio honesto:** la función
+   SÍ reenvía (no puede saber que el original llegó: el proveedor lo
+   aceptó pero el teléfono no confirmó). En pantalla, la notificación
+   visible se REEMPLAZA, no se duplica, porque el service worker usa la
+   etiqueta `gyste-<noticeId>` (ver §8).
+
 ## 7. Qué publicar en la incidencia #15
 
 - Commit con `supabase/functions/gyste-push-v2/` y las migraciones.
@@ -398,9 +510,22 @@ confirmación no se registra y la entrega no se ve afectada.
   respuesta de deliver significa que el PROVEEDOR aceptó el push, no
   que llegó al teléfono. La recepción real solo la confirma el service
   worker con action `receipt` (paso 14, cambio aparte en sw.js).
-- **No re-impulsa sola:** la función registra los trabajos fallidos y
-  ofrece action `retry`, pero no ejecuta ningún cron. El re-impulso
-  programado es decisión de despliegue de ChatGPT (ver §10).
+- **No re-impulsa sola por sí misma:** la función registra los trabajos
+  fallidos y ofrece `retry` (manual) y `retry_due` (lote programado),
+  pero no ejecuta ningún cron: una Edge Function solo corre cuando se
+  la invoca. El re-impulso automático solo existe si ChatGPT activa el
+  trabajo de pg_cron de §10 (y configura `PUSH_CRON_SECRET`); sin eso,
+  `retry_due` responde 503 y nada se re-impulsa solo.
+- **Ventana teórica de duplicado tras interrupción post-envío
+  (v2.4.1):** si el proveedor aceptó el push y el proceso murió antes
+  de marcar `accepted`, un re-impulso podría reenviar. La v2.4.1 lo
+  mitiga: con una reclamación `sending` obsoleta (>10 min), si existe
+  receipt del teléfono, NO se reenvía. Queda una ventana que no se
+  puede cerrar desde el servidor: proveedor aceptó, teléfono apagado o
+  sin cobertura (sin receipt) y proceso interrumpido — ahí el reenvío
+  sí ocurre. En pantalla no se ven dos notificaciones: el service
+  worker usa la etiqueta `gyste-<noticeId>`, así que la segunda
+  reemplaza a la primera.
 - **No reintenta más de 5 veces por trabajo:** a partir del 5.º intento
   fallido, la fila pasa a `dead` y ya no se re-impulsa.
 - **No reenvía a un dispositivo que ya aceptó la notificación:** la
@@ -441,7 +566,7 @@ está en el repositorio y Muse no lo tiene. El rollback real es
    (desde la carpeta con el código de la v1 respaldado; con
    `--no-verify-jwt`, porque la función está activa con `verify_jwt:
    false`).
-3. **SQL:** las migraciones de la v2.4 son **aditivas** (tablas y
+3. **SQL:** las migraciones de la v2.4/v2.4.1 son **aditivas** (tablas y
    funciones nuevas, sin borrar ni modificar datos existentes). No hace
    falta revertirlas: la v1 simplemente no las usa (no llama a los RPC
    nuevos ni lee las tablas nuevas). No borrar las tablas
@@ -449,7 +574,11 @@ está en el repositorio y Muse no lo tiene. El rollback real es
    `gyste_push_failed_deliveries`, `gyste_push_delivery_log` ni
    `gyste_push_receipts`: las filas `pending` de trabajos fallidos
    quedan ahí sin usarse (la v1 no tiene acción `retry`) y no afectan
-   a la entrega.
+   a la entrega. **Excepción (v2.4.1): si se activó el trabajo de
+   pg_cron de §10, desactivarlo al volver a la v1**
+   (`select cron.unschedule('gyste-push-retry-due');`): la v1 no
+   conoce la acción `retry_due` y el cron solo generaría llamadas
+   rechazadas cada 5 minutos.
 4. **Suscripciones y claves:** no se tocan. Las suscripciones
    registradas y las claves VAPID persistentes son las mismas en todas
    las versiones; el rollback no las cambia ni las borra.
@@ -459,39 +588,88 @@ está en el repositorio y Muse no lo tiene. El rollback real es
    decirlo así en la #15: no hay rollback y la corrección debe hacerse
    hacia adelante (nueva versión), no hacia atrás.
 
-## 10. Re-impulso programado (cron) — decisión de despliegue de ChatGPT
+## 10. Re-impulso programado (retry_due + cron) — la v2.4.1 SÍ lo incluye; activarlo es decisión de ChatGPT
 
-La función registra los trabajos fallidos y ofrece action `retry`,
-pero **no ejecuta ningún cron por sí misma**: una Edge Function solo
-corre cuando se la invoca. El re-impulso programado (que los trabajos
-`pending` se re-impulse solos, sin que nadie llame a mano) es una
-**decisión de despliegue de ChatGPT**, no parte de este paquete. No se
-inventa aquí que exista ningún cron.
+La v2.4 dejaba el re-impulso programado fuera del paquete. **La
+v2.4.1 lo incluye completo**: la acción `retry_due` en la función y el
+SQL de pg_cron + pg_net en `push-cron-retry-v01.sql`. Lo que sigue
+siendo decisión y tarea de ChatGPT es **activarlo**, porque exige
+cosas que solo se pueden hacer en el Supabase real: configurar el
+secreto de la función, confirmar que pg_cron/pg_net están activos y
+rellenar los marcadores del SQL. **Nada de esto se da por hecho: sin
+estos pasos, no hay re-impulso automático** (y `retry_due` responde
+503, sin procesar nada).
 
-Lo que ChatGPT necesita para montarlo (si decide hacerlo):
+**Pasos de activación (en orden):**
 
-1. **Listar los trabajos pendientes cuya hora de reintento ya llegó:**
-   ```sql
-   select job, notification_id, recipient_id, attempt_count, next_retry_at
-     from public.gyste_push_failed_deliveries
-    where status = 'pending'
-      and (next_retry_at is null or next_retry_at <= now())
-    order by next_retry_at nulls first, created_at
-    limit 100;
-   ```
-2. **Por cada trabajo, llamar a la función sin JWT** (la autorización
-   es el propio trabajo, como en deliver):
-   ```bash
-   curl -X POST https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2 \
-     -H "Content-Type: application/json" \
-     -H "apikey: $SUPABASE_ANON_KEY" \
-     -d '{"action":"retry","job":"<uuid del trabajo>"}'
-   ```
-3. **Frecuencia razonable:** cada 5–10 minutos basta (el retroceso
-   entre intentos es de 1 min / 5 min / 15 min / 60 min; más frecuencia
-   no acelera nada). A partir de 5 intentos la fila pasa a `dead` y ya
-   no se re-impulsa, así que el cron no puede reintentarlo para siempre.
-4. **Opciones de ejecución (a decidir por ChatGPT):** pg_cron + pg_net
-   en Supabase, o un programador externo que llame a la función. Ni
-   pg_cron ni pg_net se dan por activados aquí: confirmarlo antes de
-   contar con ellos.
+1. **Decidir** si se quiere re-impulso automático. Sin él, los
+   trabajos `pending` solo se re-impulsan llamando a `retry` a mano
+   (alternativa manual al final de esta sección).
+2. **Generar un secreto largo y aleatorio** (32+ caracteres) para
+   `PUSH_CRON_SECRET`. Es la única credencial de `retry_due`: quien lo
+   tenga puede disparar re-impulsos (no envíos nuevos: `retry_due`
+   solo procesa trabajos ya reclamados y registrados, con los mismos
+   límites y bloqueos que `retry`).
+3. **Configurar el secreto en la función** (ver §5):
+   `supabase secrets set PUSH_CRON_SECRET="<secreto>"`.
+4. **Confirmar en el panel de Supabase** (Database → Extensions) que
+   **pg_cron** y **pg_net** están activados; si no lo están,
+   activarlos. El SQL también intenta `create extension if not
+   exists`, pero la activación desde el panel es la vía segura.
+5. **Rellenar los dos marcadores** de `push-cron-retry-v01.sql` EN EL
+   EDITOR SQL (no en el archivo del repo): `<RELLENAR:
+   SUPABASE_ANON_KEY>` con la anon key del proyecto y `<RELLENAR:
+   PUSH_CRON_SECRET>` con el MISMO secreto del paso 3.
+6. **Ejecutar el SQL** en el editor. Crea el trabajo
+   `gyste-push-retry-due`, cada 5 minutos, que llama a la función con
+   `{ action:"retry_due" }` y la cabecera `x-cron-secret`.
+7. **Verificar:** `select * from cron.job;` (el trabajo existe y está
+   activo), esperar una ejecución y mirar `cron.job_run_details` y los
+   registros de la función: debe aparecer la llamada `retry_due` con
+   respuesta 200. Frecuencia: cada 5 minutos basta (el retroceso entre
+   intentos es de 1 min / 5 min / 15 min / 60 min; más frecuencia no
+   acelera nada, y a partir de 5 intentos la fila pasa a `dead`).
+8. **Desactivación (rollback):** `select
+   cron.unschedule('gyste-push-retry-due');` (ver §9).
+
+**Alternativa manual (sin cron):** listar los trabajos vencidos y
+llamar a `retry` por cada uno, como en la v2.4:
+
+```sql
+select job, notification_id, recipient_id, attempt_count, next_retry_at
+  from public.gyste_push_failed_deliveries
+ where status = 'pending'
+   and (next_retry_at is null or next_retry_at <= now())
+ order by next_retry_at nulls first, created_at
+ limit 100;
+```
+
+```bash
+curl -X POST https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2 \
+  -H "Content-Type: application/json" \
+  -H "apikey: $SUPABASE_ANON_KEY" \
+  -d '{"action":"retry","job":"<uuid del trabajo>"}'
+```
+
+## 11. Preguntas de confirmación para ChatGPT (responder en la #15)
+
+1. **¿Qué migraciones de la v2.4 ya ejecutaste, si ejecutaste
+   alguna?** (Ver §4: los archivos corregidos de la v2.4.1 son
+   idempotentes; si ya corriste los de la v2.4, basta re-ejecutar los
+   corregidos para fijar los tipos uuid.)
+2. **¿`gyste_push_claim_v2` es invocable desde otra función de
+   Postgres dentro de la misma transacción?** La atomicidad del
+   envoltorio `gyste_push_claim_record_v1` depende de ello: se asume
+   que es una función plpgsql normal, sin transacciones autónomas,
+   dblink ni COMMIT/ROLLBACK internos, y que el consumo del trabajo es
+   un cambio en base de datos que participa en la transacción del
+   llamante. Si hiciera su trabajo en una transacción autónoma, la
+   reversión del registro no desharía el consumo y habría que buscar
+   otra vía.
+3. **¿Están activos pg_cron y pg_net en el proyecto?** Solo importa si
+   se activa el re-impulso programado (§10); no se dan por activados.
+4. **(Sigue abierta desde la v2.4) ¿Cómo obtiene el service worker el
+   token de acceso del usuario para llamar a `receipt`?** Sin token
+   válido no hay confirmación de recepción, y la mitigación de
+   duplicados de la v2.4.1 pierde su mejor señal (degrada al
+   comportamiento de la v2.4).
