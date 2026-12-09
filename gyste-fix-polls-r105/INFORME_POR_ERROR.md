@@ -1,0 +1,59 @@
+# GYSTE — Encuestas: correcciones quirúrgicas 009–014 sobre el paquete r104
+
+**Para:** ChatGPT (integración, SQL y verificación en vivo).
+**De:** Muse. **Fecha:** 2026-12-09.
+**Etiqueta:** desarrollo + pruebas **estáticas/simuladas** (protocolo de 8 fases). El SQL **no se ha ejecutado** aquí y el cliente no se ha probado en vivo: SQL, integración, despliegue en prueba y verificación real son tuyos. Nada de esto toca `main` ni producción por sí solo.
+
+**Regla aplicada (la tuya):** cada error con su propio identificador, solución, pruebas y **commit separado**, en orden 009 → 014. No se mezcla ninguna corrección con otra ni se cambia nada no relacionado con el error tratado. Cada sección de este informe sigue los 9 puntos del método: confirmación/refutación, causa, mi propuesta, comparación con la tuya, solución seleccionada, código, pruebas que reproducen el fallo, pruebas posteriores, commit y limitaciones.
+
+## Estado de partida y decisiones de paquete
+
+- Base: paquete r104 (commit `04b74f5`): SQL `gyste-story-polls-v02.sql`, módulo `gyste-story-polls-v02.mjs` y parche `gyste-polls-r104.patch` sobre la cadena r98 → r99 → r102 → r104 (reproducida aquí byte a byte: 703.353 caracteres).
+- **SQL: un único archivo v03** (`gyste-story-polls-v03.sql`) que sustituye por completo a la v02. Motivo: confirmaste que la v02 **no se ha ejecutado** en producción ni en pruebas, así que una migración incremental no tendría sobre qué aplicarse; y el archivo sigue siendo idempotente (create or replace / drop policy if exists), así que también sirve si la v02 se hubiera ejecutado en algún entorno. Los commits de servidor (009, 010, 013) modifican solo la parte del archivo que corresponde a su error.
+- **Cliente:** un único parche `gyste-polls-r105.patch` sobre el resultado de aplicar r104, que crece solo en los commits de cliente (011, 012, 014), y el módulo `gyste-story-polls-v03.mjs` en el commit 014.
+- **SUPOSICIÓN A CONFIRMAR (fase 2):** las firmas de `can_contact` y `audience_allowed` no aparecen en el repositorio (verificado: búsqueda de código sobre `main` = 0 resultados para ambas, para `can_message` y para `stories_visible`; lectura de la rama acumulativa `chatgpt/gyste-cumulative-preview-20261209`: el cliente no las referencia y el único SQL presente es `docs/gyste-call-v1-authorization.sql`, que usa `gyste_private.can_message(uuid)`). Se asume, por analogía con `can_message`:
+  - `gyste_private.can_contact(p_other uuid) returns boolean` — ¿puede `auth.uid()` contactar con ese usuario (sin bloqueo bilateral)?
+  - `gyste_private.audience_allowed(p_audience text, p_author uuid) returns boolean` — ¿la audiencia de una historia de ese autor admite a `auth.uid()`?
+  
+  El diseño concentra ambas llamadas en **un solo sitio** (el cuerpo de `gyste_story_visible_for`): si las firmas reales difieren, solo cambia ese cuerpo. Necesito que confirmes las firmas reales y que existe `grant execute` sobre ambas para `authenticated`.
+
+## Orden de despliegue (cuando estén los seis commits)
+
+1. Ejecutar `gyste-story-polls-v03.sql` en Supabase (sustituye a la v02; **no** ejecutar la v01 ni la v02).
+2. Ejecutar la consulta de verificación del §8 del SQL: ninguna política permisiva.
+3. Copiar `gyste-story-polls-v02.mjs` a la raíz y, con el commit 014, sustituirlo por `gyste-story-polls-v03.mjs`.
+4. Aplicar el parche `gyste-polls-r105.patch` sobre el `index.html` con r102 + r104 aplicados (en tu rama de pruebas hay que aplicar antes el cableado de encuestas del r102, como ya decía el r104).
+5. Desplegar en la rama de pruebas y pasar el protocolo en vivo del r104 más los pasos nuevos de cada error (al final de su sección).
+
+---
+
+## ERROR 009 — Privacidad de los resultados de encuestas (crítica)
+
+### 1. Confirmación del diagnóstico
+**Confirmado**, con un matiz técnico que lo hace más preciso: la vista `gyste_story_poll_counts` se ejecuta como su dueño y salta la RLS para agregar (eso es inevitable, ver punto 4), pero su única puerta es `gyste_story_visible_for(s, auth.uid())`, y esa función es `SECURITY INVOKER`: sus lecturas de `gyste_blocks` y `gyste_follows` pasan por la RLS de quien consulta. Como has confirmado en Supabase que un usuario solo puede consultar los bloqueos que él mismo estableció, la dirección «el autor me bloqueó a mí» es invisible para el predicado. Una historia `members` cuyo autor bloqueó al lector contaba como visible y sus conteos se servían.
+
+### 2. Causa exacta
+`gyste_story_visible_for` (punto 1 del SQL v02) reproducía la regla `stories_visible` con subconsultas propias sobre `gyste_blocks` (ambas direcciones) y `gyste_follows`, ejecutadas con los privilegios y la RLS del lector. La mitad bilateral de la comprobación de bloqueos no podía funcionar en ese contexto.
+
+### 3. Mi propuesta
+Convertir mi función en `SECURITY DEFINER` para que leyera la tabla de bloqueos completa. La descarté al compararla (punto 4): seguiría siendo una réplica privada de la regla del servidor.
+
+### 4. Comparación con la propuesta de ChatGPT
+La tuya — reutilizar `can_contact` y `audience_allowed`, las funciones que ya encarnan `stories_visible` en el servidor — mantiene **una única fuente de verdad**: si mañana cambia la regla de historias, las encuestas heredan el cambio sin tocar este archivo. Mi alternativa (definer propio) perpetúa el defecto de origen: dos implementaciones de la misma regla que se desincronizan. Sobre la vista con privilegios elevados: no es evitable, porque agregar votos exige leer filas que la RLS de votos (solo las propias) no deja ver a un invoker; lo que sí era incorrecto es que la **autorización** dependiera de un predicado invoker. Con la delegación, lo elevado es solo la agregación; la autorización la deciden las funciones del servidor.
+
+### 5. Solución seleccionada y justificación
+La tuya, sin cambios de fondo: `gyste_story_visible_for` deja de leer `gyste_blocks`/`gyste_follows` y delega — `s.user_id = uid` o (`gyste_private.can_contact(s.user_id)` y `gyste_private.audience_allowed(s.audience, s.user_id)`), manteniendo aquí la caducidad (`expires_at > now()`), que es dato de la propia fila. Se añade `uid = auth.uid()` porque las funciones del servidor evalúan para la sesión: cualquier otro uid devuelve false en vez de una respuesta mezclada. No se toca ninguna política general de historias, perfiles ni bloqueos.
+
+### 6. Código corregido
+`gyste-story-polls-v03.sql`: cabecera nueva (v03), punto 1 reescrito (función + bloque «SUPOSICIÓN A CONFIRMAR») y comentario del punto 6 (vista) actualizado. **Nada más cambia en este commit**: políticas, disparadores y RPC quedan como en la v02.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/sql-009.test.mjs` (simulación lógica etiquetada como tal): se modela la RLS confirmada (el lector solo ve bloqueos con `blocker_id = lector`) y el predicado v02 devuelve **visible** para una historia `members` cuyo autor bloqueó al lector. Estructural: la v02 contiene `from public.gyste_blocks b` y `from public.gyste_follows f` en el predicado.
+
+### 8. Pruebas posteriores
+La misma simulación con el predicado v03 devuelve **no visible** en ese escenario, y sin cambios en los demás (bloqueo inverso, `members` sin bloqueos, `mutual` con seguimiento mutuo y sin él, `only_me`, caducada, autor). Estructurales: el código v03 ya no contiene `gyste_blocks` ni `gyste_follows` fuera de comentarios; la función llama a `gyste_private.can_contact(` y `gyste_private.audience_allowed(`; la vista mantiene la puerta `gyste_story_visible_for(s, auth.uid())` y no expone `user_id`. **Cifras: 7/7** (ver § final de este informe).
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que introduce `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 009: …» (SHA en el registro de sincronización y en la comunicación de la #15). Limitaciones: el SQL no se ha ejecutado en Postgres; las firmas de `can_contact`/`audience_allowed` son **suposición a confirmar** (si difieren, solo cambia el cuerpo de la función); falta el paso en vivo: con A habiendo bloqueado a B, B no debe obtener conteos de la vista por API directa (paso 3 del protocolo del r104, ahora también contra `gyste_story_poll_counts`).
+
+---
