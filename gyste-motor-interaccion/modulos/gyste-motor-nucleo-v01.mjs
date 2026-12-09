@@ -139,6 +139,9 @@ const PATRONES_ENTRADA_PROHIBIDA =
 // responde con el aviso de seguridad y ese contenido NO se guarda en
 // la memoria de conversación (ver procesarEvento).
 const PATRONES_DATO_COMPARTIDO = [
+  /\b(?:otp|pin|c[oó]digo(?: de (?:verificaci[oó]n|seguridad|acceso))?|verification code|security code|access code|token|api[_ -]?key)\b\s*(?:(?:es|is)\s*|[:=]\s*)[\w-]{3,}/i,
+  /\b(?:bearer)\s+[A-Za-z0-9._-]{12,}/i,
+  /\b(?:mi|my)\s+(?:contrase[nñ]a|password|clave|pin|otp|c[oó]digo|token)\b\s*(?:[:=]|es\b|is\b)\s*\S+/i,
   /\b(mi|my)\s+(contraseña|password|clave|correo|e-?mail|teléfono|telefono|móvil|movil|phone)\b[^.]{0,30}?\b(es|:|=)/i,
   /\b(contraseña|password)\s*[:=]\s*\S+/i,
   /\b(te|le)\s+(doy|paso|mando|dejo)\s+(mi\s+)?(contraseña|password|clave|correo|teléfono)/i,
@@ -162,6 +165,9 @@ export function moderarEntrada(texto) {
 }
 
 const REGLAS_SALIDA = [
+  ["enlace_externo", /(?:https?:\/\/|www\.)/i],
+  ["solicitud_credenciales_en", /\b(?:send|give|tell|share|enter|type|provide|reveal|submit)\b[^.!?]{0,80}\b(?:password|passcode|otp|pin|verification code|security code|email|phone number|bank details|token|api key)\b/i],
+  ["solicitud_credenciales_extra", /\b(?:dime|dame|env[ií]ame|p[aá]same|escribe|comparte|introduce|facilita|indica)\b[^.!?]{0,80}\b(?:pin|otp|token|c[oó]digo|contrase[nñ]a|clave|correo|tel[eé]fono|tarjeta|iban|dni)\b/i],
   ["insulto", /\b(idiota|imbécil|estúpido|gilipollas|mierda|puta|puto)\b/i],
   ["odio", /(odio a (los|las)\b|muerte a (los|las)\b)/i],
   ["promesa_medica", /(te curo|te sanará|cura el cáncer|garantizo que (te )?(cures|curas|sanarás)|deja (tu|la) medicación)/i],
@@ -378,6 +384,7 @@ export async function procesarEvento(estado, evento, deps = {}) {
       texto = TEXTO_SEGURO_DATOS[idioma] || TEXTO_SEGURO_DATOS.es;
       origen = ORIGEN_FALLBACK;
       motivoExtra = modEntrada.motivo;
+      noGuardarTurnoUsuario = true;
     } else if (esPreguntaNaturaleza(evento.texto || "")) {
       // h) REGLA DURA: honestidad sobre la naturaleza, con prioridad
       // sobre el modelo y el resto del fallback.
@@ -422,6 +429,7 @@ export async function procesarEvento(estado, evento, deps = {}) {
       personalidad, mensaje: "", idioma, turnosPrevios: 0,
     });
     texto = seguro.texto;
+    if (!moderarSalida(texto).ok) texto = idioma === "en" ? "I cannot help with that request." : "No puedo ayudar con esa solicitud.";
     origen = ORIGEN_FALLBACK;
     motivoExtra = "moderacion_salida:" + modSalida.violaciones.join(",");
   }
