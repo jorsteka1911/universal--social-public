@@ -673,3 +673,34 @@ curl -X POST https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2
    válido no hay confirmación de recepción, y la mitigación de
    duplicados de la v2.4.1 pierde su mejor señal (degrada al
    comportamiento de la v2.4).
+
+---
+
+## v2.5 (2026-12-09, Misión 1) — receipt conectado al SW + invitaciones de llamada
+
+La función de esta carpeta es ahora la **v2.5** (sobre la v2.4.1, sin
+tocar nada de ella). La entrega completa, con el formato obligatorio
+y el protocolo de verificación, vive en
+`gyste-mision1-push-llamadas/INSTRUCCIONES_CHATGPT.md`. Resumen:
+
+- La pregunta abierta 4 de arriba queda **resuelta por diseño**: el
+  service worker NO obtiene el JWT de nadie. Al entregar, la función
+  genera vales HMAC de alcance limitado **por (notificación,
+  dispositivo, estado)** con el secreto nuevo `PUSH_RECEIPT_SECRET`,
+  que viajan en el payload; el SW los presenta en `receipt`. Antes de
+  registrar se exige: vale válido y no caducado, fila del delivery-log
+  en `accepted`, suscripción activa del destinatario y — si la
+  suscripción registró la clave pública del dispositivo
+  (`push-subscriptions-device-key-v01.sql`, en la carpeta de la
+  misión) — la **firma ECDSA del dispositivo** (prueba de posesión).
+- `gyste_push_receipts` gana `opened_at` y `via`
+  (`push-receipts-v02.sql`, en la carpeta de la misión): cuatro
+  estados distinguibles (enviado / aceptado por el proveedor /
+  recibido / abierto).
+- Invitaciones de llamada (kind `call`) con GYSTE cerrado: tabla
+  persistida `gyste_call_invites` con estado y caducidad única
+  (`push-call-invites-v01.sql`, en la carpeta de la misión), `sw.js`
+  nuevo y parche de cliente en la carpeta de la misión.
+- ⚠️ Fusión con la v2.4.2 (ERROR 002): si esa corrección llega
+  después, su diff (solo secciones `retry`/`retry_due`) se aplica
+  sobre este `index.ts` v2.5; la v2.5 no toca esas secciones.

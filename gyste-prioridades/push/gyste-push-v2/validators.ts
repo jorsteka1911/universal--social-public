@@ -158,6 +158,26 @@ export async function withRetry<T>(
  * title/body: el SW muestra entonces el texto genérico ("Tienes actividad
  * nueva. Abre GYSTE para consultarla.") y el contenido del mensaje nunca
  * sale del servidor hacia ese dispositivo.
+ *
+ * v2.5 (Misión 1) — campos opcionales nuevos:
+ * - receiptTokens: tokens de confirmación de alcance limitado (ver
+ *   createReceiptToken), UNO POR ESTADO ({ received, opened }). Viajan
+ *   SOLO en el payload del push (cifrado de extremo a extremo por Web
+ *   Push hacia la suscripción del dispositivo): son la credencial que
+ *   el SW presenta para confirmar ese estado de ESTA notificación en
+ *   ESTE dispositivo. No son un JWT ni dan acceso a nada más.
+ * - from: uid del actor, como dato de ENRUTADO para la tabla blanca de
+ *   destinos del SW (ERROR 007): en kind "message" permite abrir esa
+ *   conversación. No es contenido de mensaje. En kind "call" el actor
+ *   viaja dentro de call.from.
+ * - call: metadatos de invitación de llamada (kind "call"). Son datos
+ *   de ENRUTADO (qué llamada abrir al tocar el aviso), no contenido de
+ *   mensajes: viajan aunque preview sea false, para que el SW pueda
+ *   abrir la llamada correcta. El NOMBRE de quien llama solo viaja en
+ *   title, y title sigue gobernado por preview como siempre.
+ * NUNCA se incluye una URL de destino libre: el SW resuelve el destino
+ * contra su tabla blanca de destinos internos a partir de kind y de
+ * estos identificadores (ERROR 007).
  */
 export function buildPushPayload(input: {
   uid: string;
@@ -167,6 +187,14 @@ export function buildPushPayload(input: {
   title?: string;
   body?: string;
   preview: boolean;
+  receiptTokens?: { received: string; opened: string };
+  from?: string;
+  call?: {
+    callId: string;
+    from: string;
+    video: boolean;
+    expiresAt: number;
+  };
 }): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     uid: input.uid,
@@ -178,6 +206,9 @@ export function buildPushPayload(input: {
     if (input.title !== undefined) payload.title = input.title;
     if (input.body !== undefined) payload.body = input.body;
   }
+  if (input.receiptTokens) payload.receiptTokens = input.receiptTokens;
+  if (input.from) payload.from = input.from;
+  if (input.call) payload.call = input.call;
   return payload;
 }
 
@@ -269,6 +300,13 @@ const TERMINAL_FAILURE_CODES = new Set([
   "schema_mismatch",
   "invalid_job",
   "max_attempts_reached",
+  // v2.5: la invitación de llamada ya caducó cuando se iba a entregar;
+  // reimpulsarla no sirve (la llamada ya no existe).
+  "call_expired",
+  // v2.5 (ERROR 004): la invitación persistida ya no está vigente
+  // (aceptada, rechazada, cancelada o marcada caducada en el servidor)
+  // cuando se iba a entregar; tampoco sirve reimpulsarla.
+  "call_not_live",
 ]);
 
 export function failureKind(code: string): FailureKind {
@@ -453,4 +491,338 @@ export function resendDecision(input: {
   return input.nowMs - t > STALE_SEND_CLAIM_MS
     ? "skip_receipt_confirmed"
     : "proceed";
+}
+
+// ---- v2.5 (2026-12-09, Misión 1 de ChatGPT): confirmación de
+// recepción REAL sin JWT en el service worker, con un token de alcance
+// limitado por (notificación, dispositivo), y estados de recepción
+// distinguidos (recibido / abierto). ----
+
+/**
+ * Vida del token de confirmación: 24 horas, ni más ni menos. Es la
+ * misma que el TTL con el que se envían los push (24 h): un token más
+ * corto caducaría antes de que un push almacenado por el proveedor
+ * (teléfono apagado) llegara al dispositivo, y la confirmación sería
+ * imposible precisamente en el caso que más importa distinguir. La
+ * protección no descansa en la brevedad sino en el alcance (ver el
+ * modelo de amenazas en INSTRUCCIONES_CHATGPT.md de la Misión 1): el
+ * token solo confirma un estado de una notificación en un
+ * dispositivo, la máquina de estados del servidor solo avanza y cada
+ * transición se registra una sola vez, y el impacto máximo de un
+ * token robado es un falso "recibido/abierto" de UNA notificación,
+ * sin acceso a datos ni capacidad de envío.
+ */
+export const RECEIPT_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToBytesStrict(value: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return base64UrlToBytes(value);
+}
+
+async function receiptHmacKey(secret: string): Promise<CryptoKey> {
+  return await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+function receiptTokenMessage(
+  noticeId: string,
+  deviceId: string,
+  kind: ReceiptKind,
+  expSeconds: number,
+): string {
+  // Mensaje firmado: dominio + versión + el par (notificación,
+  // dispositivo) + el ESTADO que confirma + la caducidad. Un token NO
+  // sirve para otra notificación, otro dispositivo, OTRO ESTADO ni
+  // otra caducidad: cambiar cualquier campo invalida la firma
+  // (ERROR 008: el vale de "received" no puede registrar un "opened").
+  return "gyste-receipt-v1\n" + noticeId + "\n" + deviceId + "\n" + kind +
+    "\n" + String(expSeconds);
+}
+
+/**
+ * Crea el token de confirmación de alcance limitado para UNA
+ * notificación en UN dispositivo y UN estado ("received" u "opened":
+ * se genera un token POR ESTADO; el de un estado no sirve para el
+ * otro). Formato: "v1.<exp>.<firma base64url>" (HMAC-SHA256 con el
+ * secreto PUSH_RECEIPT_SECRET de la función).
+ * Alcance exacto: presentar este token solo autoriza a registrar ESE
+ * estado de (noticeId, deviceId). No identifica al usuario ante
+ * ninguna otra operación, no es un JWT y no abre ninguna otra acción
+ * de la función. Sin secreto configurado devuelve null (la entrega
+ * sigue; simplemente no hay confirmación por token).
+ */
+export async function createReceiptToken(
+  secret: string | null | undefined,
+  noticeId: string,
+  deviceId: string,
+  kind: ReceiptKind,
+  nowSeconds: number,
+  ttlSeconds: number = RECEIPT_TOKEN_TTL_SECONDS,
+): Promise<string | null> {
+  if (!secret) return null;
+  if (!isValidUuid(noticeId) || !isValidUuid(deviceId)) return null;
+  if (!isValidReceiptKind(kind)) return null;
+  const exp = Math.floor(nowSeconds) + Math.max(60, Math.floor(ttlSeconds));
+  const key = await receiptHmacKey(secret);
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(receiptTokenMessage(noticeId, deviceId, kind, exp)),
+  );
+  return "v1." + exp + "." + bytesToBase64Url(new Uint8Array(signature));
+}
+
+export type ReceiptTokenVerdict =
+  | "ok"
+  | "not_configured"
+  | "malformed"
+  | "expired"
+  | "bad_signature";
+
+/**
+ * Verifica un token de confirmación presentado por el service worker
+ * para registrar el estado `kind`. Comprueba, en orden: que haya
+ * secreto configurado, el formato, la caducidad y la firma HMAC sobre
+ * (noticeId, deviceId, kind) PRESENTADOS (no sobre los que el llamante
+ * diga que deberían ser: si el token se creó para otra notificación,
+ * otro dispositivo u otro estado, la firma no coincide y se rechaza).
+ * La comparación de la firma la hace crypto.subtle.verify (tiempo
+ * constante en la plataforma).
+ */
+export async function verifyReceiptToken(
+  secret: string | null | undefined,
+  token: string | null | undefined,
+  noticeId: string,
+  deviceId: string,
+  kind: ReceiptKind,
+  nowSeconds: number,
+): Promise<ReceiptTokenVerdict> {
+  if (!secret) return "not_configured";
+  if (!token || typeof token !== "string") return "malformed";
+  if (!isValidReceiptKind(kind)) return "malformed";
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts[0] !== "v1") return "malformed";
+  const exp = Number(parts[1]);
+  if (!Number.isSafeInteger(exp) || exp <= 0) return "malformed";
+  const signature = base64UrlToBytesStrict(parts[2]);
+  if (!signature || signature.length !== 32) return "malformed";
+  if (exp <= Math.floor(nowSeconds)) return "expired";
+  if (!isValidUuid(noticeId) || !isValidUuid(deviceId)) return "malformed";
+  const key = await receiptHmacKey(secret);
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    signature,
+    new TextEncoder().encode(receiptTokenMessage(noticeId, deviceId, kind, exp)),
+  );
+  return valid ? "ok" : "bad_signature";
+}
+
+/**
+ * Tipos de confirmación que acepta la acción "receipt": "received" (el
+ * SW mostró la notificación: el push LLEGÓ al dispositivo) y "opened"
+ * (el usuario la tocó). Son los dos estados que solo el dispositivo
+ * conoce; los otros dos estados del ciclo (enviado y aceptado por el
+ * proveedor) los registra el servidor en gyste_push_delivery_log.
+ */
+export type ReceiptKind = "received" | "opened";
+
+export function isValidReceiptKind(value: unknown): value is ReceiptKind {
+  return value === "received" || value === "opened";
+}
+
+export type ReceiptRowState = {
+  received_at: string | null;
+  opened_at: string | null;
+};
+
+/**
+ * Fusiona una confirmación nueva con el estado guardado de
+ * (noticeId, deviceId), sin duplicar ni retroceder:
+ * - "received" con received_at ya puesto → duplicado (sin cambios).
+ * - "opened" con opened_at ya puesto → duplicado (sin cambios).
+ * - "opened" sin fila previa → crea el estado con received_at Y
+ *   opened_at a la misma hora (abrir implica que llegó; el SW envía
+ *   "received" antes, pero si esa confirmación se perdió, la apertura
+ *   no debe quedar sin registrar).
+ * - "received" sobre una fila que solo tenía "opened" (no debería
+ *   pasar) → completa received_at sin tocar opened_at.
+ * Devuelve el estado resultante y si la confirmación era un duplicado.
+ * Es la regla que aplica index.ts al hacer el upsert; esta función
+ * pura la documenta y la prueba sin base de datos.
+ */
+export function mergeReceipt(
+  existing: ReceiptRowState | null,
+  kind: ReceiptKind,
+  nowIso: string,
+): { state: ReceiptRowState; duplicate: boolean } {
+  const state: ReceiptRowState = {
+    received_at: existing?.received_at ?? null,
+    opened_at: existing?.opened_at ?? null,
+  };
+  if (kind === "received") {
+    if (state.received_at) return { state, duplicate: true };
+    state.received_at = nowIso;
+    return { state, duplicate: false };
+  }
+  // kind === "opened"
+  if (state.opened_at) return { state, duplicate: true };
+  state.opened_at = nowIso;
+  if (!state.received_at) state.received_at = nowIso;
+  return { state, duplicate: false };
+}
+
+/**
+ * Estado global de una notificación en un dispositivo, a partir de lo
+ * que el servidor tiene guardado. Los CUATRO estados que pide la
+ * Misión 1, en orden:
+ *   "sent"                 → hay intento de envío registrado
+ *                            (gyste_push_delivery_log en 'sending', o
+ *                            el trabajo de entrega existe);
+ *   "accepted_by_provider" → el proveedor push aceptó el envío
+ *                            (delivery_log en 'accepted');
+ *   "received"             → el dispositivo confirmó la recepción
+ *                            (gyste_push_receipts.received_at);
+ *   "opened"               → el usuario tocó la notificación
+ *                            (gyste_push_receipts.opened_at).
+ * La función devuelve el estado MÁS AVANZADO demostrable con los datos
+ * dados ("unknown" si no hay ningún dato). No inventa estados: sin
+ * receipt del dispositivo, nunca devuelve "received" ni "opened".
+ */
+export type DeliveryState =
+  | "unknown"
+  | "sent"
+  | "accepted_by_provider"
+  | "received"
+  | "opened";
+
+export function deliveryState(input: {
+  logStatus: string | null | undefined;
+  receipt: ReceiptRowState | null | undefined;
+}): DeliveryState {
+  if (input.receipt?.opened_at) return "opened";
+  if (input.receipt?.received_at) return "received";
+  if (input.logStatus === "accepted") return "accepted_by_provider";
+  if (input.logStatus === "sending" || input.logStatus === "expired") {
+    return "sent";
+  }
+  return "unknown";
+}
+
+/**
+ * ── Prueba de posesión del dispositivo (Misión 1, ERROR 003) ────────
+ *
+ * El vale HMAC anterior demuestra que el SERVIDOR emitió la
+ * confirmación para (notificación, dispositivo), pero un vale copiado
+ * podría presentarlo otro teléfono: el UUID del dispositivo no es una
+ * prueba de posesión. Por eso, al suscribirse, el cliente genera un
+ * par de claves ECDSA P-256 con WebCrypto cuya clave PRIVADA es NO
+ * extraíble y queda guardada en el IndexedDB del navegador (la maneja
+ * el service worker); la clave PÚBLICA (formato SPKI, base64url) viaja
+ * con la suscripción y el servidor la guarda junto a ella
+ * (gyste_push_subscriptions.device_public_key).
+ *
+ * Cada confirmación por vale lleva además una firma del dispositivo
+ * sobre el mensaje EXACTO:
+ *     "gyste-device-v1\n<noticeId>\n<estado>\n<instante ms>"
+ * verificable contra la pública guardada. Un vale robado sin la clave
+ * privada NO puede producir esa firma: eso es la prueba de posesión.
+ *
+ * Niveles (sin bloquear a nadie):
+ *  - Si la suscripción tiene clave pública registrada, la firma es
+ *    OBLIGATORIA: sin ella o inválida, la confirmación se rechaza.
+ *  - Si no la tiene (navegador sin WebCrypto al suscribirse, o
+ *    suscripción anterior a esta versión), se acepta el vale solo y
+ *    queda registrado con un nivel menor ("token" en vez de
+ *    "token+device" en la columna de auditoría `via`).
+ *  - La firma lleva su propio instante: fuera de una ventana de
+ *    ±DEVICE_SIG_WINDOW_MS se rechaza como reutilización antigua. La
+ *    máquina de estados (mergeReceipt) hace el resto: aunque una
+ *    firma válida se repitiera, registraría el mismo estado una vez.
+ */
+export const DEVICE_SIG_WINDOW_MS = 10 * 60 * 1000;
+
+export function deviceSignatureMessage(
+  noticeId: string,
+  kind: ReceiptKind,
+  timestampMs: number,
+): string {
+  return `gyste-device-v1\n${noticeId}\n${kind}\n${timestampMs}`;
+}
+
+/** Una clave pública ECDSA P-256 en SPKI ocupa 91 bytes. */
+export function isValidDevicePublicKey(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 100 || value.length > 140) {
+    return false;
+  }
+  const bytes = base64UrlToBytesStrict(value);
+  return bytes !== null && bytes.length === 91;
+}
+
+export type DeviceProofVerdict =
+  | "ok" // firma válida y dentro de la ventana
+  | "missing" // no se presentó firma/instante
+  | "malformed" // formato imposible (clave, firma o instante)
+  | "stale" // instante fuera de la ventana (posible reutilización)
+  | "bad_signature"; // la firma no corresponde a la clave del dispositivo
+
+export async function verifyDeviceSignature(input: {
+  publicKeySpkiB64Url: string;
+  signatureB64Url: string | null | undefined;
+  noticeId: string;
+  kind: ReceiptKind;
+  timestampMs: number | null | undefined;
+  nowMs: number;
+}): Promise<DeviceProofVerdict> {
+  if (
+    input.signatureB64Url == null || input.timestampMs == null
+  ) {
+    return "missing";
+  }
+  if (
+    !isValidDevicePublicKey(input.publicKeySpkiB64Url) ||
+    !Number.isFinite(input.timestampMs)
+  ) {
+    return "malformed";
+  }
+  if (
+    Math.abs(input.nowMs - input.timestampMs) > DEVICE_SIG_WINDOW_MS
+  ) {
+    return "stale";
+  }
+  const signature = base64UrlToBytesStrict(input.signatureB64Url);
+  const spki = base64UrlToBytesStrict(input.publicKeySpkiB64Url);
+  if (!signature || !spki) return "malformed";
+  try {
+    const key = await crypto.subtle.importKey(
+      "spki",
+      spki as BufferSource,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    );
+    const message = new TextEncoder().encode(
+      deviceSignatureMessage(input.noticeId, input.kind, input.timestampMs),
+    );
+    const valid = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature as BufferSource,
+      message,
+    );
+    return valid ? "ok" : "bad_signature";
+  } catch {
+    return "malformed";
+  }
 }

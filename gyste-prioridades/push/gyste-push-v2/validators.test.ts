@@ -31,6 +31,17 @@ import {
   selectDueJobs,
   resendDecision,
   STALE_SEND_CLAIM_MS,
+  // v2.5 (Misión 1)
+  createReceiptToken,
+  verifyReceiptToken,
+  isValidReceiptKind,
+  mergeReceipt,
+  deliveryState,
+  RECEIPT_TOKEN_TTL_SECONDS,
+  verifyDeviceSignature,
+  deviceSignatureMessage,
+  isValidDevicePublicKey,
+  DEVICE_SIG_WINDOW_MS,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -454,5 +465,202 @@ Deno.test("v2.4.1 resendDecision: receipt + reclamación obsoleta = no reenviar"
   assertEquals(
     resendDecision({ logStatus: "sending", logSentAt: "no-es-una-fecha", receiptExists: true, nowMs: now }),
     "proceed",
+  );
+});
+
+// ---- v2.5 (Misión 1): tokens de confirmación por (notificación,
+// dispositivo, estado), fusión de estados y máquina de 4 estados. ----
+
+const SECRET = "secreto-de-prueba-largo-y-aleatorio-0123456789";
+const NID = "11111111-1111-4111-8111-111111111111";
+const DID = "22222222-2222-4222-8222-222222222222";
+const NOW_S = 1_700_000_000;
+
+Deno.test("v2.5 createReceiptToken/verifyReceiptToken: ida y vuelta por estado", async () => {
+  const tReceived = await createReceiptToken(SECRET, NID, DID, "received", NOW_S);
+  const tOpened = await createReceiptToken(SECRET, NID, DID, "opened", NOW_S);
+  assertEquals(typeof tReceived, "string");
+  assertEquals(typeof tOpened, "string");
+  assertEquals(tReceived === tOpened, false); // un token por estado
+  assertEquals(await verifyReceiptToken(SECRET, tReceived, NID, DID, "received", NOW_S + 60), "ok");
+  assertEquals(await verifyReceiptToken(SECRET, tOpened, NID, DID, "opened", NOW_S + 60), "ok");
+  // TTL por defecto: 24 h (RECEIPT_TOKEN_TTL_SECONDS), como el TTL del push.
+  assertEquals(RECEIPT_TOKEN_TTL_SECONDS, 86400);
+  const exp = Number((tReceived as string).split(".")[1]);
+  assertEquals(exp, NOW_S + 86400);
+});
+
+Deno.test("v2.5 verifyReceiptToken: NEGATIVAS — manipulación de identificadores y de estado", async () => {
+  const t = await createReceiptToken(SECRET, NID, DID, "received", NOW_S);
+  const otherNotice = "33333333-3333-4333-8333-333333333333";
+  const otherDevice = "44444444-4444-4444-8444-444444444444";
+  // Token de OTRA notificación o de OTRO dispositivo: firma no coincide.
+  assertEquals(await verifyReceiptToken(SECRET, t, otherNotice, DID, "received", NOW_S + 60), "bad_signature");
+  assertEquals(await verifyReceiptToken(SECRET, t, NID, otherDevice, "received", NOW_S + 60), "bad_signature");
+  // El vale de "received" NO puede registrar "opened" (ERROR 008).
+  assertEquals(await verifyReceiptToken(SECRET, t, NID, DID, "opened", NOW_S + 60), "bad_signature");
+  // Firma alterada (último carácter cambiado).
+  const parts = (t as string).split(".");
+  const forged = parts[0] + "." + parts[1] + "." + parts[2].slice(0, -1) + (parts[2].endsWith("A") ? "B" : "A");
+  assertEquals(await verifyReceiptToken(SECRET, forged, NID, DID, "received", NOW_S + 60), "bad_signature");
+  // Caducidad manipulada (exp extendido a mano): la firma cubre el exp.
+  const forgedExp = parts[0] + "." + (NOW_S + 999999) + "." + parts[2];
+  assertEquals(await verifyReceiptToken(SECRET, forgedExp, NID, DID, "received", NOW_S + 60), "bad_signature");
+  // Secreto distinto.
+  assertEquals(await verifyReceiptToken("otro-secreto", t, NID, DID, "received", NOW_S + 60), "bad_signature");
+});
+
+Deno.test("v2.5 verifyReceiptToken: caducidad, formato y secreto no configurado", async () => {
+  const t = await createReceiptToken(SECRET, NID, DID, "received", NOW_S, 3600);
+  assertEquals(await verifyReceiptToken(SECRET, t, NID, DID, "received", NOW_S + 3599), "ok");
+  assertEquals(await verifyReceiptToken(SECRET, t, NID, DID, "received", NOW_S + 3600), "expired");
+  assertEquals(await verifyReceiptToken(SECRET, "basura", NID, DID, "received", NOW_S), "malformed");
+  assertEquals(await verifyReceiptToken(SECRET, "", NID, DID, "received", NOW_S), "malformed");
+  assertEquals(await verifyReceiptToken(SECRET, null, NID, DID, "received", NOW_S), "malformed");
+  assertEquals(await verifyReceiptToken(SECRET, t, "no-uuid", DID, "received", NOW_S), "malformed");
+  assertEquals(await verifyReceiptToken("", t, NID, DID, "received", NOW_S), "not_configured");
+  assertEquals(await createReceiptToken("", NID, DID, "received", NOW_S), null);
+  assertEquals(await createReceiptToken(SECRET, "no-uuid", DID, "received", NOW_S), null);
+});
+
+Deno.test("v2.5 mergeReceipt: transiciones solo hacia adelante, una sola vez, sin duplicados", () => {
+  const t1 = "2026-12-09T10:00:00.000Z";
+  const t2 = "2026-12-09T10:05:00.000Z";
+  const t3 = "2026-12-09T10:10:00.000Z";
+  // received primero: crea el estado.
+  const r1 = mergeReceipt(null, "received", t1);
+  assertEquals(r1, { state: { received_at: t1, opened_at: null }, duplicate: false });
+  // Repetir el mismo estado con el mismo vale: idempotente e inocuo
+  // (no cambia la hora registrada).
+  const r2 = mergeReceipt(r1.state, "received", t2);
+  assertEquals(r2, { state: { received_at: t1, opened_at: null }, duplicate: true });
+  // opened después: avanza, conserva received_at.
+  const r3 = mergeReceipt(r2.state, "opened", t2);
+  assertEquals(r3, { state: { received_at: t1, opened_at: t2 }, duplicate: false });
+  // opened otra vez: duplicado inocuo.
+  const r4 = mergeReceipt(r3.state, "opened", t3);
+  assertEquals(r4, { state: { received_at: t1, opened_at: t2 }, duplicate: true });
+  // Un "received" tardío tras "opened" no retrocede nada.
+  const r5 = mergeReceipt(r3.state, "received", t3);
+  assertEquals(r5.state, { received_at: t1, opened_at: t2 });
+  assertEquals(r5.duplicate, true);
+  // opened sin received previo (la confirmación de recepción se
+  // perdió): implica recibido a la misma hora, no queda sin registrar.
+  const r6 = mergeReceipt(null, "opened", t1);
+  assertEquals(r6, { state: { received_at: t1, opened_at: t1 }, duplicate: false });
+});
+
+Deno.test("v2.5 deliveryState: los cuatro estados, sin inventar recepción", () => {
+  assertEquals(deliveryState({ logStatus: null, receipt: null }), "unknown");
+  assertEquals(deliveryState({ logStatus: "sending", receipt: null }), "sent");
+  assertEquals(deliveryState({ logStatus: "accepted", receipt: null }), "accepted_by_provider");
+  // Sin receipt del dispositivo NUNCA se afirma "received"/"opened".
+  assertEquals(
+    deliveryState({ logStatus: "accepted", receipt: { received_at: "2026-12-09T10:00:00.000Z", opened_at: null } }),
+    "received",
+  );
+  assertEquals(
+    deliveryState({ logStatus: "accepted", receipt: { received_at: "2026-12-09T10:00:00.000Z", opened_at: "2026-12-09T10:01:00.000Z" } }),
+    "opened",
+  );
+});
+
+Deno.test("v2.5 buildPushPayload: tokens por estado, from de enrutado y llamada sin URL libre", () => {
+  const base = { uid: NID, deviceId: DID, kind: "call", noticeId: NID, preview: false };
+  const p = buildPushPayload({
+    ...base,
+    receiptTokens: { received: "tok-r", opened: "tok-o" },
+    call: { callId: NID, from: DID, video: true, expiresAt: 1700000045000 },
+  });
+  // Los metadatos de enrutado viajan aunque preview sea false; el
+  // contenido (title/body) no.
+  assertEquals(p.title, undefined);
+  assertEquals(p.body, undefined);
+  assertEquals((p.receiptTokens as { received: string }).received, "tok-r");
+  assertEquals((p.call as { callId: string }).callId, NID);
+  // Nunca hay una URL de destino en el payload: el SW resuelve contra
+  // su tabla blanca (ERROR 007).
+  assertEquals("url" in p, false);
+  assertEquals("path" in p, false);
+  const m = buildPushPayload({ uid: NID, deviceId: DID, kind: "message", noticeId: NID, preview: true, title: "A", body: "B", from: DID });
+  assertEquals(m.from, DID);
+  assertEquals(m.title, "A");
+});
+
+Deno.test("v2.5 failureKind: call_expired es terminal", () => {
+  assertEquals(failureKind("call_expired"), "terminal");
+  assertEquals(failureKind("call_not_live"), "terminal");
+  assertEquals(isValidReceiptKind("received"), true);
+  assertEquals(isValidReceiptKind("opened"), true);
+  assertEquals(isValidReceiptKind("delivered"), false);
+  assertEquals(isValidReceiptKind(""), false);
+});
+
+// ── v2.5 (Misión 1, ERROR 003): prueba de posesión del dispositivo.
+// Las mismas aserciones se ejecutan en Node en
+// tests/mision1.test.mjs (grupos "posesión: ..."); aquí quedan para
+// la batería Deno de ChatGPT.
+function b64urlOf(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function makeDeviceKeys() {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign", "verify"],
+  );
+  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", pair.publicKey));
+  return { pair, pub: b64urlOf(spki) };
+}
+async function signAsDevice(privateKey: CryptoKey, noticeId: string, kind: "received" | "opened", ts: number) {
+  const msg = new TextEncoder().encode(deviceSignatureMessage(noticeId, kind, ts));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, msg);
+  return b64urlOf(new Uint8Array(sig));
+}
+
+Deno.test("v2.5 device proof: la firma del dispositivo verifica; otra clave, otro estado u otra notificación no", async () => {
+  const dev = await makeDeviceKeys();
+  const other = await makeDeviceKeys();
+  assertEquals(isValidDevicePublicKey(dev.pub), true);
+  assertEquals(isValidDevicePublicKey("basura"), false);
+  const now = Date.now();
+  const sig = await signAsDevice(dev.pair.privateKey, NID, "received", now);
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: sig, noticeId: NID, kind: "received", timestampMs: now, nowMs: now }),
+    "ok",
+  );
+  const sigOther = await signAsDevice(other.pair.privateKey, NID, "received", now);
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: sigOther, noticeId: NID, kind: "received", timestampMs: now, nowMs: now }),
+    "bad_signature",
+  );
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: sig, noticeId: NID, kind: "opened", timestampMs: now, nowMs: now }),
+    "bad_signature",
+  );
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: sig, noticeId: DID, kind: "received", timestampMs: now, nowMs: now }),
+    "bad_signature",
+  );
+});
+
+Deno.test("v2.5 device proof: ausente = missing; fuera de ventana = stale; rota = malformed", async () => {
+  const dev = await makeDeviceKeys();
+  const now = Date.now();
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: null, noticeId: NID, kind: "received", timestampMs: now, nowMs: now }),
+    "missing",
+  );
+  const old = now - DEVICE_SIG_WINDOW_MS - 60000;
+  const sigOld = await signAsDevice(dev.pair.privateKey, NID, "received", old);
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: sigOld, noticeId: NID, kind: "received", timestampMs: old, nowMs: now }),
+    "stale",
+  );
+  assertEquals(
+    await verifyDeviceSignature({ publicKeySpkiB64Url: dev.pub, signatureB64Url: "%%%", noticeId: NID, kind: "received", timestampMs: now, nowMs: now }),
+    "malformed",
   );
 });

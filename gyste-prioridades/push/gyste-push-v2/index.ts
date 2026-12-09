@@ -1,7 +1,69 @@
-// supabase/functions/gyste-push-v2/index.ts — v2.4.1 (2026-12-09)
+// supabase/functions/gyste-push-v2/index.ts — v2.5 (2026-12-09)
 //
 // GYSTE — Notificaciones push (Web Push / VAPID). Edge Function (Deno).
 // Incidencias #14 y #15.
+//
+// v2.5 — MISIÓN 1 de ChatGPT: confirmación de recepción REAL conectada
+// al service worker e invitaciones de llamada por push.
+//   A. Receipt sin JWT en el SW: la v2.4 dejó la acción "receipt"
+//      exigiendo el JWT del usuario, y el service worker NO puede
+//      guardar un JWT de larga duración (sería una credencial sensible
+//      en un contexto sin control del usuario). Ahora, al entregar, la
+//      función genera por (notificación, dispositivo, ESTADO) un
+//      TOKEN DE ALCANCE LIMITADO (HMAC-SHA256 con el secreto nuevo
+//      PUSH_RECEIPT_SECRET; ver createReceiptToken en validators.ts)
+//      que viaja dentro del payload push y caduca a las 24 h: hay un
+//      token para "received" y otro para "opened", y el de un estado
+//      no puede registrar el otro. El SW guarda SOLO esos tokens
+//      (alcance: confirmar ese estado de esa notificación en ese
+//      dispositivo) y presenta el que corresponde en action "receipt"
+//      junto con receiptKind. Antes de registrar nada, el servidor
+//      exige (ERROR 003): firma y caducidad del vale; fila en
+//      gyste_push_delivery_log en estado "accepted" para ese par; la
+//      suscripción del dispositivo ACTIVA y del destinatario; y
+//      PRUEBA DE POSESIÓN: si la suscripción guardó la clave pública
+//      del dispositivo (ECDSA P-256, registrada en "subscribe" desde
+//      devicePublicKey), la confirmación debe traer la firma del
+//      dispositivo sobre (notificación, estado, instante) — un vale
+//      copiado a otro teléfono no puede firmarla. Sin clave
+//      registrada, nivel menor documentado: basta el vale. El user_id
+//      se lee de la notificación en el servidor (nunca del llamante).
+//      Un token de otra notificación, de otro dispositivo, de otro
+//      estado, alterado o caducado se rechaza (401/403) sin registrar
+//      nada. La vía JWT de la v2.4 se conserva para el cliente app.
+//      El vale NUNCA autoriza aceptar llamadas ni iniciar sesión: la
+//      llamada se autoriza con la sesión del usuario y la invitación
+//      vigente (ERROR 004); el push es solo el mensajero.
+//   B. Cuatro estados distinguidos: "sent" (intento registrado en
+//      gyste_push_delivery_log), "accepted_by_provider" (el proveedor
+//      aceptó, delivery_log 'accepted'), "received" (el dispositivo
+//      confirmó: gyste_push_receipts.received_at) y "opened" (el
+//      usuario tocó el aviso: gyste_push_receipts.opened_at, columna
+//      nueva de push-receipts-v02.sql). La regla de fusión sin
+//      duplicados es mergeReceipt (validators.ts) y el estado global
+//      demostrable es deliveryState (validators.ts).
+//   C. Invitaciones de llamada (kind "call"): si la notificación es de
+//      tipo "call", la función lee su fila de gyste_call_invites
+//      (tabla nueva, ver push-call-invites-v01.sql) y añade al payload
+//      los metadatos de la llamada (callId, from, video, expiresAt)
+//      para que el SW muestre el aviso de llamada entrante y abra la
+//      llamada al tocarlo. Son datos de enrutado: viajan aunque la
+//      vista previa esté desactivada; el nombre de quien llama solo
+//      viaja en title y sigue gobernado por preview. Si la invitación
+//      ya caducó cuando se va a entregar, NO se envía (finish
+//      "call_expired", terminal): avisar de una llamada muerta sería
+//      mentir. El TTL del push de una llamada es el tiempo que queda
+//      hasta su caducidad (no las 24 h del resto). El bloqueo bilateral
+//      se aplica igual que a cualquier notificación (paso 6e): con un
+//      bloqueo en cualquier sentido, la invitación no se envía.
+//      El aviso con GYSTE cerrado va por push porque el tema de un
+//      solo usuario (gyste-call:v1:<uid>) NO está autorizado por la
+//      función de autorización viva de Realtime (confirmado por
+//      ChatGPT): la negociación sigue en el tema de pareja autorizado.
+//   D. Sin PUSH_RECEIPT_SECRET configurado, la entrega funciona igual
+//      pero SIN token (el SW no podrá confirmar por token; queda la
+//      vía JWT para la app). La acción receipt por token responde 503
+//      receipt_token_not_configured en ese caso.
 //
 // v2.4.1 ES UN PARCHE MÍNIMO SOBRE LA v2.4. Incorpora las 3 correcciones
 // que ChatGPT pidió tras revisar la v2.4 contra el Supabase real:
@@ -111,6 +173,18 @@
 //          service worker). La notificación debe pertenecer al llamante;
 //          si no, 404. Es telemetría best-effort: si falla, la entrega
 //          no se ve afectada. Requiere la tabla gyste_push_receipts.
+//   POST { action:"receipt", noticeId, deviceId, receiptToken,
+//          receiptKind } (v2.5, SIN JWT: la autorización es el token de
+//          alcance limitado que viajó en el payload del push)
+//       -> registra "received" (el SW mostró el aviso) u "opened" (el
+//          usuario lo tocó) para ese (noticeId, deviceId). Hay UN
+//          token por estado: el de "received" no puede registrar
+//          "opened" (la firma cubre el estado). El servidor verifica
+//          la firma HMAC, la caducidad (24 h) y que el par exista en
+//          gyste_push_delivery_log; el user_id se lee de la
+//          notificación en el servidor. Token inválido/caducado: 401
+//          sin registrar nada. Par no entregado: 403. Responde
+//          { ok:true, recorded:true, state, duplicate }.
 //   POST { action:"deliver", job }  (SOLO esta forma de entrega)
 //       -> reclama el trabajo Y lo registra en
 //          gyste_push_failed_deliveries EN LA MISMA TRANSACCIÓN, con el
@@ -132,6 +206,11 @@
 //          gyste_push_delivery_log: si ya se aceptó antes, no se vuelve
 //          a enviar (skipped_duplicate); si la reclamación es obsoleta
 //          y hay receipt del teléfono, tampoco (v2.4.1).
+//          v2.5: el payload incluye además receiptToken (si
+//          PUSH_RECEIPT_SECRET está configurado) y, para kind "call",
+//          los metadatos de la llamada de gyste_call_invites (con TTL
+//          limitado a la caducidad de la invitación; si ya caducó, la
+//          entrega termina con code "call_expired" sin enviar nada).
 //   POST { action:"retry", job }  (sin JWT: la autorización es el
 //       propio trabajo, como en deliver) -> re-impulsa una entrega
 //       fallida registrada en gyste_push_failed_deliveries con
@@ -202,6 +281,12 @@
 //   PUSH_CRON_SECRET (opcional; v2.4.1: secreto compartido de la acción
 //     retry_due. Si no está configurado, retry_due responde 503 y no
 //     procesa nada. Debe coincidir con el del trabajo de pg_cron.)
+//   PUSH_RECEIPT_SECRET (v2.5: secreto HMAC de los tokens de
+//     confirmación de alcance limitado. Generar uno largo y aleatorio
+//     (p. ej. 32+ bytes) y guardarlo SOLO como secreto de la función:
+//     nunca en el repo, nunca en el cliente. Si no está configurado,
+//     la entrega no incluye token y el SW no puede confirmar por token;
+//     rotarlo invalida los tokens vivos (caducan solos a las 24 h).)
 //
 // Respuestas (entrega y re-impulso):
 //   200 { ok, sent, accepted_by_provider, failed, expired_removed,
@@ -239,6 +324,19 @@
 //       action "retry".
 //   503 { ok:false, code:"cron_not_configured", ... } (retry_due sin
 //         PUSH_CRON_SECRET configurado: no se procesa nada)
+//   v2.5 (receipt por token): 200 { ok:true, recorded:true,
+//         state:"received"|"opened", duplicate:boolean };
+//         401 { code:"invalid_receipt_token" } (firma inválida o token
+//         caducado: no se registra nada);
+//         403 { code:"receipt_not_delivered" } (el par
+//         (noticeId, deviceId) no consta como enviado en
+//         gyste_push_delivery_log: no se registra nada);
+//         503 { code:"receipt_token_not_configured" } (falta
+//         PUSH_RECEIPT_SECRET en la función).
+//   v2.5 (entrega de llamadas): 200 { ok:false,
+//         code:"call_expired", retryable:false } (la invitación ya
+//         había caducado al ir a entregarla: no se envió nada y el
+//         trabajo pasa a 'dead').
 //
 // NO PROBADO AQUÍ: no hay Deno ni Supabase en este entorno. El despliegue
 // y la verificación en vivo (dos cuentas, registro, aviso de prueba,
@@ -273,6 +371,14 @@ import {
   selectDueJobs,
   resendDecision,
   STALE_SEND_CLAIM_MS,
+  // v2.5 (Misión 1)
+  createReceiptToken,
+  verifyReceiptToken,
+  isValidReceiptKind,
+  mergeReceipt,
+  isValidDevicePublicKey,
+  verifyDeviceSignature,
+  type ReceiptKind,
 } from "./validators.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -298,6 +404,11 @@ const RETRY_DUE_BATCH = 20;
 // v2.4.1: filas candidatas que retry_due lee antes de aplicar la regla
 // de vencimiento (selectDueJobs) en memoria.
 const RETRY_DUE_CANDIDATES = 100;
+// v2.5 (Misión 1): secreto HMAC de los tokens de confirmación de
+// alcance limitado que el service worker presenta en action "receipt".
+// Sin él, la entrega no incluye token (la confirmación por token queda
+// desactivada) y la vía por token de receipt responde 503.
+const PUSH_RECEIPT_SECRET = Deno.env.get("PUSH_RECEIPT_SECRET") ?? "";
 
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("Origin") ?? "";
@@ -647,6 +758,11 @@ async function sendToSubscription(
   client: ServiceClient,
   sub: { id: unknown; endpoint: string; p256dh: string; auth: string },
   payload: Record<string, unknown>,
+  // v2.5: TTL del push en segundos. Por defecto, 24 h (el de siempre).
+  // Las invitaciones de llamada pasan el tiempo que queda hasta la
+  // caducidad de la invitación: un aviso de llamada entregado horas
+  // después no debe sonar como si la llamada siguiera viva.
+  ttlSeconds = 86400,
 ): Promise<"sent" | "expired" | "failed"> {
   const subscription = {
     endpoint: sub.endpoint,
@@ -656,7 +772,7 @@ async function sendToSubscription(
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await webpush.sendNotification(subscription, JSON.stringify(payload), {
-        TTL: 86400,
+        TTL: Math.max(0, Math.floor(ttlSeconds)),
       });
       return "sent";
     } catch (err) {
@@ -847,6 +963,68 @@ async function releaseSendClaim(
   }
 }
 
+type CallInvite = {
+  callId: string;
+  callerId: string;
+  recipientId: string;
+  video: boolean;
+  expiresAtMs: number;
+  // v2.5 (ERROR 004): estado persistido de la invitación
+  // (pending/accepted/rejected/expired/cancelled). Si la columna aún
+  // no existe en una base sin migrar, la lectura la pide igual y el
+  // llamante degrada a "pending" (ver readCallInvite).
+  status: string;
+};
+
+/**
+ * v2.5 (Misión 1): lee los metadatos de una invitación de llamada
+ * (tabla gyste_call_invites, ver push-call-invites-v01.sql) por el id
+ * de su notificación. Devuelve null si no hay fila (la notificación de
+ * tipo "call" se entrega entonces como un aviso normal, sin metadatos:
+ * degradación segura, nunca un error inventado). Lanza si la LECTURA
+ * falla (el llamante decide; en runDelivery un fallo de lectura aquí NO
+ * bloquea la entrega: se trata como "sin metadatos" y se continúa, para
+ * no perder el aviso por una tabla auxiliar).
+ * La fila es un dato NO confiable (la inserta el cliente de quien
+ * llama): runDelivery comprueba que caller_id y recipient_id coinciden
+ * con el actor_id y el user_id reales de la notificación antes de
+ * usarla; si no coinciden, se ignora.
+ */
+async function readCallInvite(
+  client: ServiceClient,
+  notificationId: string,
+): Promise<CallInvite | null> {
+  const { data, error } = await client
+    .from("gyste_call_invites")
+    .select("call_id,caller_id,recipient_id,video,expires_at,status")
+    .eq("notification_id", notificationId)
+    .maybeSingle();
+  if (error) {
+    throw new Error("gyste-push-v2 call-invite read error: " + error.message);
+  }
+  if (!data) return null;
+  const row = data as Record<string, unknown>;
+  const callId = String(row.call_id ?? "");
+  const callerId = String(row.caller_id ?? "");
+  const recipientId = String(row.recipient_id ?? "");
+  const expiresAtMs = Date.parse(String(row.expires_at ?? ""));
+  if (
+    !isValidUuid(callId) || !isValidUuid(callerId) ||
+    !isValidUuid(recipientId) || Number.isNaN(expiresAtMs)
+  ) {
+    return null;
+  }
+  const status = typeof row.status === "string" ? row.status : "pending";
+  return {
+    callId,
+    callerId,
+    recipientId,
+    video: row.video === true,
+    expiresAtMs,
+    status,
+  };
+}
+
 /**
  * Ejecuta la entrega de una notificación ya reclamada (o re-impulsada):
  * límite de envíos, bloqueo bilateral, suscripciones y envío por
@@ -993,6 +1171,75 @@ async function runDelivery(
     });
   }
 
+  // 6g0. v2.5 (Misión 1): invitaciones de llamada. Si la notificación
+  // es de tipo "call", se leen sus metadatos de gyste_call_invites.
+  // - Si la invitación YA CADUCÓ, no se envía nada y el trabajo pasa a
+  //   'dead' (code "call_expired", terminal): avisar ahora de una
+  //   llamada que ya no existe sería un aviso falso. Esto también
+  //   cubre los re-impulsos tardíos de trabajos de llamadas.
+  // - Si no hay fila de invitación (o la lectura falla), se entrega
+  //   como un aviso normal sin metadatos: degradación segura.
+  // - El bloqueo bilateral ya se comprobó en 6e para TODAS las
+  //   notificaciones con remitente: con bloqueo en cualquier sentido,
+  //   la invitación de llamada tampoco se envía.
+  let callInvite: CallInvite | null = null;
+  if (content.kind === "call") {
+    try {
+      callInvite = await readCallInvite(client, content.noticeId);
+    } catch (err) {
+      console.error(
+        "gyste-push-v2 call-invite read error (se entrega sin metadatos):",
+        (err as Error).message,
+        "job:", job,
+        "notification:", content.noticeId,
+      );
+      callInvite = null;
+    }
+    // La fila de invitación la escribió el cliente de quien llama: si
+    // no coincide con el remitente y el destinatario REALES de la
+    // notificación, se ignora (no se deja que un cliente escriba
+    // invitaciones en nombre de otro).
+    if (
+      callInvite &&
+      (callInvite.callerId !== content.senderId ||
+        callInvite.recipientId !== content.recipientId)
+    ) {
+      console.error(
+        "gyste-push-v2 call-invite: caller/recipient no coinciden con la notificación; se ignora la invitación",
+        "job:", job,
+        "notification:", content.noticeId,
+      );
+      callInvite = null;
+    }
+    // ERROR 004: si la invitación persistida ya no está vigente
+    // (aceptada por otra vía, rechazada, cancelada por quien llama o
+    // marcada caducada), tampoco se envía: el aviso llegaría tarde a
+    // una llamada que ya se resolvió.
+    if (
+      callInvite && callInvite.status !== "pending"
+    ) {
+      return await finish("call_not_live", "dead", 200, {
+        ok: false,
+        code: "call_not_live",
+        retryable: false,
+        job,
+        message:
+          "La invitación de llamada ya no estaba vigente al ir a entregarla (estado: " +
+          callInvite.status + "): no se envió ningún aviso.",
+      });
+    }
+    if (callInvite && callInvite.expiresAtMs <= Date.now()) {
+      return await finish("call_expired", "dead", 200, {
+        ok: false,
+        code: "call_expired",
+        retryable: false,
+        job,
+        message:
+          "La invitación de llamada ya había caducado al ir a entregarla: no se envió ningún aviso.",
+      });
+    }
+  }
+
   // 6g. Enviar a cada suscripción con el payload que espera sw.js.
   // Antes de enviar, se re-validan el endpoint y las claves de cada
   // suscripción; las inválidas no se envían (se cuentan como failed).
@@ -1126,19 +1373,82 @@ async function runDelivery(
       });
       continue;
     }
+    // v2.5 (Misión 1): contenido y metadatos del payload.
+    // - Notificaciones normales: la regla de siempre (title/body solo
+    //   si hay vista previa calculada Y la suscripción acepta preview).
+    // - Llamadas con metadatos: el cuerpo es la etiqueta de la llamada
+    //   ("Videollamada entrante" / "Llamada de voz entrante") y el
+    //   título es "{nombre} te está llamando…" (content.title, de la
+    //   fila de la notificación): ambos viajan solo si la suscripción
+    //   acepta preview. Los METADATOS de la llamada (call) viajan
+    //   siempre: son el enrutado del aviso, no contenido. Y el TTL del
+    //   push es el tiempo que queda hasta la caducidad de la
+    //   invitación (el resto conserva las 24 h de siempre).
+    // - receiptTokens: tokens de alcance limitado por (notificación,
+    //   dispositivo, estado) para que el SW confirme la recepción sin
+    //   JWT. Se generan DESPUÉS de reclamar el envío (solo los recibe
+    //   quien de verdad va a recibir el push) y solo si
+    //   PUSH_RECEIPT_SECRET está configurado.
+    // - from (solo kind "message"): uid del actor como dato de
+    //   enrutado para la tabla blanca de destinos del SW (abrir esa
+    //   conversación). En las llamadas el actor viaja en call.from.
+    let preview = content.body !== "" && sub.preview !== false;
+    let body = content.body;
+    let ttlSeconds = 86400;
+    let callFields:
+      | { callId: string; from: string; video: boolean; expiresAt: number }
+      | undefined;
+    if (callInvite) {
+      preview = sub.preview !== false;
+      body = callInvite.video
+        ? "Videollamada entrante"
+        : "Llamada de voz entrante";
+      callFields = {
+        callId: callInvite.callId,
+        from: content.senderId ?? "",
+        video: callInvite.video,
+        expiresAt: callInvite.expiresAtMs,
+      };
+      ttlSeconds = Math.max(0, (callInvite.expiresAtMs - Date.now()) / 1000);
+    }
+    const nowSec = Date.now() / 1000;
+    const [tokenReceived, tokenOpened] = await Promise.all([
+      createReceiptToken(
+        PUSH_RECEIPT_SECRET,
+        content.noticeId,
+        deviceId,
+        "received",
+        nowSec,
+      ),
+      createReceiptToken(
+        PUSH_RECEIPT_SECRET,
+        content.noticeId,
+        deviceId,
+        "opened",
+        nowSec,
+      ),
+    ]);
     const payloadToSend = buildPushPayload({
       uid: content.recipientId,
       deviceId,
       kind: content.kind,
       noticeId: content.noticeId,
       title: content.title,
-      body: content.body,
-      preview: content.body !== "" && sub.preview !== false,
+      body,
+      preview,
+      ...(tokenReceived && tokenOpened
+        ? { receiptTokens: { received: tokenReceived, opened: tokenOpened } }
+        : {}),
+      ...(content.kind === "message" && content.senderId
+        ? { from: content.senderId }
+        : {}),
+      ...(callFields ? { call: callFields } : {}),
     });
     const outcome = await sendToSubscription(
       client,
       { id: sub.id, endpoint, p256dh, auth },
       payloadToSend,
+      ttlSeconds,
     );
     // Nunca devolver el endpoint push del destinatario: es una credencial
     // del dispositivo. Solo el identificador de dispositivo y de fila,
@@ -1442,11 +1752,18 @@ Deno.serve(async (req: Request) => {
   // reclamado por RPC en deliver y ya consumido en retry). retry_due
   // (v2.4.1) tampoco usa JWT: su autorización es el secreto compartido
   // x-cron-secret, comprobado en su propio handler.
+  // v2.5: receipt admite DOS vías. La del service worker trae
+  // receiptToken (token de alcance limitado que viajó en el payload
+  // del push) y NO usa JWT: un SW no debe guardar el JWT del usuario.
+  // La vía sin token sigue exigiendo el JWT, como en la v2.4.
+  const receiptByToken = action === "receipt" &&
+    typeof payload.receiptToken === "string" &&
+    payload.receiptToken.trim() !== "";
   let callerId = "";
   if (
     action === "subscribe" ||
     action === "unsubscribe" ||
-    action === "receipt"
+    (action === "receipt" && !receiptByToken)
   ) {
     const authHeader = req.headers.get("Authorization") ?? "";
     if (!authHeader.toLowerCase().startsWith("bearer ")) {
@@ -1531,6 +1848,33 @@ Deno.serve(async (req: Request) => {
         message: `Has alcanzado el máximo de ${MAX_SUBSCRIPTIONS_PER_USER} dispositivos registrados. Elimina uno antes de registrar otro.`,
       });
     }
+    // v2.5 (Misión 1, ERROR 003): clave pública del dispositivo para la
+    // prueba de posesión de las confirmaciones. El cliente la genera
+    // con WebCrypto (ECDSA P-256, privada NO extraíble en su IndexedDB)
+    // y la envía como devicePublicKey (SPKI en base64url). Se guarda
+    // con una actualización directa sobre la fila recién registrada —
+    // el RPC de registro no cambia —. Es BEST-EFFORT a propósito: si
+    // la columna aún no existe (migración pendiente) o el valor no es
+    // válido, la suscripción funciona igual y las confirmaciones de
+    // ese dispositivo quedan en el nivel "solo vale" (ver la acción
+    // receipt); cuando el cliente vuelva a suscribirse con la clave,
+    // quedará registrada.
+    let deviceKeyStored = false;
+    if (isValidDevicePublicKey(payload.devicePublicKey)) {
+      const { error: keyError } = await serviceClient
+        .from("gyste_push_subscriptions")
+        .update({ device_public_key: payload.devicePublicKey })
+        .eq("user_id", callerId)
+        .eq("device_id", deviceId);
+      if (keyError) {
+        console.error(
+          "gyste-push-v2 subscribe: no se pudo guardar la clave pública del dispositivo (¿falta push-subscriptions-device-key-v01.sql?):",
+          keyError.message,
+        );
+      } else {
+        deviceKeyStored = true;
+      }
+    }
     // Límite de registros (avisos de prueba) por hora y usuario: protege
     // contra el abuso de notificaciones de prueba. Si se alcanza, no se
     // envía el aviso (la suscripción queda guardada; se puede reintentar
@@ -1606,6 +1950,10 @@ Deno.serve(async (req: Request) => {
       ok: true,
       accepted: true,
       test: "sent",
+      // v2.5: si el servidor guardó la clave pública del dispositivo,
+      // las confirmaciones de este dispositivo exigirán su firma
+      // (prueba de posesión, ERROR 003).
+      device_key: deviceKeyStored ? "stored" : "none",
     });
   }
 
@@ -1631,22 +1979,115 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 200, { ok: true, removed: (count ?? 0) > 0 });
   }
 
-  // 5b. RECEIPT (v2.4): el service worker confirma que el push LLEGÓ al
-  // teléfono. HONESTIDAD: el servidor solo puede confirmar que el
-  // PROVEEDOR aceptó el push (201). La recepción real en el teléfono
-  // solo la sabe el cliente: el SW llama a esta acción cuando recibe el
-  // push (ver INSTRUCCIONES_PUSH.md §6 paso 14). Es telemetría
-  // best-effort: si falla (sin token, sin red, migración sin ejecutar),
-  // la entrega NO se ve afectada.
-  // Requiere JWT del llamante (como subscribe/unsubscribe) y que la
-  // notificación pertenezca al llamante: si no existe o es de otro
-  // usuario, 404 sin revelar el motivo (no se puede falsificar la
-  // recepción de notificaciones ajenas).
+  // 5b. RECEIPT: el dispositivo confirma que el push LLEGÓ (receiptKind
+  // "received", cuando el service worker muestra el aviso) o que el
+  // usuario lo TOCÓ ("opened", al pulsar el aviso). HONESTIDAD: el
+  // servidor solo puede confirmar que el PROVEEDOR aceptó el push
+  // (201); la recepción real en el teléfono solo la sabe el
+  // dispositivo. Es telemetría best-effort: si falla, la entrega NO se
+  // ve afectada.
+  //
+  // v2.5 — DOS VÍAS DE AUTORIZACIÓN:
+  // (a) TOKEN DE ALCANCE LIMITADO (la del service worker): el llamante
+  //     presenta receiptToken, el HMAC que la propia función generó al
+  //     entregar ESTA notificación a ESTE dispositivo y que viajó en
+  //     el payload del push. Antes de registrar NADA se exige TODO
+  //     esto (Misión 1, ERROR 003):
+  //       · firma y caducidad del vale verificadas;
+  //       · el par (noticeId, deviceId) consta en
+  //         gyste_push_delivery_log en estado "accepted" (el
+  //         proveedor aceptó ese envío a ese dispositivo);
+  //       · la suscripción de ese dispositivo sigue ACTIVA y
+  //         pertenece al destinatario de la notificación;
+  //       · PRUEBA DE POSESIÓN: si la suscripción tiene clave
+  //         pública de dispositivo registrada (device_public_key),
+  //         la confirmación debe traer la firma ECDSA del
+  //         dispositivo sobre (noticeId, estado, instante). Un vale
+  //         copiado a otro teléfono no puede firmar: se rechaza.
+  //         Sin clave registrada (nivel menor documentado), basta el
+  //         vale y queda anotado via="token" en vez de
+  //         via="token+device".
+  //     El user_id registrado se lee de la notificación EN EL
+  //     SERVIDOR, nunca del llamante. Cualquier fallo → 401/403 sin
+  //     registrar nada. El SW no guarda ningún JWT.
+  // (b) JWT (la de la v2.4, para el cliente de la app): la notificación
+  //     debe pertenecer al llamante; si no existe o es de otro
+  //     usuario, 404 sin revelar el motivo.
+  // La fusión con lo ya registrado la decide mergeReceipt
+  // (validators.ts): confirmar dos veces lo mismo NO duplica (la PK de
+  // la tabla ya lo impedía) y la respuesta dice duplicate:true.
   if (action === "receipt") {
     const noticeId = typeof payload.noticeId === "string" ? payload.noticeId.trim() : "";
     const deviceId = typeof payload.deviceId === "string" ? payload.deviceId.trim() : "";
     if (!isValidReceipt(noticeId, deviceId)) {
       return badInput(req, "noticeId y deviceId deben ser UUID válidos.");
+    }
+    const receiptKind: ReceiptKind = isValidReceiptKind(payload.receiptKind)
+      ? payload.receiptKind
+      : "received";
+    let receiptUserId = callerId;
+    let receiptVia: "token" | "token+device" | "jwt" = "jwt";
+    if (receiptByToken) {
+      const verdict = await verifyReceiptToken(
+        PUSH_RECEIPT_SECRET,
+        typeof payload.receiptToken === "string"
+          ? payload.receiptToken.trim()
+          : "",
+        noticeId,
+        deviceId,
+        receiptKind,
+        Date.now() / 1000,
+      );
+      if (verdict === "not_configured") {
+        return jsonResponse(req, 503, {
+          ok: false,
+          code: "receipt_token_not_configured",
+          message:
+            "PUSH_RECEIPT_SECRET no está configurado en la función: la confirmación por token está desactivada. No se registró nada.",
+        });
+      }
+      if (verdict !== "ok") {
+        // Firma inválida, token caducado o formato incorrecto: puede
+        // ser un token manipulado o de otra notificación/dispositivo.
+        // No se registra NADA y no se distingue el motivo.
+        return jsonResponse(req, 401, {
+          ok: false,
+          code: "invalid_receipt_token",
+          message:
+            "El token de confirmación no es válido para esta notificación y dispositivo. No se registró nada.",
+        });
+      }
+      // ERROR 003 (a): el par debe constar como ACEPTADO por el
+      // proveedor para ese dispositivo. El vale viaja dentro del
+      // push, así que sin esa fila no hay recepción que confirmar.
+      // Solo "accepted": el service worker solo puede confirmar
+      // después de que el proveedor entregó el push al dispositivo,
+      // y para entonces la fila ya está en "accepted" (el estado
+      // "sending" dura lo que tarda la propia llamada de envío).
+      const { data: logRow, error: logError } = await serviceClient
+        .from("gyste_push_delivery_log")
+        .select("status")
+        .eq("notification_id", noticeId)
+        .eq("device_id", deviceId)
+        .maybeSingle();
+      if (logError) {
+        console.error("gyste-push-v2 receipt delivery-log error:", logError.message);
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "server_error",
+          message: "No se pudo comprobar el registro de entregas.",
+        });
+      }
+      const logStatus = (logRow as Record<string, unknown> | null)?.status;
+      if (logStatus !== "accepted") {
+        return jsonResponse(req, 403, {
+          ok: false,
+          code: "receipt_not_delivered",
+          message:
+            "Esa notificación no consta como aceptada por el proveedor para ese dispositivo. No se registró nada.",
+        });
+      }
+      receiptVia = "token";
     }
     const { data: n, error: nError } = await serviceClient
       .from("gyste_notifications")
@@ -1662,7 +2103,82 @@ Deno.serve(async (req: Request) => {
       });
     }
     const nRow = n as Record<string, unknown> | null;
-    if (!nRow || nRow.user_id !== callerId) {
+    if (!nRow) {
+      return jsonResponse(req, 404, {
+        ok: false,
+        code: "not_found",
+        message: "No hay ninguna notificación con ese identificador.",
+      });
+    }
+    if (receiptByToken) {
+      // El dueño se lee de la fila, en el servidor: el token autoriza
+      // confirmar ESTA notificación, no a afirmar una identidad.
+      receiptUserId = String(nRow.user_id ?? "");
+      if (!isValidUuid(receiptUserId)) {
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "server_error",
+          message: "La notificación no trae un destinatario válido.",
+        });
+      }
+      // ERROR 003 (b): la suscripción de ese dispositivo debe seguir
+      // activa y pertenecer al destinatario. Si el dispositivo se dio
+      // de baja (o nunca fue suyo), la confirmación no se registra.
+      const { data: subRow, error: subError } = await serviceClient
+        .from("gyste_push_subscriptions")
+        .select("device_public_key")
+        .eq("user_id", receiptUserId)
+        .eq("device_id", deviceId)
+        .maybeSingle();
+      if (subError) {
+        console.error("gyste-push-v2 receipt subscription error:", subError.message);
+        return jsonResponse(req, 500, {
+          ok: false,
+          code: "server_error",
+          message: "No se pudo comprobar la suscripción del dispositivo.",
+        });
+      }
+      if (!subRow) {
+        return jsonResponse(req, 403, {
+          ok: false,
+          code: "receipt_subscription_inactive",
+          message:
+            "La suscripción de ese dispositivo ya no está activa para el destinatario. No se registró nada.",
+        });
+      }
+      // ERROR 003: PRUEBA DE POSESIÓN. Si la suscripción registró la
+      // clave pública del dispositivo, la confirmación debe venir
+      // firmada por su clave privada (que nunca sale del dispositivo:
+      // es NO extraíble). Sin firma válida no se registra nada: un
+      // vale copiado a otro teléfono no puede producirla.
+      const storedPublicKey =
+        (subRow as Record<string, unknown>).device_public_key;
+      if (isValidDevicePublicKey(storedPublicKey)) {
+        const proof = await verifyDeviceSignature({
+          publicKeySpkiB64Url: storedPublicKey,
+          signatureB64Url: typeof payload.deviceSig === "string"
+            ? payload.deviceSig.trim()
+            : null,
+          noticeId,
+          kind: receiptKind,
+          timestampMs: typeof payload.deviceTs === "number"
+            ? payload.deviceTs
+            : null,
+          nowMs: Date.now(),
+        });
+        if (proof !== "ok") {
+          return jsonResponse(req, 401, {
+            ok: false,
+            code: "device_proof_failed",
+            message:
+              "La confirmación no trae una firma válida del dispositivo registrado (" +
+              proof + "). No se registró nada.",
+          });
+        }
+        receiptVia = "token+device";
+      }
+      // Sin clave registrada: nivel menor documentado (vale solo).
+    } else if (nRow.user_id !== callerId) {
       return jsonResponse(req, 404, {
         ok: false,
         code: "not_found",
@@ -1670,14 +2186,39 @@ Deno.serve(async (req: Request) => {
           "No hay ninguna notificación con ese identificador para este usuario.",
       });
     }
+    // Fusión sin duplicados con el estado ya registrado.
+    const { data: existing, error: existingError } = await serviceClient
+      .from("gyste_push_receipts")
+      .select("received_at,opened_at")
+      .eq("notice_id", noticeId)
+      .eq("device_id", deviceId)
+      .maybeSingle();
+    if (existingError) {
+      console.error("gyste-push-v2 receipt state read error:", existingError.message);
+      return jsonResponse(req, 500, {
+        ok: false,
+        code: "server_error",
+        message:
+          "No se pudo leer el estado de confirmación. Comprueba que la tabla gyste_push_receipts tiene las columnas de push-receipts-v02.sql.",
+      });
+    }
+    const nowIso = new Date().toISOString();
+    const merged = mergeReceipt(
+      (existing as { received_at: string | null; opened_at: string | null } | null) ?? null,
+      receiptKind,
+      nowIso,
+    );
     const { error: receiptError } = await serviceClient
       .from("gyste_push_receipts")
       .upsert(
         {
           notice_id: noticeId,
           device_id: deviceId,
-          user_id: callerId,
+          user_id: receiptUserId,
           kind: typeof nRow.kind === "string" ? nRow.kind : null,
+          received_at: merged.state.received_at,
+          opened_at: merged.state.opened_at,
+          via: receiptVia,
         },
         { onConflict: "notice_id,device_id" },
       );
@@ -1687,10 +2228,19 @@ Deno.serve(async (req: Request) => {
         ok: false,
         code: "server_error",
         message:
-          "No se pudo registrar la confirmación de recepción. Comprueba que existe la tabla gyste_push_receipts (ver push-receipts-v01.sql).",
+          "No se pudo registrar la confirmación de recepción. Comprueba que existe la tabla gyste_push_receipts con las columnas de push-receipts-v02.sql (opened_at, via).",
       });
     }
-    return jsonResponse(req, 200, { ok: true, recorded: true });
+    return jsonResponse(req, 200, {
+      ok: true,
+      recorded: true,
+      state: receiptKind,
+      duplicate: merged.duplicate,
+      // v2.5: nivel de autorización con el que se registró
+      // ("token+device" con prueba de posesión, "token" nivel menor,
+      // "jwt" la vía de la app).
+      proof: receiptVia,
+    });
   }
 
   // RETRY (v2.4): re-impulsar una entrega fallida registrada. Va antes
