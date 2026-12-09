@@ -83,7 +83,41 @@ export function isValidPushKeys(p256dh: string, auth: string): boolean {
   return true;
 }
 
-export type PushKind = "test" | "message";
+export type PushKind = string; // el tipo REAL de la notificación (p. ej. "message")
+
+/**
+ * Vista previa del aviso, con la MISMA lógica que el cliente de GYSTE
+ * (index.html, gysteNoticePreview): etiqueta por tipo de medio + cuerpo
+ * del mensaje, recortado a 240 caracteres. El cliente solo la calcula
+ * cuando el mensaje asociado pertenece al remitente y al destinatario
+ * de la notificación; esa comprobación la hace index.ts, no esta función.
+ */
+export function gysteNoticePreview(message: {
+  content?: unknown;
+  media_type?: unknown;
+}): string {
+  const type = String(message.media_type ?? "");
+  const body = String(message.content ?? "").trim();
+  const label = type.startsWith("audio/")
+    ? "Mensaje de voz"
+    : type.startsWith("image/")
+      ? "Fotografía"
+      : type.startsWith("video/")
+        ? "Vídeo"
+        : "";
+  return Array.from(label ? (body ? label + " · " + body : label) : body)
+    .slice(0, 240)
+    .join("");
+}
+
+/**
+ * Título del aviso, con la MISMA lógica que el cliente de GYSTE
+ * (index.html, gysteNoticeLabel): "{nombre del actor} {texto del aviso}".
+ * Si no hay nombre, "Una persona"; si no hay texto, "ha enviado un aviso".
+ */
+export function gysteNoticeLabel(actorName: string, message: string): string {
+  return (actorName || "Una persona") + " " + String(message || "ha enviado un aviso");
+}
 
 /**
  * Construye el payload que espera el service worker de GYSTE (sw.js).

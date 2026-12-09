@@ -23,6 +23,12 @@ create table if not exists public.gyste_push_rate_limits (
   updated_at timestamptz not null default now()
 );
 
+-- RLS activado en la tabla incluso cuando este archivo se ejecuta solo
+-- (independiente de las demás migraciones). Sin políticas para anon ni
+-- authenticated: nadie salvo service_role puede leer ni tocar los
+-- contadores. La función solo la llama la Edge Function con service_role.
+alter table public.gyste_push_rate_limits enable row level security;
+
 create or replace function public.gyste_push_rate_limit_check(
   p_sender_id uuid,
   p_limit int
@@ -55,6 +61,10 @@ $$;
 
 -- Solo la función Edge (service_role) la llama. Sin acceso para anon ni
 -- authenticated: un usuario no puede consultar ni manipular su contador.
+-- El permiso a service_role se concede explícitamente (la función se
+-- ejecuta con la clave de servicio de la Edge Function).
+grant execute on function public.gyste_push_rate_limit_check(uuid, int)
+  to service_role;
 revoke execute on function public.gyste_push_rate_limit_check(uuid, int)
   from public, anon, authenticated;
 

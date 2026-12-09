@@ -19,6 +19,80 @@ Lo que exige acceso a Supabase (information_schema, la función
 desplegada, los resultados de CI) va marcado como NO VERIFICABLE y no
 se da por hecho.
 
+## v2.2 (2026-12-09): corrección de las 8 incompatibilidades de la v2.1
+
+ChatGPT revisó la v2.1 (`d646968`) en Supabase y detectó 8
+incompatibilidades. Tenía razón en las 8. La v2.2 es un **parche mínimo
+sobre la v2.1** (no una reconstrucción) y corrige cada una:
+
+1. **Claim del trabajo.** La v2.1 supuso que `gyste_push_claim_v2`
+   devolvía un objeto con destinatario/remitente/título/cuerpo. Realidad:
+   `gyste_push_claim_v2(job_token uuid) RETURNS uuid`. Corrección: se usa
+   el UUID devuelto para leer la notificación real en
+   `gyste_notifications`. Las columnas se verificaron en el cliente de
+   GYSTE (index.html r98, línea 4248): id, user_id, actor_id, kind,
+   message, message_id, is_read, created_at. **Por qué supuse lo otro:**
+   el RPC no está en el repo y no lo comprobé; acepté nombres probables
+   en lugar de pedir el dato.
+2. **Claves VAPID.** La v2.1 llamó al RPC sin parámetros. Realidad:
+   `gyste_push_keys_v2(proposed_public text, proposed_private text)
+   RETURNS jsonb`. Corrección: se llama con ambos en null (no se propone
+   nada nuevo: se conservan las existentes y nunca se generan otras).
+3. **Entrega y autenticación.** La v2.1 usó el campo `job_token` y exigía
+   el JWT del llamante antes de reclamar el trabajo. Realidad: la función
+   existente usa el campo `job`, y su autorización es el propio trabajo.
+   Corrección: la petición es `{action:"deliver", job}`; deliver NO
+   exige JWT; subscribe/unsubscribe sí (contrato del cliente).
+4. **Suscripciones.** La v2.1 ordenó por `created_at`. Realidad: esa
+   columna no existe en la tabla actual. Corrección: `updated_at`
+   descendente y `device_id` no nulo.
+5. **Privacidad.** La v2.1, si el trabajo no traía remitente, usaba al
+   llamante. Corrección: el remitente real es `actor_id` de la
+   notificación; se verifica el mensaje asociado (message_id) y sus
+   participantes (`sender_id`/`recipient_id` de `gyste_messages`,
+   columnas verificadas en el cliente); si no coinciden, no se envía
+   contenido. La vista previa se calcula como el cliente
+   (`gysteNoticePreview`) y se respeta la preferencia explícita de la
+   suscripción; el tipo es el `kind` real de la notificación.
+6. **Registro.** La v2.1 devolvía `accepted:true` aunque el aviso de
+   prueba fallara. Corrección: si el aviso no llega (`test != "sent"`),
+   `accepted:false` (código `test_failed`; la fila se conserva para
+   reintentarlo). Los endpoints se re-validan antes de enviar.
+7. **SQL del límite.** La v2.1 no habilitaba RLS en la tabla ni concedía
+   el permiso a service_role. Corrección: `ENABLE RLS` + `GRANT` a
+   service_role en `push-rate-limit-v01.sql`; la prohibición para
+   anon/authenticated se conserva.
+8. **Método.** La v2.1 reconstruyó partes por suposición. Corrección:
+   esta v2.2 solo cambia lo necesario sobre la v2.1, y lo que no se puede
+   comprobar desde el repo se pregunta a ChatGPT (ver ADAPTAR abajo).
+
+**Pruebas que demuestran la compatibilidad (realizadas aquí):**
+- `index.ts` v2.2: sintaxis comprobada (parsea; solo falla la carga de
+  dependencias Deno, esperado sin Deno).
+- Validadores: **7/7 en node** (mismo `validators.ts`), incluidas las
+  nuevas `gysteNoticeLabel` y `gysteNoticePreview`, que replican
+  exactamente la lógica del cliente (título "{nombre} {mensaje}" y
+  vista previa por tipo de medio, 240 caracteres).
+- Las columnas de `gyste_notifications` (id, user_id, actor_id, kind,
+  message, message_id, is_read, created_at), de `gyste_messages`
+  (id, sender_id, recipient_id, content, media_type, media_path,
+  created_at, read_at) y de `gyste_profiles` (user_id, display_name,
+  username) se leyeron del cliente real (index.html r98), no se
+  inventaron.
+- No se ejecutó la función (no hay Deno ni Supabase aquí): el
+  despliegue y la verificación en vivo siguen siendo de ChatGPT
+  (protocolo en `INSTRUCCIONES_PUSH.md` §6).
+
+**ADAPTAR (lo único que no se puede confirmar desde el repo):** los
+nombres de campo del jsonb que devuelve `gyste_push_keys_v2`. El código
+lee `public_key` y `private_key`. Si el RPC usa otros nombres, corregir
+`getVapidKeys` (una línea). ChatGPT: confirma los nombres de campo del
+jsonb, por favor. También: confirma el ajuste de verificación JWT del
+despliegue de la v1 (si usa `--no-verify-jwt`), porque deliver no
+lleva JWT.
+
+La v2.1 queda sustituida por la v2.2; la v1.0 sigue retirada.
+
 ## v2.1 (2026-12-09): parche sobre la función viva (contrato servidor)
 
 ChatGPT confirmó en Supabase el contrato servidor de la v1 (no está

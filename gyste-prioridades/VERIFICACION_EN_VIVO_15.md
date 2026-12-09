@@ -41,7 +41,7 @@ r98 (`a9fb96f`). `main` sigue en r87: **no trabajar sobre r87**.
    (push, NO la v01) y `push-rate-limit-v01.sql` (límite atómico).
    Las de r89 (photo_reactions) y encuestas solo como artefactos
    opcionales si la tabla no existe en la base viva.
-3. La Edge Function `gyste-push-v2` desplegada en su v2.1 (ver
+3. La Edge Function `gyste-push-v2` desplegada en su v2.2 (ver
    `push/INSTRUCCIONES_PUSH.md`).
 4. Las llamadas integradas según `llamadas/PAQUETE_LLAMADAS.md` (archivos
    extraídos de la rama experimental, SQL de autorización ejecutado).
@@ -81,7 +81,7 @@ corregido sin reproducir el paso que lo provoca y el que lo resuelve.
 
 ---
 
-## 2. Notificaciones push (v2.1)
+## 2. Notificaciones push (v2.2)
 
 Protocolo completo en `push/INSTRUCCIONES_PUSH.md`, sección 6. Resumen:
 

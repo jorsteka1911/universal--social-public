@@ -14,6 +14,8 @@ import {
   isValidPushEndpoint,
   isValidPushKeys,
   buildPushPayload,
+  gysteNoticeLabel,
+  gysteNoticePreview,
 } from "./validators.ts";
 
 const ORIGINS = ["https://gyste2025.vercel.app", "https://gyste-app.vercel.app"];
@@ -126,5 +128,36 @@ Deno.test("buildPushPayload: aviso de prueba (kind test) sin contenido", () => {
       preview: true,
     }),
     { uid: "u1", deviceId: "d1", kind: "test", noticeId: "n2" },
+  );
+});
+
+Deno.test("gysteNoticeLabel: misma lógica que el cliente (nombre + mensaje)", () => {
+  assertEquals(gysteNoticeLabel("Ana", "te ha enviado un mensaje"), "Ana te ha enviado un mensaje");
+  assertEquals(gysteNoticeLabel("", "te ha enviado un mensaje"), "Una persona te ha enviado un mensaje");
+  assertEquals(gysteNoticeLabel("Ana", ""), "Ana ha enviado un aviso");
+  assertEquals(gysteNoticeLabel("", ""), "Una persona ha enviado un aviso");
+});
+
+Deno.test("gysteNoticePreview: etiqueta por tipo de medio + cuerpo, 240 car.", () => {
+  assertEquals(
+    gysteNoticePreview({ content: "Hola, ¿cómo estás?", media_type: null }),
+    "Hola, ¿cómo estás?",
+  );
+  assertEquals(
+    gysteNoticePreview({ content: "Escucha esto", media_type: "audio/ogg" }),
+    "Mensaje de voz · Escucha esto",
+  );
+  assertEquals(
+    gysteNoticePreview({ content: "", media_type: "image/jpeg" }),
+    "Fotografía",
+  );
+  assertEquals(
+    gysteNoticePreview({ content: "Mira", media_type: "video/mp4" }),
+    "Vídeo · Mira",
+  );
+  assertEquals(gysteNoticePreview({ content: "", media_type: null }), "");
+  assertEquals(
+    gysteNoticePreview({ content: "x".repeat(300), media_type: null }).length,
+    240,
   );
 });

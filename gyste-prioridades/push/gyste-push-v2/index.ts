@@ -1,31 +1,79 @@
-// supabase/functions/gyste-push-v2/index.ts — v2.1 (2026-12-09)
+// supabase/functions/gyste-push-v2/index.ts — v2.2 (2026-12-09)
 //
 // GYSTE — Notificaciones push (Web Push / VAPID). Edge Function (Deno).
 // Incidencias #14 y #15.
 //
-// v2.1 ES UN PARCHE SOBRE LA FUNCIÓN VIVA, NO UN REEMPLAZO. La v1 está
-// desplegada y activa; su contrato servidor (cola de trabajos, RPCs,
-// tabla de bloqueos) NO está versionado en el repo, así que esta versión
-// implementa exactamente el contrato que ChatGPT confirmó en Supabase
-// (comentario #15, 2026-12-09) y marca con ADAPTAR los dos nombres de
-// campo que solo se pueden confirmar contra la función viva.
+// v2.2 ES UN PARCHE MÍNIMO SOBRE LA v2.1, NO UNA RECONSTRUCCIÓN. Corrige
+// las 8 incompatibilidades que ChatGPT detectó al revisar la v2.1
+// (Supabase, #15, 2026-12-09). Cada corrección se explica en su sitio.
+// Lo que la v2.1 hacía bien (contrato del cliente, bloqueo bilateral,
+// límite atómico, máximo 5 dispositivos, sin entrega libre) se conserva.
+//
+// POR QUÉ LA v2.1 SUPUSO COSAS (y cómo se corrige):
+//   1. El RPC de reclamación: supuse que gyste_push_claim_v2 devolvía un
+//      objeto con destinatario/remitente/título/cuerpo. Error: no lo
+//      comprobé porque ese RPC no está en el repo. Realidad:
+//      gyste_push_claim_v2(job_token uuid) RETURNS uuid. Corrección: se
+//      usa el UUID devuelto para leer la notificación real en
+//      gyste_notifications (columnas verificadas en el cliente de GYSTE,
+//      index.html r98, línea 4248: id, user_id, actor_id, kind, message,
+//      message_id, is_read, created_at).
+//   2. Claves VAPID: llamé al RPC sin parámetros. Realidad:
+//      gyste_push_keys_v2(proposed_public text, proposed_private text)
+//      RETURNS jsonb. Corrección: se llama con proposed_public y
+//      proposed_private en null (no se propone nada nuevo: se conservan
+//      las claves existentes y nunca se generan otras).
+//   3. Entrega: usé el campo job_token. Realidad: la función existente
+//      usa el campo job. Corrección: la petición es {action:"deliver",
+//      job}. Y cambié el orden de autenticación: exigía el JWT del
+//      llamante antes de reclamar el trabajo. Realidad: la autorización
+//      es el propio trabajo de entrega (el UUID del trabajo, reclamado
+//      por RPC). Corrección: deliver NO exige JWT; subscribe/unsubscribe
+//      sí (contrato del cliente, que envía su token).
+//   4. Suscripciones: ordené por created_at. Realidad: esa columna no
+//      existe en la tabla actual. Corrección: updated_at descendente y
+//      device_id no nulo.
+//   5. Privacidad: si el trabajo no traía remitente, usaba al llamante.
+//      Error: sustituir una identidad desconocida por otra. Corrección:
+//      el remitente real es notification.actor_id; se verifica el mensaje
+//      asociado (message_id) y sus participantes (sender_id/recipient_id
+//      de gyste_messages, columnas verificadas en el cliente), y el
+//      bloqueo bilateral. La vista previa es la del mensaje (calculada
+//      como el cliente) y la preferencia explícita de la suscripción; el
+//      tipo es el kind real de la notificación.
+//   6. Registro: declaraba aceptado un registro aunque el aviso de
+//      prueba fallara. Corrección: si el aviso no llega (test != "sent"),
+//      accepted:false. Los endpoints se re-validan antes de enviar.
+//   7. SQL del límite: no habilitaba RLS en la tabla ni concedía el
+//      permiso a service_role. Corrección: ENABLE RLS + GRANT a
+//      service_role en push-rate-limit-v01.sql (la prohibición para
+//      anon/authenticated se conserva).
+//   8. Método: reconstruí partes por suposición. Corrección: esta v2.2
+//      solo cambia lo necesario sobre la v2.1, y lo que no se puede
+//      comprobar desde el repo se pregunta a ChatGPT (ver ADAPTAR).
 //
 // CONTRATO DE LA FUNCIÓN VIVA (confirmado por ChatGPT en Supabase):
 //   GET  (sin cuerpo)  -> { publicKey }   (clave pública persistente,
 //          obtenida por RPC gyste_push_keys_v2, no por variables).
 //   POST { action:"subscribe", deviceId, endpoint, p256dh, auth, preview }
 //       -> upsert de la suscripción y aviso de prueba (kind "test");
-//          responde { ok:true, accepted:true, test:"sent"|"failed" }.
-//          Si el aviso rebota (404/410), borra la suscripción y responde
-//          { ok:false, accepted:false, code:"subscription_expired" }.
+//          responde { ok:true, accepted:true, test:"sent" } SOLO si el
+//          aviso llegó. Si rebota (404/410), borra la suscripción y
+//          responde { accepted:false, code:"subscription_expired" }. Si
+//          falla de otra forma, { accepted:false, code:"test_failed" }.
 //   POST { action:"unsubscribe", deviceId } -> borra la suscripción.
-//   POST { action:"deliver", job_token }  (SOLO esta forma de entrega)
-//       -> reclama el trabajo con RPC gyste_push_claim_v2({job_token}),
-//          lee gyste_notifications y el mensaje asociado, comprueba el
-//          bloqueo bilateral, el límite de envíos y entrega a un máximo
-//          de CINCO dispositivos con el payload que espera sw.js:
+//   POST { action:"deliver", job }  (SOLO esta forma de entrega)
+//       -> reclama el trabajo con RPC gyste_push_claim_v2({job_token:
+//          job}) que devuelve el UUID de la notificación; lee la
+//          notificación (gyste_notifications) y el mensaje asociado
+//          (gyste_messages por message_id); comprueba el bloqueo
+//          bilateral y el límite de envíos; entrega a un máximo de
+//          CINCO dispositivos con el payload que espera sw.js:
 //          { uid, deviceId, kind, title, body, noticeId }.
-//          Si la suscripción tiene preview=false, title/body NO se envían.
+//          title = "{nombre del actor} {message}" (como el cliente);
+//          body = vista previa del mensaje (como el cliente), SOLO si
+//          los participantes coinciden y la suscripción tiene
+//          preview=true. Si no, title/body NO se envían.
 //   NO existe entrega libre con title/body/to_user_id: esa forma está
 //   prohibida y la función la rechaza con 400.
 //
@@ -41,19 +89,17 @@
 //     CLOSED: si el límite falla o se alcanza, NO se envía nada.
 //   - Máximo 5 dispositivos por destinatario.
 //   - La respuesta nunca devuelve endpoints push ni errores de proveedores.
-//   - to_user_id/job_token se validan como UUID antes de usarlos.
+//   - job se valida como UUID antes de usarlo.
 //
-// ADAPTAR (nombres de campo que solo confirma la función viva):
-//   - gyste_push_claim_v2: se espera que devuelva el trabajo con el
-//     destinatario, el título, el cuerpo, preview y el remitente. La
-//     normalización (normalizeClaimedJob) acepta los nombres más
-//     probables (to_user_id/recipient_id/user_id, sender_id/author_id,
-//     title, body, preview, notice_id/id). Si faltan destinatario,
-//     título o cuerpo, la función devuelve 500 schema_mismatch y NO
-//     envía nada. ChatGPT debe confirmar o corregir estos nombres.
-//   - gyste_push_keys_v2: se espera { public_key, private_key } (también
-//     se aceptan vapid_public_key/vapid_private_key/publicKey/privateKey).
-//     Si no hay claves, 500 vapid_missing y no se envía nada.
+// ADAPTAR (lo único que no se puede confirmar desde el repo):
+//   - gyste_push_keys_v2 devuelve jsonb con las claves. Se leen
+//     public_key y private_key. Si el RPC usa otros nombres, corregir
+//     getVapidKeys (una línea) y anotarlo en la #15. Si no hay claves,
+//     500 vapid_missing y no se envía nada. ChatGPT: confirma los
+//     nombres de campo del jsonb, por favor.
+//   - El resto de columnas y firmas SÍ están verificadas (ver punto 1
+//     y 5 arriba): gyste_notifications y gyste_messages se leen con las
+//     columnas que usa el propio cliente de GYSTE.
 //
 // Variables de entorno (secretos de la función, nunca en el cliente):
 //   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
@@ -63,10 +109,8 @@
 // Respuestas (entrega):
 //   200 { ok, sent, failed, expired_removed, results[] }
 //   400 { ok:false, code:"invalid_input", ... } (incluye entrega libre)
-//   401 { ok:false, code:"unauthenticated", ... }
+//   401 { ok:false, code:"unauthenticated", ... } (solo subscribe/unsubscribe)
 //   403 { ok:false, code:"blocked", ... } (bloqueo bilateral)
-//   403 { ok:false, code:"not_allowed", ... } (sin conversación previa,
-//       solo si el trabajo no trae remitente y se usa el llamante)
 //   404 { ok:false, code:"no_subscription" | "invalid_job", ... }
 //   429 { ok:false, code:"rate_limited", ... }
 //   500 { ok:false, code:"vapid_missing" | "schema_mismatch" |
@@ -85,6 +129,8 @@ import {
   isValidPushEndpoint,
   isValidPushKeys,
   buildPushPayload,
+  gysteNoticeLabel,
+  gysteNoticePreview,
 } from "./validators.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -130,11 +176,24 @@ function badInput(req: Request, message: string): Response {
 type ServiceClient = ReturnType<typeof createClient>;
 type VapidKeys = { publicKey: string; privateKey: string; subject: string };
 
-/** Claves VAPID persistentes por RPC (no por variables de entorno). */
+/**
+ * Claves VAPID persistentes por RPC (no por variables de entorno).
+ * Firma real: gyste_push_keys_v2(proposed_public text,
+ * proposed_private text) RETURNS jsonb. Se llama con ambos propuestos
+ * en null: no se propone nada nuevo, así se conservan las claves
+ * existentes y nunca se generan otras. Si el RPC no devuelve claves,
+ * 500 vapid_missing y no se envía nada.
+ * ADAPTAR: se leen public_key y private_key del jsonb. Si el RPC usa
+ * otros nombres, corregir aquí (una línea). ChatGPT: confirma los
+ * nombres de campo del jsonb, por favor.
+ */
 async function getVapidKeys(
   client: ServiceClient,
 ): Promise<{ ok: true; keys: VapidKeys } | { ok: false }> {
-  const { data, error } = await client.rpc("gyste_push_keys_v2");
+  const { data, error } = await client.rpc("gyste_push_keys_v2", {
+    proposed_public: null,
+    proposed_private: null,
+  });
   if (error || !data) {
     console.error(
       "gyste-push-v2 keys RPC error:",
@@ -143,70 +202,32 @@ async function getVapidKeys(
     return { ok: false };
   }
   const row = data as Record<string, unknown>;
-  // ADAPTAR: nombres de campo según el RPC real (se aceptan los probables).
-  const publicKey = String(
-    row.public_key ?? row.vapid_public_key ?? row.publicKey ?? "",
-  );
-  const privateKey = String(
-    row.private_key ?? row.vapid_private_key ?? row.privateKey ?? "",
-  );
-  const subject = String(
-    row.subject ?? row.vapid_subject ?? VAPID_SUBJECT,
-  );
+  const publicKey = String(row.public_key ?? "");
+  const privateKey = String(row.private_key ?? "");
+  const subject = String(row.subject ?? VAPID_SUBJECT);
   if (!publicKey || !privateKey) return { ok: false };
   return { ok: true, keys: { publicKey, privateKey, subject } };
 }
 
-type ClaimedJob = {
+type DeliveryContent = {
   recipientId: string;
   senderId: string | null;
   title: string;
   body: string;
-  preview: boolean;
+  kind: string;
   noticeId: string;
 };
 
 /**
- * Normaliza el trabajo reclamado. ADAPTAR: nombres de campo según el RPC
- * real gyste_push_claim_v2 y gyste_notifications. Si faltan destinatario,
- * título o cuerpo, se devuelve null y la entrega NO se hace (fail closed).
+ * Reclama el trabajo por RPC. Firma real:
+ * gyste_push_claim_v2(job_token uuid) RETURNS uuid. Devuelve el UUID de
+ * la notificación (no un objeto con los datos). Si el trabajo no existe
+ * o ya se reclamó, el RPC da error y no se envía nada.
  */
-function normalizeClaimedJob(
-  data: unknown,
-  callerId: string,
-): ClaimedJob | null {
-  if (!data || typeof data !== "object") return null;
-  const job = data as Record<string, unknown>;
-  const recipientId = String(
-    job.to_user_id ?? job.recipient_id ?? job.user_id ?? job.recipient ?? "",
-  );
-  const title = typeof job.title === "string" ? job.title.trim() : "";
-  const body = typeof job.body === "string" ? job.body.trim() : "";
-  if (!recipientId || !title || !body) return null;
-  const senderId =
-    typeof job.sender_id === "string"
-      ? job.sender_id
-      : typeof job.author_id === "string"
-        ? job.author_id
-        : typeof job.from_user_id === "string"
-          ? job.from_user_id
-          : callerId;
-  const preview = typeof job.preview === "boolean" ? job.preview : false;
-  const noticeId = String(
-    job.notice_id ?? job.noticeId ?? job.id ?? crypto.randomUUID(),
-  );
-  return { recipientId, senderId, title, body, preview, noticeId };
-}
-
-/** Reclama el trabajo por RPC. Devuelve el trabajo o el motivo del fallo. */
-async function claimJob(
+async function claimNotificationId(
   client: ServiceClient,
   jobToken: string,
-  callerId: string,
-): Promise<
-  | { ok: true; job: ClaimedJob }
-  | { ok: false; code: "invalid_job" | "schema_mismatch" }
-> {
+): Promise<{ ok: true; notificationId: string } | { ok: false }> {
   const { data, error } = await client.rpc("gyste_push_claim_v2", {
     job_token: jobToken,
   });
@@ -215,14 +236,106 @@ async function claimJob(
       "gyste-push-v2 claim error:",
       error ? error.message : "sin datos",
     );
-    return { ok: false, code: "invalid_job" };
+    return { ok: false };
   }
-  const job = normalizeClaimedJob(data, callerId);
-  if (!job) {
-    console.error("gyste-push-v2 claim: campos incompletos en el trabajo");
-    return { ok: false, code: "schema_mismatch" };
+  const notificationId = String(data);
+  if (!isValidUuid(notificationId)) {
+    console.error("gyste-push-v2 claim: el RPC no devolvió un UUID");
+    return { ok: false };
   }
-  return { ok: true, job };
+  return { ok: true, notificationId };
+}
+
+/**
+ * Lee la notificación real y calcula su contenido, con las mismas reglas
+ * que el cliente de GYSTE (index.html r98, gysteReadNotices):
+ * - Columnas de gyste_notifications: id, user_id, actor_id, kind,
+ *   message, message_id, is_read, created_at.
+ * - El remitente real es actor_id (nunca el llamante).
+ * - El mensaje asociado se lee por message_id y SOLO entre los mensajes
+ *   cuyo recipient_id es el destinatario de la notificación.
+ * - La vista previa solo se calcula si el mensaje existe y sus
+ *   participantes coinciden (sender_id === actor_id y
+ *   recipient_id === user_id); si no, es "" (sin contenido en el push).
+ * - El nombre del actor se lee de gyste_profiles (display_name ||
+ *   username); si no hay, "Una persona" (como el cliente).
+ * - El título es gysteNoticeLabel: "{nombre} {message}".
+ * Si la notificación no existe o sus campos esenciales no son válidos,
+ * devuelve null y la entrega NO se hace (fail closed).
+ */
+async function readDeliveryContent(
+  client: ServiceClient,
+  notificationId: string,
+): Promise<DeliveryContent | null> {
+  const { data: n, error: nError } = await client
+    .from("gyste_notifications")
+    .select("id,user_id,actor_id,kind,message,message_id,is_read,created_at")
+    .eq("id", notificationId)
+    .maybeSingle();
+  if (nError || !n) {
+    console.error(
+      "gyste-push-v2 notification read error:",
+      nError ? nError.message : "sin fila",
+    );
+    return null;
+  }
+  const row = n as Record<string, unknown>;
+  const recipientId = String(row.user_id ?? "");
+  if (!isValidUuid(recipientId)) return null;
+  const senderId =
+    typeof row.actor_id === "string" && row.actor_id
+      ? String(row.actor_id)
+      : null;
+  if (senderId && !isValidUuid(senderId)) return null;
+  const kind = typeof row.kind === "string" && row.kind ? row.kind : "message";
+  const noticeMessage = typeof row.message === "string" ? row.message : "";
+  const messageId =
+    typeof row.message_id === "string" && row.message_id
+      ? String(row.message_id)
+      : null;
+
+  // Nombre del actor (para el título), como el cliente.
+  let actorName = "";
+  if (senderId) {
+    const { data: p } = await client
+      .from("gyste_profiles")
+      .select("user_id,display_name,username")
+      .eq("user_id", senderId)
+      .maybeSingle();
+    const prof = p as Record<string, unknown> | null;
+    actorName = String(prof?.display_name || prof?.username || "");
+  }
+  const title = gysteNoticeLabel(actorName, noticeMessage);
+
+  // Vista previa del mensaje asociado, solo si los participantes coinciden.
+  let body = "";
+  if (messageId) {
+    const { data: m } = await client
+      .from("gyste_messages")
+      .select("id,sender_id,recipient_id,content,media_type")
+      .eq("id", messageId)
+      .eq("recipient_id", recipientId)
+      .maybeSingle();
+    const msg = m as Record<string, unknown> | null;
+    if (
+      msg &&
+      msg.sender_id === senderId &&
+      msg.recipient_id === recipientId
+    ) {
+      body = gysteNoticePreview({
+        content: msg.content,
+        media_type: msg.media_type,
+      });
+    }
+  }
+  return {
+    recipientId,
+    senderId,
+    title,
+    body,
+    kind,
+    noticeId: notificationId,
+  };
 }
 
 /**
@@ -348,31 +461,41 @@ Deno.serve(async (req: Request) => {
     return badInput(req, "El cuerpo debe ser JSON válido.");
   }
 
-  // 3. Autenticación del llamante (JWT de Supabase Auth).
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.toLowerCase().startsWith("bearer ")) {
-    return jsonResponse(req, 401, {
-      ok: false,
-      code: "unauthenticated",
-      message:
-        "Falta el token de acceso (Authorization: Bearer <token>). El llamante debe haber iniciado sesión.",
-    });
-  }
-  const anonClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    global: { headers: { Authorization: authHeader } },
-    auth: { persistSession: false },
-  });
-  const { data: userData, error: userError } = await anonClient.auth.getUser();
-  if (userError || !userData?.user) {
-    return jsonResponse(req, 401, {
-      ok: false,
-      code: "unauthenticated",
-      message: "El token de acceso no es válido o ha caducado. Vuelve a iniciar sesión.",
-    });
-  }
-  const callerId = userData.user.id;
-
   const action = typeof payload.action === "string" ? payload.action : "";
+
+  // 3. Autenticación del llamante (JWT de Supabase Auth).
+  // SOLO para subscribe/unsubscribe (contrato del cliente, que envía su
+  // token). La entrega (deliver) NO exige JWT: su autorización es el
+  // propio trabajo (el UUID de job, reclamado por RPC). En la v2.1 se
+  // exigía el JWT antes de reclamar el trabajo: eso rompía la
+  // autorización por trabajo que usa Supabase.
+  let callerId = "";
+  if (action === "subscribe" || action === "unsubscribe") {
+    const authHeader = req.headers.get("Authorization") ?? "";
+    if (!authHeader.toLowerCase().startsWith("bearer ")) {
+      return jsonResponse(req, 401, {
+        ok: false,
+        code: "unauthenticated",
+        message:
+          "Falta el token de acceso (Authorization: Bearer <token>). El llamante debe haber iniciado sesión.",
+      });
+    }
+    const anonClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false },
+    });
+    const { data: userData, error: userError } =
+      await anonClient.auth.getUser();
+    if (userError || !userData?.user) {
+      return jsonResponse(req, 401, {
+        ok: false,
+        code: "unauthenticated",
+        message:
+          "El token de acceso no es válido o ha caducado. Vuelve a iniciar sesión.",
+      });
+    }
+    callerId = userData.user.id;
+  }
 
   // 4. SUBSCRIBE: registrar (o actualizar) la suscripción de este dispositivo.
   if (action === "subscribe") {
@@ -457,10 +580,23 @@ Deno.serve(async (req: Request) => {
         message: "La suscripción fue rechazada por el servicio push.",
       });
     }
+    // Si el aviso no llegó, la suscripción NO queda aceptada (en la v2.1
+    // se devolvía accepted:true con test:"failed"). La fila se conserva
+    // para reintentarlo; no se declara aceptado lo que no se confirmó.
+    if (testResult !== "sent") {
+      return jsonResponse(req, 200, {
+        ok: false,
+        accepted: false,
+        code: "test_failed",
+        test: testResult,
+        message:
+          "El aviso de prueba no llegó. La suscripción no queda aceptada; vuelve a intentarlo.",
+      });
+    }
     return jsonResponse(req, 200, {
       ok: true,
       accepted: true,
-      test: testResult,
+      test: "sent",
     });
   }
 
@@ -486,8 +622,9 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, 200, { ok: true, removed: (count ?? 0) > 0 });
   }
 
-  // 6. ENTREGA: solo action "deliver" con job_token. La entrega libre
+  // 6. ENTREGA: solo action "deliver" con job. La entrega libre
   // (title/body/to_user_id) NO existe y se rechaza con 400.
+  // La autorización es el propio trabajo: NO se exige JWT aquí.
   if (action !== "deliver") {
     if (
       payload.to_user_id !== undefined ||
@@ -496,69 +633,70 @@ Deno.serve(async (req: Request) => {
     ) {
       return badInput(
         req,
-        "La entrega libre con title/body/to_user_id no está permitida. Usa action \"deliver\" con job_token.",
+        "La entrega libre con title/body/to_user_id no está permitida. Usa action \"deliver\" con job.",
       );
     }
     return badInput(req, `Acción desconocida: "${action}".`);
   }
-  const jobToken = typeof payload.job_token === "string" ? payload.job_token.trim() : "";
-  if (!isValidUuid(jobToken)) {
-    return badInput(req, "job_token debe ser un UUID válido.");
+  const job = typeof payload.job === "string" ? payload.job.trim() : "";
+  if (!isValidUuid(job)) {
+    return badInput(req, "job debe ser un UUID válido.");
   }
 
-  // 6a. Reclamar el trabajo (RPC). Si no existe o ya se reclamó, no enviar.
-  const claimed = await claimJob(serviceClient, jobToken, callerId);
+  // 6a. Reclamar el trabajo (RPC). Devuelve el UUID de la notificación.
+  // Si no existe o ya se reclamó, no enviar.
+  const claimed = await claimNotificationId(serviceClient, job);
   if (!claimed.ok) {
-    if (claimed.code === "invalid_job") {
-      return jsonResponse(req, 404, {
-        ok: false,
-        code: "invalid_job",
-        message: "El trabajo (job_token) no existe o ya fue reclamado.",
-      });
-    }
+    return jsonResponse(req, 404, {
+      ok: false,
+      code: "invalid_job",
+      message: "El trabajo (job) no existe o ya fue reclamado.",
+    });
+  }
+
+  // 6b. Leer la notificación real y su contenido (remitente, título,
+  // vista previa, tipo). Si no existe o es inválida, no enviar.
+  const content = await readDeliveryContent(serviceClient, claimed.notificationId);
+  if (!content) {
     return jsonResponse(req, 500, {
       ok: false,
       code: "schema_mismatch",
       message:
-        "El trabajo reclamado no trae los campos esperados (destinatario, título, cuerpo). Revisar los nombres de campo del RPC gyste_push_claim_v2.",
+        "La notificación reclamada no existe o no trae los campos esperados (destinatario, remitente, tipo). Revisar gyste_notifications.",
     });
   }
-  const job = claimed.job;
-  if (!isValidUuid(job.recipientId)) {
+  if (content.title.length > 100 || content.body.length > 240) {
     return jsonResponse(req, 500, {
       ok: false,
       code: "schema_mismatch",
-      message: "El destinatario del trabajo no es un UUID válido.",
-    });
-  }
-  if (job.title.length > 100 || job.body.length > 200) {
-    return jsonResponse(req, 500, {
-      ok: false,
-      code: "schema_mismatch",
-      message: "El título o el cuerpo del trabajo superan la longitud permitida.",
-    });
-  }
-  // (La URL y el icono no forman parte del trabajo: sw.js los ignora y
-  // usa data:{path:"/"}. No se validan aquí porque el trabajo no los trae.)
-
-  // 6b. Límite de envíos ATÓMICO y FAIL CLOSED: si falla, NO se envía.
-  const limit = await checkRateLimitAtomic(serviceClient, job.senderId);
-  if (!limit.allowed) {
-    const isLimit = limit.retryAfterSeconds !== undefined;
-    return jsonResponse(req, isLimit ? 429 : 500, {
-      ok: false,
-      code: isLimit ? "rate_limited" : "rate_limit_unavailable",
-      message: isLimit
-        ? `Has alcanzado el límite de ${RATE_LIMIT_PER_HOUR} notificaciones por hora.`
-        : "No se pudo comprobar el límite de envíos. No se envió nada; inténtalo de nuevo.",
-      ...(isLimit ? { retry_after_seconds: limit.retryAfterSeconds } : {}),
+      message: "El título o la vista previa superan la longitud permitida.",
     });
   }
 
-  // 6c. Bloqueo bilateral (gyste_blocks, ambos sentidos). La conversación
+  // 6c. Límite de envíos ATÓMICO y FAIL CLOSED: si falla, NO se envía.
+  // Solo si hay remitente real (actor_id). Una notificación del sistema
+  // (sin actor) no la envía un usuario, así que no hay remitente que
+  // limitar.
+  if (content.senderId) {
+    const limit = await checkRateLimitAtomic(serviceClient, content.senderId);
+    if (!limit.allowed) {
+      const isLimit = limit.retryAfterSeconds !== undefined;
+      return jsonResponse(req, isLimit ? 429 : 500, {
+        ok: false,
+        code: isLimit ? "rate_limited" : "rate_limit_unavailable",
+        message: isLimit
+          ? `Has alcanzado el límite de ${RATE_LIMIT_PER_HOUR} notificaciones por hora.`
+          : "No se pudo comprobar el límite de envíos. No se envió nada; inténtalo de nuevo.",
+        ...(isLimit ? { retry_after_seconds: limit.retryAfterSeconds } : {}),
+      });
+    }
+  }
+
+  // 6d. Bloqueo bilateral (gyste_blocks, ambos sentidos). La conversación
   // previa NO basta. Si la consulta da error o hay fila, no se envía.
-  if (job.senderId !== job.recipientId) {
-    if (await isBlocked(serviceClient, job.senderId, job.recipientId)) {
+  // Solo si hay remitente real.
+  if (content.senderId && content.senderId !== content.recipientId) {
+    if (await isBlocked(serviceClient, content.senderId, content.recipientId)) {
       return jsonResponse(req, 403, {
         ok: false,
         code: "blocked",
@@ -568,7 +706,7 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 6d. Claves VAPID persistentes (RPC).
+  // 6e. Claves VAPID persistentes (RPC).
   const keys = await getVapidKeys(serviceClient);
   if (!keys.ok) {
     return jsonResponse(req, 500, {
@@ -583,12 +721,15 @@ Deno.serve(async (req: Request) => {
     keys.keys.privateKey,
   );
 
-  // 6e. Suscripciones del destinatario: MÁXIMO 5 dispositivos.
+  // 6f. Suscripciones del destinatario: MÁXIMO 5 dispositivos.
+  // Orden: updated_at descendente (created_at NO existe en la tabla).
+  // Solo dispositivos con device_id no nulo.
   const { data: subs, error: subsError } = await serviceClient
     .from("gyste_push_subscriptions")
     .select("id, device_id, endpoint, p256dh, auth, preview")
-    .eq("user_id", job.recipientId)
-    .order("created_at", { ascending: true })
+    .eq("user_id", content.recipientId)
+    .not("device_id", "is", null)
+    .order("updated_at", { ascending: false })
     .limit(MAX_DEVICES);
   if (subsError) {
     console.error("gyste-push-v2 subsError:", subsError.message);
@@ -608,32 +749,45 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // 6f. Enviar a cada suscripción con el payload que espera sw.js.
-  // preview=false: sin title/body (el SW muestra el texto genérico).
-  // El preview del trabajo es explícito; si no es booleano, se trata
-  // como false (no enviar contenido).
+  // 6g. Enviar a cada suscripción con el payload que espera sw.js.
+  // Antes de enviar, se re-validan el endpoint y las claves de cada
+  // suscripción; las inválidas no se envían (se cuentan como failed).
+  // El contenido (title/body) solo se envía si la vista previa calculada
+  // no está vacía Y la suscripción tiene preview=true (preferencia
+  // explícita). Si no, el SW muestra el texto genérico.
   const results: Array<Record<string, string>> = [];
   let sent = 0;
   let failed = 0;
   let expiredRemoved = 0;
   for (const sub of subs) {
+    const endpoint = String(sub.endpoint ?? "");
+    const p256dh = String(sub.p256dh ?? "");
+    const auth = String(sub.auth ?? "");
+    if (!isValidPushEndpoint(endpoint) || !isValidPushKeys(p256dh, auth)) {
+      console.error(
+        "gyste-push-v2: suscripción con endpoint o claves inválidos, no se envía:",
+        String(sub.id),
+      );
+      failed++;
+      results.push({
+        subscription_id: String(sub.id),
+        status: "failed",
+        reason: "endpoint_or_keys_invalid",
+      });
+      continue;
+    }
     const payloadToSend = buildPushPayload({
-      uid: job.recipientId,
-      deviceId: sub.device_id as string,
-      kind: "message",
-      noticeId: job.noticeId,
-      title: job.title,
-      body: job.body,
-      preview: job.preview === true && sub.preview !== false,
+      uid: content.recipientId,
+      deviceId: String(sub.device_id),
+      kind: content.kind,
+      noticeId: content.noticeId,
+      title: content.title,
+      body: content.body,
+      preview: content.body !== "" && sub.preview !== false,
     });
     const outcome = await sendToSubscription(
       serviceClient,
-      {
-        id: sub.id,
-        endpoint: sub.endpoint as string,
-        p256dh: sub.p256dh as string,
-        auth: sub.auth as string,
-      },
+      { id: sub.id, endpoint, p256dh, auth },
       payloadToSend,
     );
     // Nunca devolver el endpoint push del destinatario: es una credencial
