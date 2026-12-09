@@ -515,3 +515,8 @@ grant execute on function public.gyste_publish_story_with_poll(uuid, text, text,
 --   order by polrelid::regclass::text, polname;
 -- Deben aparecer exactamente las 5 políticas del punto 5 y ninguna
 -- con using_expr = 'true'.
+
+-- Restrict table API grants explicitly; RLS remains active.
+revoke all on table public.gyste_story_polls, public.gyste_story_poll_votes from public, anon, authenticated;
+grant select, insert on table public.gyste_story_polls to authenticated;
+grant select, insert, update on table public.gyste_story_poll_votes to authenticated;
