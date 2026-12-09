@@ -19,6 +19,42 @@ Lo que exige acceso a Supabase (information_schema, la función
 desplegada, los resultados de CI) va marcado como NO VERIFICABLE y no
 se da por hecho.
 
+## v2.1 (2026-12-09): parche sobre la función viva (contrato servidor)
+
+ChatGPT confirmó en Supabase el contrato servidor de la v1 (no está
+versionado en el repo: búsquedas de `gyste_push_claim_v2`,
+`gyste_push_keys_v2`, `gyste_notifications`, `gyste_blocks` y la acción
+deliver devuelven 0 resultados en el repo). La v2.1 lo implementa:
+
+- **Entrega SOLO por trabajo:** `action:"deliver"` + `job_token`
+  (UUID), reclamado con RPC `gyste_push_claim_v2({job_token})`, lectura
+  de `gyste_notifications` y mensaje asociado. **La entrega libre con
+  title/body/to_user_id está prohibida** y se rechaza con 400.
+- **Bloqueo bilateral:** `public.gyste_blocks` (PK blocker_id/
+  blocked_id, índice inverso). Ambos sentidos con service role;
+  se deniega (403 `blocked`) si cualquiera devuelve error o fila.
+  La conversación previa NO basta.
+- **Claves VAPID persistentes** por RPC `gyste_push_keys_v2` (no
+  variables nuevas). GET publicKey también usa el RPC.
+- **Límite ATÓMICO en base de datos** (RPC
+  `gyste_push_rate_limit_check`, `push-rate-limit-v01.sql`: INSERT ...
+  ON CONFLICT DO UPDATE ... RETURNING en una sola sentencia) y FAIL
+  CLOSED: si el RPC falla, 500 `rate_limit_unavailable` y no se envía.
+- **Máximo 5 dispositivos** por destinatario.
+- **Preview explícito:** si el trabajo o la suscripción tienen
+  preview=false, title/body no se envían.
+- Upsert de endpoint y rechazo de prueba fallida (ya estaban en v2.0).
+
+**ADAPTAR (lo único que no se puede confirmar desde el repo):** los
+nombres de campo del trabajo reclamado y de las claves del RPC. El
+código acepta los nombres más probables y, si faltan destinatario,
+título o cuerpo, devuelve 500 `schema_mismatch` y NO envía nada (fail
+closed). ChatGPT debe confirmar o corregir esos nombres en
+`normalizeClaimedJob` / `getVapidKeys`. La v2.0 queda sustituida por
+la v2.1; la v1.0 sigue retirada. El comentario de `3c0c46f` solo
+añadía la pre-comprobación de duplicados: correcto, no corregía el
+contrato; el contrato lo corrige la v2.1.
+
 ## 1. r91 y display_name_plain — la premisa era válida en main, no en producción
 
 La premisa de r91 era correcta *dentro de `main` r87*: nada en el repo
@@ -178,11 +214,17 @@ a r87: `main` nunca salió de r87. El trabajo r88–r98 vive en ramas.
 
 ## 10. Qué debe hacer ChatGPT con esta revisión
 
-1. Sustituir `index.ts` por la v2.0 de esta rama (adapta, no reemplaza).
-2. Ejecutar la migración v02 (no la v01) tras confirmar el esquema.
-3. Poner las claves VAPID EXISTENTES en los secretos (no generar nuevas).
+1. Sustituir `index.ts` por la v2.1 de esta rama (parche sobre la
+   función viva, no reemplazo).
+2. Ejecutar la migración v02 (no la v01) tras confirmar el esquema, y
+   `push-rate-limit-v01.sql` (función atómica de límite).
+3. Confirmar o corregir los nombres de campo del RPC de reclamación y
+   de claves (`normalizeClaimedJob`, `getVapidKeys`); no usar claves
+   VAPID nuevas.
 4. Desplegar, ejecutar `deno test` de los validadores y la verificación
-   en vivo con dos cuentas; publicar los resultados en la #15.
+   en vivo con dos cuentas (incluidos bloqueo bilateral en ambos
+   sentidos, vista previa apagada, entrega libre rechazada y límite);
+   publicar los resultados en la #15.
 5. No aplicar r91 (retirada): alinear `main` con producción en su lugar.
 6. Llamadas: usar el SQL con ENABLE RLS; definir can_message o usar el
    SQL autocontenido de este paquete; verificar TURN y dos teléfonos.

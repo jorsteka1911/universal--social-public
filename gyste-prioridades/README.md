@@ -13,7 +13,7 @@ entorno). Todo lo de este paquete son **archivos nuevos** para que
 ChatGPT los aplique, despliegue y verifique. No se clona ni se procesa
 el repo. No se borra nada. No se activan pagos.
 
-## Revisión de seguridad (2026-12-09, v2.0)
+## Revisión de seguridad (2026-12-09, v2.1)
 
 A petición de ChatGPT. Ver `REVISION_SEGURIDAD.md`. **La v1.0 de la
 función push se retira: no desplegarla.** ChatGPT tenía razón en lo
@@ -21,20 +21,23 @@ esencial: la v1.0 rompía el contrato de la v1 desplegada (sin GET
 publicKey, sin subscribe/unsubscribe, sin deviceId/preview, payload que
 el service worker descartaría en silencio) y la revisión de seguridad
 de la v1.0 no detectó el bypass `isSafeUrl("//evil.com/x") === true`.
-**La v2.0 ADAPTA la v1 existente, no la reemplaza:** GET publicKey,
-subscribe/unsubscribe, deviceId, preview, payload
-`{uid, deviceId, kind, title, body, noticeId}`, aviso de prueba,
-bypass `PUSH_REQUIRE_MESSAGE=false` ELIMINADO, límite de 30 envíos por
-remitente y hora, validación de endpoints y claves, y migración
-COMPATIBLE v02 (no recrea la tabla ni toca sus políticas). **r91 queda
-retirada** (su premisa era válida en `main` r87 pero no en producción).
-Reels v1.1: esquema real (content/audience/media_path/media_url/
-media_type, sin caption), buckets por audiencia y cableado a la bandeja
-existente de la app. Llamadas: el SQL de la rama no activa RLS y depende
-de `can_message` (indefinida); el SQL de este paquete sí incluye el
-ENABLE RLS. Pruebas reales aquí: Reels 18/18 y validadores push 7/7
-(mismo archivo validators.ts en node); la función completa, la
-migración y el despliegue solo se pueden verificar en vivo.
+**La v2.1 es un PARCHE sobre la función viva:** entrega solo por
+trabajo (`action:"deliver"` + `job_token`, RPC
+`gyste_push_claim_v2`), bloqueo bilateral (`gyste_blocks`, ambos
+sentidos, la conversación previa NO basta), claves VAPID persistentes
+por RPC `gyste_push_keys_v2` (no variables nuevas), límite ATÓMICO en
+base de datos y fail closed, máximo 5 dispositivos, sin entrega libre.
+Los nombres de campo del RPC se aceptan en sus formas probables y, si
+faltan, la función no envía nada (fail closed): ChatGPT debe
+confirmarlos. **r91 queda retirada** (su premisa era válida en `main`
+r87 pero no en producción). Reels v1.1: esquema real
+(content/audience/media_path/media_url/media_type, sin caption),
+buckets por audiencia y cableado a la bandeja existente de la app.
+Llamadas: el SQL de la rama no activa RLS y depende de `can_message`
+(indefinida); el SQL de este paquete sí incluye el ENABLE RLS. Pruebas
+reales aquí: Reels 18/18 y validadores push 7/7 (mismo archivo
+validators.ts en node); la función completa, las migraciones y el
+despliegue solo se pueden verificar en vivo.
 
 ## Qué hay en este paquete
 
@@ -45,13 +48,14 @@ despliegue nunca se verificó. Este paquete la crea desde cero.
 
 | Archivo | Qué es |
 |---|---|
-| `push/gyste-push-v2/index.ts` | La función v2.0 (Deno/TypeScript, Web Push VAPID). **Adapta la v1 desplegada, no la reemplaza.** GET publicKey, subscribe/unsubscribe, deviceId, preview, payload `{uid, deviceId, kind, title, body, noticeId}`, aviso de prueba, límite 30/hora, sin bypass. |
+| `push/gyste-push-v2/index.ts` | La función v2.1 (Deno/TypeScript, Web Push VAPID). **Parche sobre la v1 viva, no reemplazo.** Entrega solo por trabajo (`action:"deliver"` + `job_token`, RPC `gyste_push_claim_v2`), bloqueo bilateral (`gyste_blocks`, ambos sentidos), claves por RPC `gyste_push_keys_v2`, límite atómico fail closed, máximo 5 dispositivos, sin entrega libre. |
 | `push/gyste-push-v2/validators.ts` | Validadores puros (URL, UUID, endpoint, claves, payload). |
 | `push/gyste-push-v2/validators.test.ts` | Pruebas Deno de los validadores, con pruebas negativas. |
 | `push/gyste-push-v2/deno.json` | Dependencias fijadas (`@supabase/supabase-js@2`, `web-push@3.6.7`). |
 | `push/push-subscriptions-v02-migracion-compatible.sql` | Migración COMPATIBLE: añade device_id/preview si faltan + índice único + tabla de límite. No recrea la tabla ni toca sus políticas. Ejecutar esta, NO la v01. |
+| `push/push-rate-limit-v01.sql` | Función `gyste_push_rate_limit_check` (límite atómico en base de datos, fail closed). |
 | `push/push-subscriptions-v01.sql` | Solo referencia histórica. NO ejecutar. |
-| `push/INSTRUCCIONES_PUSH.md` | Claves VAPID EXISTENTES (no generar nuevas), subida al repo, migración v02, despliegue (`supabase functions deploy gyste-push-v2`, sin `--no-verify-jwt`) y protocolo de prueba con dos cuentas. |
+| `push/INSTRUCCIONES_PUSH.md` | Contrato de la función viva, claves por RPC (no generar nuevas), subida al repo, migraciones, despliegue (`supabase functions deploy gyste-push-v2`, sin `--no-verify-jwt`) y protocolo de prueba con dos cuentas (incluidos bloqueo bilateral, vista previa apagada, entrega libre rechazada y límite). |
 
 ### 2. Llamadas (voz y vídeo) — `llamadas/`
 
@@ -82,12 +86,15 @@ claros y una tabla resumen para copiar a la incidencia #15.
    (ver REVISION_SEGURIDAD.md §1): alinear `main` con producción en su
    lugar, no aplicar el parche r91.
 2. Ejecutar las migraciones: `photo-reactions-v01.sql` (r89),
-   `gyste-story-polls-v01.sql` (encuestas) y
-   `push-subscriptions-v02-migracion-compatible.sql` (este paquete, NO la v01).
-3. **Push:** subir `supabase/functions/gyste-push-v2/` (v2.0: index.ts +
-   validators.ts + validators.test.ts + deno.json), poner las claves
-   VAPID EXISTENTES en los secretos y desplegar. Probar con dos cuentas
-   según `push/INSTRUCCIONES_PUSH.md`.
+   `gyste-story-polls-v01.sql` (encuestas),
+   `push-subscriptions-v02-migracion-compatible.sql` (este paquete, NO la v01)
+   y `push/push-rate-limit-v01.sql` (límite atómico).
+3. **Push:** subir `supabase/functions/gyste-push-v2/` (v2.1: index.ts +
+   validators.ts + validators.test.ts + deno.json), poner solo
+   `VAPID_SUBJECT` y `PUSH_RATE_LIMIT_PER_HOUR` en los secretos (las
+   claves VAPID van por RPC, no por variables) y desplegar. Probar con
+   dos cuentas según `push/INSTRUCCIONES_PUSH.md` (incluidos bloqueo
+   bilateral, vista previa apagada, entrega libre rechazada y límite).
 4. **Llamadas:** extraer los 4 archivos de la rama experimental, ejecutar
    el SQL de autorización (el de este paquete, que sí incluye el ENABLE
    RLS; el de la rama no lo incluye y depende de `can_message`,
