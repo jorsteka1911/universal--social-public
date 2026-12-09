@@ -1,0 +1,794 @@
+[
+ {
+  "username": "laura.duany",
+  "display_name": "Laura Duany",
+  "sexo": "F",
+  "edad": 32,
+  "archivo": "avatares/laura_duany.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 32 years old, short wavy chestnut hair, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "nelson.hernandez",
+  "display_name": "Nelson Hernández",
+  "sexo": "M",
+  "edad": 65,
+  "archivo": "avatares/nelson_hernandez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 65 years old, short curly black hair and a moustache, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "julia.ferrer",
+  "display_name": "Julia Ferrer",
+  "sexo": "F",
+  "edad": 32,
+  "archivo": "avatares/julia_ferrer.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 32 years old, black hair with bangs, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "tomas.heredia",
+  "display_name": "Tomás Heredia",
+  "sexo": "M",
+  "edad": 67,
+  "archivo": "avatares/tomas_heredia.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 67 years old, wavy chestnut hair, clean-shaven, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "andres.aguilar",
+  "display_name": "Andrés Aguilar",
+  "sexo": "M",
+  "edad": 28,
+  "archivo": "avatares/andres_aguilar.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 28 years old, short black hair, clean-shaven, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lucas.hidalgo",
+  "display_name": "Lucas Hidalgo",
+  "sexo": "M",
+  "edad": 35,
+  "archivo": "avatares/lucas_hidalgo.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 35 years old, receding dark hair and glasses, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "sandra.carmona",
+  "display_name": "Sandra Carmona",
+  "sexo": "F",
+  "edad": 27,
+  "archivo": "avatares/sandra_carmona.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 27 years old, long dark brown hair, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "simon.esparza",
+  "display_name": "Simón Esparza",
+  "sexo": "M",
+  "edad": 59,
+  "archivo": "avatares/simon_esparza.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 59 years old, short black hair, clean-shaven, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "dayana.gongora",
+  "display_name": "Dayana Góngora",
+  "sexo": "F",
+  "edad": 23,
+  "archivo": "avatares/dayana_gongora.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 23 years old, black hair with bangs, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "mariana.fonseca",
+  "display_name": "Mariana Fonseca",
+  "sexo": "F",
+  "edad": 54,
+  "archivo": "avatares/mariana_fonseca.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 54 years old, straight auburn hair, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lidia.cordero",
+  "display_name": "Lidia Cordero",
+  "sexo": "F",
+  "edad": 43,
+  "archivo": "avatares/lidia_cordero.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 43 years old, long dark brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "bruno.cuesta",
+  "display_name": "Bruno Cuesta",
+  "sexo": "M",
+  "edad": 36,
+  "archivo": "avatares/bruno_cuesta.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 36 years old, wavy chestnut hair, clean-shaven, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "zulema.gutierrez",
+  "display_name": "Zulema Gutiérrez",
+  "sexo": "F",
+  "edad": 20,
+  "archivo": "avatares/zulema_gutierrez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 20 years old, dark hair in a low ponytail, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "amalia.gonzalez",
+  "display_name": "Amalia González",
+  "sexo": "F",
+  "edad": 42,
+  "archivo": "avatares/amalia_gonzalez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 42 years old, dark hair in a low ponytail, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "marta.cordero",
+  "display_name": "Marta Cordero",
+  "sexo": "F",
+  "edad": 48,
+  "archivo": "avatares/marta_cordero.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 48 years old, honey-brown wavy hair, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "teresa.cruz",
+  "display_name": "Teresa Cruz",
+  "sexo": "F",
+  "edad": 61,
+  "archivo": "avatares/teresa_cruz.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 61 years old, long dark brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "mayra.duany",
+  "display_name": "Mayra Duany",
+  "sexo": "F",
+  "edad": 46,
+  "archivo": "avatares/mayra_duany.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 46 years old, long dark brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "yanet.espinosa",
+  "display_name": "Yanet Espinosa",
+  "sexo": "F",
+  "edad": 21,
+  "archivo": "avatares/yanet_espinosa.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 21 years old, curly black hair, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "armando.guerra",
+  "display_name": "Armando Guerra",
+  "sexo": "M",
+  "edad": 64,
+  "archivo": "avatares/armando_guerra.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 64 years old, wavy dark hair and light stubble, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lorena.castano",
+  "display_name": "Lorena Castaño",
+  "sexo": "F",
+  "edad": 44,
+  "archivo": "avatares/lorena_castano.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 44 years old, black hair with bangs, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "pablo.campos",
+  "display_name": "Pablo Campos",
+  "sexo": "M",
+  "edad": 38,
+  "archivo": "avatares/pablo_campos.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 38 years old, wavy dark hair and light stubble, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ignacio.estrada",
+  "display_name": "Ignacio Estrada",
+  "sexo": "M",
+  "edad": 33,
+  "archivo": "avatares/ignacio_estrada.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 33 years old, short dark hair and a full beard, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "sergio.guardado",
+  "display_name": "Sergio Guardado",
+  "sexo": "M",
+  "edad": 36,
+  "archivo": "avatares/sergio_guardado.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 36 years old, short dark hair and a full beard, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "vilma.falcon",
+  "display_name": "Vilma Falcón",
+  "sexo": "F",
+  "edad": 63,
+  "archivo": "avatares/vilma_falcon.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 63 years old, honey-brown wavy hair, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ricardo.borges",
+  "display_name": "Ricardo Borges",
+  "sexo": "M",
+  "edad": 48,
+  "archivo": "avatares/ricardo_borges.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 48 years old, short curly black hair and a moustache, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "sandra.herrera",
+  "display_name": "Sandra Herrera",
+  "sexo": "F",
+  "edad": 40,
+  "archivo": "avatares/sandra_herrera.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 40 years old, dark hair in a low ponytail, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "mateo.gongora",
+  "display_name": "Mateo Góngora",
+  "sexo": "M",
+  "edad": 57,
+  "archivo": "avatares/mateo_gongora.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 57 years old, medium-length brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "javier.figueroa",
+  "display_name": "Javier Figueroa",
+  "sexo": "M",
+  "edad": 60,
+  "archivo": "avatares/javier_figueroa.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 60 years old, buzz-cut dark hair, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ivan.estrada",
+  "display_name": "Iván Estrada",
+  "sexo": "M",
+  "edad": 62,
+  "archivo": "avatares/ivan_estrada.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 62 years old, short grey-flecked hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rodrigo.gamboa",
+  "display_name": "Rodrigo Gamboa",
+  "sexo": "M",
+  "edad": 60,
+  "archivo": "avatares/rodrigo_gamboa.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 60 years old, short dark hair and a full beard, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raquel.cabrera",
+  "display_name": "Raquel Cabrera",
+  "sexo": "F",
+  "edad": 67,
+  "archivo": "avatares/raquel_cabrera.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 67 years old, curly dark hair, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "veronica.heredia",
+  "display_name": "Verónica Heredia",
+  "sexo": "F",
+  "edad": 31,
+  "archivo": "avatares/veronica_heredia.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 31 years old, curly dark hair, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ernesto.guerra",
+  "display_name": "Ernesto Guerra",
+  "sexo": "M",
+  "edad": 50,
+  "archivo": "avatares/ernesto_guerra.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 50 years old, wavy dark hair and light stubble, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lucas.fernandez",
+  "display_name": "Lucas Fernández",
+  "sexo": "M",
+  "edad": 56,
+  "archivo": "avatares/lucas_fernandez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 56 years old, receding dark hair and glasses, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "mateo.gonzalez",
+  "display_name": "Mateo González",
+  "sexo": "M",
+  "edad": 44,
+  "archivo": "avatares/mateo_gonzalez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 44 years old, short curly black hair and a moustache, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "simon.borges",
+  "display_name": "Simón Borges",
+  "sexo": "M",
+  "edad": 29,
+  "archivo": "avatares/simon_borges.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 29 years old, short grey-flecked hair, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "roberto.guerrero",
+  "display_name": "Roberto Guerrero",
+  "sexo": "M",
+  "edad": 55,
+  "archivo": "avatares/roberto_guerrero.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 55 years old, short black hair, clean-shaven, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "javier.fuentes",
+  "display_name": "Javier Fuentes",
+  "sexo": "M",
+  "edad": 55,
+  "archivo": "avatares/javier_fuentes.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 55 years old, short grey-flecked hair, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ernesto.falcon",
+  "display_name": "Ernesto Falcón",
+  "sexo": "M",
+  "edad": 28,
+  "archivo": "avatares/ernesto_falcon.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 28 years old, short curly black hair and a moustache, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "maria.jose.espinosa",
+  "display_name": "María José Espinosa",
+  "sexo": "F",
+  "edad": 42,
+  "archivo": "avatares/maria_jose_espinosa.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 42 years old, long black hair with soft waves, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "yanet.duany",
+  "display_name": "Yanet Duany",
+  "sexo": "F",
+  "edad": 58,
+  "archivo": "avatares/yanet_duany.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 58 years old, black hair with bangs, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "victor.guardado",
+  "display_name": "Víctor Guardado",
+  "sexo": "M",
+  "edad": 53,
+  "archivo": "avatares/victor_guardado.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 53 years old, short grey-flecked hair, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "marta.collazo",
+  "display_name": "Marta Collazo",
+  "sexo": "F",
+  "edad": 23,
+  "archivo": "avatares/marta_collazo.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 23 years old, curly dark hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "alina.fernandez",
+  "display_name": "Alina Fernández",
+  "sexo": "F",
+  "edad": 30,
+  "archivo": "avatares/alina_fernandez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 30 years old, curly black hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "diego.fernandez",
+  "display_name": "Diego Fernández",
+  "sexo": "M",
+  "edad": 44,
+  "archivo": "avatares/diego_fernandez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 44 years old, wavy dark hair and light stubble, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "pablo.falcon",
+  "display_name": "Pablo Falcón",
+  "sexo": "M",
+  "edad": 29,
+  "archivo": "avatares/pablo_falcon.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 29 years old, receding dark hair and glasses, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rodrigo.guerra",
+  "display_name": "Rodrigo Guerra",
+  "sexo": "M",
+  "edad": 59,
+  "archivo": "avatares/rodrigo_guerra.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 59 years old, buzz-cut dark hair, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rocio.diaz",
+  "display_name": "Rocío Díaz",
+  "sexo": "F",
+  "edad": 39,
+  "archivo": "avatares/rocio_diaz.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 39 years old, straight auburn hair, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ania.gonzalez",
+  "display_name": "Ania González",
+  "sexo": "F",
+  "edad": 48,
+  "archivo": "avatares/ania_gonzalez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 48 years old, curly dark hair, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ruben.hernandez",
+  "display_name": "Rubén Hernández",
+  "sexo": "M",
+  "edad": 32,
+  "archivo": "avatares/ruben_hernandez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 32 years old, short dark hair and a trimmed beard, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "gabriela.heredia",
+  "display_name": "Gabriela Heredia",
+  "sexo": "F",
+  "edad": 44,
+  "archivo": "avatares/gabriela_heredia.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 44 years old, shoulder-length brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raul.gimenez",
+  "display_name": "Raúl Giménez",
+  "sexo": "M",
+  "edad": 20,
+  "archivo": "avatares/raul_gimenez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 20 years old, short curly black hair and a moustache, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "teresa.falcon",
+  "display_name": "Teresa Falcón",
+  "sexo": "F",
+  "edad": 50,
+  "archivo": "avatares/teresa_falcon.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 50 years old, straight auburn hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lucas.cordero",
+  "display_name": "Lucas Cordero",
+  "sexo": "M",
+  "edad": 67,
+  "archivo": "avatares/lucas_cordero.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 67 years old, short grey-flecked hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "fernanda.alonso",
+  "display_name": "Fernanda Alonso",
+  "sexo": "F",
+  "edad": 33,
+  "archivo": "avatares/fernanda_alonso.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 33 years old, long black hair with soft waves, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "sandra.carrillo",
+  "display_name": "Sandra Carrillo",
+  "sexo": "F",
+  "edad": 61,
+  "archivo": "avatares/sandra_carrillo.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 61 years old, short wavy chestnut hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "carlos.almeida",
+  "display_name": "Carlos Almeida",
+  "sexo": "M",
+  "edad": 67,
+  "archivo": "avatares/carlos_almeida.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 67 years old, short dark hair and a trimmed beard, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "natalia.bencomo",
+  "display_name": "Natalia Bencomo",
+  "sexo": "F",
+  "edad": 39,
+  "archivo": "avatares/natalia_bencomo.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 39 years old, short wavy chestnut hair, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "margarita.gonzalez",
+  "display_name": "Margarita González",
+  "sexo": "F",
+  "edad": 47,
+  "archivo": "avatares/margarita_gonzalez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 47 years old, long dark brown hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "isabela.acosta",
+  "display_name": "Isabela Acosta",
+  "sexo": "F",
+  "edad": 23,
+  "archivo": "avatares/isabela_acosta.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 23 years old, dark hair in a low ponytail, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "nelson.garcia",
+  "display_name": "Nelson García",
+  "sexo": "M",
+  "edad": 37,
+  "archivo": "avatares/nelson_garcia.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 37 years old, short dark hair and a full beard, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "jorge.luis.iglesias",
+  "display_name": "Jorge Luis Iglesias",
+  "sexo": "M",
+  "edad": 66,
+  "archivo": "avatares/jorge_luis_iglesias.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 66 years old, wavy dark hair and light stubble, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rodrigo.gutierrez",
+  "display_name": "Rodrigo Gutiérrez",
+  "sexo": "M",
+  "edad": 58,
+  "archivo": "avatares/rodrigo_gutierrez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 58 years old, short curly black hair and a moustache, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rodrigo.carmona",
+  "display_name": "Rodrigo Carmona",
+  "sexo": "M",
+  "edad": 50,
+  "archivo": "avatares/rodrigo_carmona.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 50 years old, short dark hair and a trimmed beard, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "fabian.duany",
+  "display_name": "Fabián Duany",
+  "sexo": "M",
+  "edad": 36,
+  "archivo": "avatares/fabian_duany.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 36 years old, medium-length brown hair, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "leonardo.casas",
+  "display_name": "Leonardo Casas",
+  "sexo": "M",
+  "edad": 59,
+  "archivo": "avatares/leonardo_casas.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 59 years old, short grey-flecked hair, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "roberto.alonso",
+  "display_name": "Roberto Alonso",
+  "sexo": "M",
+  "edad": 45,
+  "archivo": "avatares/roberto_alonso.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 45 years old, short black hair, clean-shaven, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "isabela.cordero",
+  "display_name": "Isabela Cordero",
+  "sexo": "F",
+  "edad": 44,
+  "archivo": "avatares/isabela_cordero.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 44 years old, honey-brown wavy hair, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rocio.casas",
+  "display_name": "Rocío Casas",
+  "sexo": "F",
+  "edad": 49,
+  "archivo": "avatares/rocio_casas.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 49 years old, curly dark hair, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "yunior.dominguez",
+  "display_name": "Yunior Domínguez",
+  "sexo": "M",
+  "edad": 59,
+  "archivo": "avatares/yunior_dominguez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 59 years old, short dark hair and a full beard, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raul.cardoso",
+  "display_name": "Raúl Cardoso",
+  "sexo": "M",
+  "edad": 23,
+  "archivo": "avatares/raul_cardoso.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 23 years old, wavy dark hair and light stubble, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "roberto.herrera",
+  "display_name": "Roberto Herrera",
+  "sexo": "M",
+  "edad": 26,
+  "archivo": "avatares/roberto_herrera.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 26 years old, short dark hair and a trimmed beard, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "rocio.castano",
+  "display_name": "Rocío Castaño",
+  "sexo": "F",
+  "edad": 31,
+  "archivo": "avatares/rocio_castano.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 31 years old, dark hair in a low ponytail, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "victor.gutierrez",
+  "display_name": "Víctor Gutiérrez",
+  "sexo": "M",
+  "edad": 35,
+  "archivo": "avatares/victor_gutierrez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 35 years old, short dark hair and a trimmed beard, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "carmen.gimenez",
+  "display_name": "Carmen Giménez",
+  "sexo": "F",
+  "edad": 57,
+  "archivo": "avatares/carmen_gimenez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American woman, 57 years old, shoulder-length brown hair, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raul.batista",
+  "display_name": "Raúl Batista",
+  "sexo": "M",
+  "edad": 24,
+  "archivo": "avatares/raul_batista.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 24 years old, short dark hair and a full beard, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "andres.alonso",
+  "display_name": "Andrés Alonso",
+  "sexo": "M",
+  "edad": 47,
+  "archivo": "avatares/andres_alonso.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Latin American man, 47 years old, short dark hair and a trimmed beard, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "maria.jose.giron",
+  "display_name": "María José Girón",
+  "sexo": "F",
+  "edad": 53,
+  "archivo": "avatares/maria_jose_giron.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 53 years old, curly dark hair, wearing a casual linen shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "ignacio.alvarez",
+  "display_name": "Ignacio Álvarez",
+  "sexo": "M",
+  "edad": 42,
+  "archivo": "avatares/ignacio_alvarez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban man, 42 years old, wavy chestnut hair, clean-shaven, wearing a plain cotton t-shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raul.giron",
+  "display_name": "Raúl Girón",
+  "sexo": "M",
+  "edad": 28,
+  "archivo": "avatares/raul_giron.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 28 years old, short grey-flecked hair, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "lucas.gimenez",
+  "display_name": "Lucas Giménez",
+  "sexo": "M",
+  "edad": 66,
+  "archivo": "avatares/lucas_gimenez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 66 years old, medium-length brown hair, wearing a sporty polo shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "leonardo.contreras",
+  "display_name": "Leonardo Contreras",
+  "sexo": "M",
+  "edad": 36,
+  "archivo": "avatares/leonardo_contreras.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 36 years old, receding dark hair and glasses, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "yusimi.arias",
+  "display_name": "Yusimí Arias",
+  "sexo": "F",
+  "edad": 23,
+  "archivo": "avatares/yusimi_arias.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish woman, 23 years old, black hair with bangs, wearing a light denim jacket, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "beatriz.dominguez",
+  "display_name": "Beatriz Domínguez",
+  "sexo": "F",
+  "edad": 61,
+  "archivo": "avatares/beatriz_dominguez.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 61 years old, curly dark hair, wearing a simple blouse, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "valentina.huerta",
+  "display_name": "Valentina Huerta",
+  "sexo": "F",
+  "edad": 48,
+  "archivo": "avatares/valentina_huerta.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 48 years old, shoulder-length brown hair, wearing a classic buttoned shirt, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "gabriel.fonseca",
+  "display_name": "Gabriel Fonseca",
+  "sexo": "M",
+  "edad": 45,
+  "archivo": "avatares/gabriel_fonseca.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Spanish man, 45 years old, wavy dark hair and light stubble, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "nuria.cuesta",
+  "display_name": "Nuria Cuesta",
+  "sexo": "F",
+  "edad": 25,
+  "archivo": "avatares/nuria_cuesta.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 25 years old, honey-brown wavy hair, wearing a soft cardigan, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ },
+ {
+  "username": "raquel.cespedes",
+  "display_name": "Raquel Céspedes",
+  "sexo": "F",
+  "edad": 21,
+  "archivo": "avatares/raquel_cespedes.jpg",
+  "prompt": "Photorealistic head-and-shoulders portrait photograph of a fictional Cuban woman, 21 years old, curly black hair, wearing a knitted sweater, gentle natural smile, soft daylight, plain warm neutral background, looking at the camera, natural skin texture, shot on a smartphone, vertical portrait. The person does not exist; fully AI-generated face, not a real person, not a celebrity.",
+  "generado": true
+ }
+]
