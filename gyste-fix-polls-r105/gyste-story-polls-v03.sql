@@ -21,6 +21,10 @@
 --     la regla delega en las funciones de autorización que ya
 --     existen en el servidor: can_contact y audience_allowed
 --     (ver la SUPOSICIÓN A CONFIRMAR del punto 1).
+--   ERROR 010: la política de lectura del voto propio exige ahora
+--     además que la historia de la encuesta siga visible para el
+--     votante (antes bastaba ser el dueño del voto: el voto de una
+--     historia ya no disponible seguía siendo consultable).
 --
 -- Se conserva todo lo demás de la v02: visibilidad ligada a la
 -- historia madre (no caducada y visible para quien consulta), una
@@ -329,9 +333,21 @@ create policy "gyste_story_polls_insert_own_story" on public.gyste_story_polls
 
 -- Leer votos: SOLO los propios. La identidad de los demás votantes
 -- no se expone; los agregados salen de la vista del punto 6.
+-- ERROR 010: además de ser el dueño del voto, la historia de la
+-- encuesta debe seguir visible para el votante (la misma regla del
+-- punto 1, vía gyste_story_visible): si la historia caducó, pasó a
+-- ser privada o apareció un bloqueo, el voto propio también deja
+-- de poder consultarse. Es el ÚNICO cambio de esta política.
 create policy "gyste_story_poll_votes_select_own" on public.gyste_story_poll_votes
   for select to authenticated
-  using (user_id = auth.uid());
+  using (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.gyste_story_polls p
+      where p.id = poll_id
+        and public.gyste_story_visible(p.story_id)
+    )
+  );
 
 -- Votar: solo el voto propio, solo si la historia de la encuesta es
 -- visible para el votante y solo con una opción que exista.

@@ -57,3 +57,34 @@ La misma simulación con el predicado v03 devuelve **no visible** en ese escenar
 Commit de este error: el que introduce `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 009: …» (SHA en el registro de sincronización y en la comunicación de la #15). Limitaciones: el SQL no se ha ejecutado en Postgres; las firmas de `can_contact`/`audience_allowed` son **suposición a confirmar** (si difieren, solo cambia el cuerpo de la función); falta el paso en vivo: con A habiendo bloqueado a B, B no debe obtener conteos de la vista por API directa (paso 3 del protocolo del r104, ahora también contra `gyste_story_poll_counts`).
 
 ---
+
+## ERROR 010 — Caducidad de los votos (lectura del voto propio)
+
+### 1. Confirmación del diagnóstico
+**Confirmado.** La política `gyste_story_poll_votes_select_own` de la v02 es `using (user_id = auth.uid())`: comprueba solo la identidad. Si la historia caduca, pasa a `only_me` por efecto de un bloqueo nuevo o deja de ser visible por cualquier causa, el votante sigue pudiendo consultar su fila de voto por API directa.
+
+### 2. Causa exacta
+A la política de lectura de votos le falta la segunda mitad de la autorización: la visibilidad **actual** de la historia madre, que sí exigen la política de lectura de encuestas y las de votar/cambiar el voto.
+
+### 3. Mi propuesta
+La misma que la tuya; no tengo una alternativa mejor. La única decisión de diseño es reutilizar `gyste_story_visible(p.story_id)` (la regla única del punto 1, ya corregida en el 009) en vez de repetir el predicado dentro de la política: así, cualquier corrección futura de la visibilidad se aplica a esta política sin tocarla.
+
+### 4. Comparación con la propuesta de ChatGPT
+Coinciden en el fondo («añadir exclusivamente la comprobación de visibilidad de la historia a esa política»). La implementación reutiliza la función central en lugar de duplicar condiciones, que es la misma filosofía del 009.
+
+### 5. Solución seleccionada y justificación
+`using (user_id = auth.uid() and exists (select 1 from public.gyste_story_polls p where p.id = poll_id and public.gyste_story_visible(p.story_id)))`. Identidad **y** visibilidad; nada más cambia.
+
+### 6. Código corregido
+`gyste-story-polls-v03.sql`: solo la política `gyste_story_poll_votes_select_own` y la viñeta del error en la cabecera. Ninguna otra política, tabla, disparador, vista ni el RPC se tocan en este commit.
+
+### 7. Pruebas que reproducen el fallo anterior
+`tests/sql-010.test.mjs`: estructural — el bloque de la política en la v02 contiene solo `using (user_id = auth.uid())` y ninguna mención a `gyste_story_visible`; simulación — con la historia no visible, la política antigua devuelve el voto (true) y la nueva no (false).
+
+### 8. Pruebas posteriores
+Estructural: la v03 exige identidad + `gyste_story_visible(p.story_id)` ligado por `p.id = poll_id`. Alcance quirúrgico: las otras cuatro políticas son **textualmente idénticas** entre la v02 y la v03 (comparación bloque a bloque en la propia prueba). Simulación: con la historia visible el voto propio se sigue leyendo; el voto ajeno no se lee en ninguna versión. **Cifras: 4/4** nuevas (y las 7 del 009 siguen verdes: 11/11 en total).
+
+### 9. Commit y limitaciones pendientes
+Commit de este error: el que actualiza `gyste-story-polls-v03.sql` con el mensaje «Encuestas r105 · ERROR 010: …». Limitaciones: sin ejecutar en Postgres; paso en vivo pendiente — votar en una historia, forzar su caducidad (o bloquear al autor) y comprobar por API que el voto propio deja de devolverse.
+
+---
