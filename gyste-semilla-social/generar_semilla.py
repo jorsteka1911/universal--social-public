@@ -763,7 +763,19 @@ def construir_historias(perfiles):
         for k, (pregunta, opciones) in enumerate(tema["encuestas"]):
             n += 1
             autor = autores[(n + k) % len(autores)]
-            creada = FECHA_BASE - timedelta(hours=random.randint(1, 20))
+            # FECHAS RELATIVAS (corrección 2026-12-09): las historias
+            # caducan a las 24 h, así que NO llevan fechas absolutas:
+            # con FECHA_BASE fija nacían ya caducadas al cargar la
+            # semilla días después. Ahora cada historia lleva su
+            # desfase respecto al instante de inserción
+            # (creada_hace_horas, 1..20) y su vida (duracion_horas=24);
+            # quien cargue la semilla calcula
+            #   created_at = instante_de_insercion - creada_hace_horas
+            #   expires_at = created_at + duracion_horas
+            # y la historia nace SIEMPRE fresca, se cargue cuando se
+            # cargue. El sorteo es el mismo de antes (randint(1, 20))
+            # para no alterar el resto del conjunto de datos.
+            hace_horas = random.randint(1, 20)
             total_votos = random.randint(15, 60)
             cortes = sorted(random.sample(range(1, total_votos),
                                             len(opciones) - 1))
@@ -782,8 +794,8 @@ def construir_historias(perfiles):
                     "opciones": opciones,
                     "votos_demo": votos,
                 },
-                "created_at": creada.isoformat(),
-                "expires_at": (creada + timedelta(hours=24)).isoformat(),
+                "creada_hace_horas": hace_horas,
+                "duracion_horas": 24,
                 "is_demo": True,
             })
     return historias
@@ -913,6 +925,13 @@ def generar_sql(perfiles, pubs, seguidores):
     L.append("--    auditado: SUPOSICIÓN A CONFIRMAR antes de escribir su SQL.")
     L.append("--    Ninguna fila demo debe insertarse sin is_demo=true o sin")
     L.append("--    pertenecer a un autor demo verificable.")
+    L.append("--    FECHAS DE LAS HISTORIAS (corrección 2026-12-09): en el JSON")
+    L.append("--    NO llevan created_at/expires_at absolutos (caducaban a las")
+    L.append("--    24 h de su fecha fija). Llevan creada_hace_horas (1..20) y")
+    L.append("--    duracion_horas (24). Al insertar, calcular:")
+    L.append("--      created_at = now() - (creada_hace_horas || ' hours')::interval")
+    L.append("--      expires_at = created_at + (duracion_horas || ' hours')::interval")
+    L.append("--    Así ninguna historia nace caducada, se cargue cuando se cargue.")
     return "\n".join(L) + "\n"
 
 
@@ -930,20 +949,32 @@ def main():
         generar_avatar(os.path.join(dir_graficos, nombre_arch),
                        iniciales(p["display_name"]), p["username"])
         p["avatar_grafico"] = "avatars-graficos/" + nombre_arch
-        p["avatar"] = p["avatar_grafico"]
-        p["avatar_tipo"] = "grafico_codigo"
+        # Si la cara fotorrealista del perfil ya existe en disco, es su
+        # avatar principal; el gráfico queda como respaldo. Así,
+        # regenerar los datos nunca revierte ese estado.
+        cara = "avatares/" + p["username"].replace(".", "_") + ".jpg"
+        if p["tipo"] == "personal" and os.path.exists(
+                os.path.join(BASE, cara)):
+            p["avatar"] = cara
+            p["avatar_tipo"] = "foto_ia_inexistente"
+        else:
+            p["avatar"] = p["avatar_grafico"]
+            p["avatar_tipo"] = "grafico_codigo"
 
     # Prompts de caras fotorrealistas para los 88 perfiles personales.
+    # «generado» refleja la realidad del disco (si el JPG ya existe),
+    # para que regenerar los datos nunca pierda ese estado.
     foto = []
     for p in perfiles:
         if p["tipo"] == "personal":
+            archivo = "avatares/" + p["username"].replace(".", "_") + ".jpg"
             foto.append({
                 "username": p["username"],
                 "display_name": p["display_name"],
                 "sexo": p["sexo"], "edad": p["edad"],
-                "archivo": "avatares/" + p["username"].replace(".", "_") + ".jpg",
+                "archivo": archivo,
                 "prompt": prompt_foto(p),
-                "generado": False,
+                "generado": os.path.exists(os.path.join(BASE, archivo)),
             })
 
     datos = {
@@ -953,6 +984,12 @@ def main():
         "nota": ("Todos los perfiles, contenidos e interacciones de este "
                  "archivo son de demostración (is_demo=true) y deben "
                  "distinguirse siempre de la actividad de usuarios reales."),
+        "historias_fechas": ("Las historias NO llevan fechas absolutas: "
+                 "cada una trae creada_hace_horas (desfase respecto al "
+                 "instante de inserción) y duracion_horas (24). Al "
+                 "cargar la semilla: created_at = instante_insercion - "
+                 "creada_hace_horas; expires_at = created_at + "
+                 "duracion_horas. Así ninguna historia nace caducada."),
         "perfiles": perfiles,
         "publicaciones": pubs,
         "historias": historias,

@@ -187,6 +187,13 @@ consume (descripción para el integrador):
 4. Insertar historias/encuestas, comentarios, likes y reacciones desde
    `datos/semilla.json` con las tablas reales (ver SUPOSICIÓN 3),
    siempre con `is_demo = true` o autor demo verificable.
+   **Fechas de las historias (corrección 2026-12-09):** las historias
+   NO llevan `created_at`/`expires_at` absolutos en el JSON (con la
+   fecha fija original nacían ya caducadas). Llevan marcas relativas
+   `creada_hace_horas` (1..20) y `duracion_horas` (24); al insertar:
+   `created_at = now() - creada_hace_horas`, `expires_at = created_at
+   + duracion_horas`. Así nacen siempre frescas, se cargue la semilla
+   cuando se cargue.
 5. Decidir dónde vive el estado `activo` de los perfiles demo
    (SUPOSICIÓN 4) y cómo lo respeta el cliente: como mínimo, un perfil
    demo desactivado no debe aparecer en «Para ti», sugerencias,
@@ -233,6 +240,10 @@ consume (descripción para el integrador):
   reversibilidad completa, salvaguardas anti-fila-real en cálculo, en
   aplicación y en lote, estadísticas separadas sin doble conteo,
   entradas inválidas, no-mutación de entradas).
+- Node: `node --test tests/historias.test.mjs` → **4/4** (corrección
+  2026-12-09: las 24 historias son demo, ninguna lleva fechas
+  absolutas, todas llevan marcas relativas válidas y ninguna nace
+  caducada en ningún instante de inserción simulado).
 - **No ejecutado**: el SQL (no hay Postgres en este entorno), la
   inserción real en Supabase y cualquier verificación en vivo — eso es
   de ChatGPT, como en los paquetes anteriores.

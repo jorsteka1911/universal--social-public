@@ -1221,3 +1221,10 @@ INSERT INTO gyste_follows (follower_id, followed_id, is_demo) VALUES ('3930a0b7-
 --    auditado: SUPOSICIÓN A CONFIRMAR antes de escribir su SQL.
 --    Ninguna fila demo debe insertarse sin is_demo=true o sin
 --    pertenecer a un autor demo verificable.
+--    FECHAS DE LAS HISTORIAS (corrección 2026-12-09): en el JSON
+--    NO llevan created_at/expires_at absolutos (caducaban a las
+--    24 h de su fecha fija). Llevan creada_hace_horas (1..20) y
+--    duracion_horas (24). Al insertar, calcular:
+--      created_at = now() - (creada_hace_horas || ' hours')::interval
+--      expires_at = created_at + (duracion_horas || ' hours')::interval
+--    Así ninguna historia nace caducada, se cargue cuando se cargue.

@@ -3,6 +3,7 @@
  "version": 1,
  "generado_con": "generar_semilla.py (biblioteca estándar, semilla 20261209)",
  "nota": "Todos los perfiles, contenidos e interacciones de este archivo son de demostración (is_demo=true) y deben distinguirse siempre de la actividad de usuarios reales.",
+ "historias_fechas": "Las historias NO llevan fechas absolutas: cada una trae creada_hace_horas (desfase respecto al instante de inserción) y duracion_horas (24). Al cargar la semilla: created_at = instante_insercion - creada_hace_horas; expires_at = created_at + duracion_horas. Así ninguna historia nace caducada.",
  "perfiles": [
   {
    "id": "2a3f3855-f6e1-542f-b71b-bb1319817f2e",
@@ -4743,8 +4744,8 @@
      12
     ]
    },
-   "created_at": "2026-12-07T20:00:00+00:00",
-   "expires_at": "2026-12-08T20:00:00+00:00",
+   "creada_hace_horas": 16,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4766,8 +4767,8 @@
      1
     ]
    },
-   "created_at": "2026-12-08T00:00:00+00:00",
-   "expires_at": "2026-12-09T00:00:00+00:00",
+   "creada_hace_horas": 12,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4791,8 +4792,8 @@
      7
     ]
    },
-   "created_at": "2026-12-07T17:00:00+00:00",
-   "expires_at": "2026-12-08T17:00:00+00:00",
+   "creada_hace_horas": 19,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4816,8 +4817,8 @@
      11
     ]
    },
-   "created_at": "2026-12-08T06:00:00+00:00",
-   "expires_at": "2026-12-09T06:00:00+00:00",
+   "creada_hace_horas": 6,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4841,8 +4842,8 @@
      41
     ]
    },
-   "created_at": "2026-12-07T22:00:00+00:00",
-   "expires_at": "2026-12-08T22:00:00+00:00",
+   "creada_hace_horas": 14,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4866,8 +4867,8 @@
      10
     ]
    },
-   "created_at": "2026-12-07T21:00:00+00:00",
-   "expires_at": "2026-12-08T21:00:00+00:00",
+   "creada_hace_horas": 15,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4891,8 +4892,8 @@
      4
     ]
    },
-   "created_at": "2026-12-08T08:00:00+00:00",
-   "expires_at": "2026-12-09T08:00:00+00:00",
+   "creada_hace_horas": 4,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4916,8 +4917,8 @@
      1
     ]
    },
-   "created_at": "2026-12-08T03:00:00+00:00",
-   "expires_at": "2026-12-09T03:00:00+00:00",
+   "creada_hace_horas": 9,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4941,8 +4942,8 @@
      10
     ]
    },
-   "created_at": "2026-12-07T18:00:00+00:00",
-   "expires_at": "2026-12-08T18:00:00+00:00",
+   "creada_hace_horas": 18,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4966,8 +4967,8 @@
      3
     ]
    },
-   "created_at": "2026-12-08T06:00:00+00:00",
-   "expires_at": "2026-12-09T06:00:00+00:00",
+   "creada_hace_horas": 6,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -4991,8 +4992,8 @@
      21
     ]
    },
-   "created_at": "2026-12-07T22:00:00+00:00",
-   "expires_at": "2026-12-08T22:00:00+00:00",
+   "creada_hace_horas": 14,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5016,8 +5017,8 @@
      18
     ]
    },
-   "created_at": "2026-12-07T22:00:00+00:00",
-   "expires_at": "2026-12-08T22:00:00+00:00",
+   "creada_hace_horas": 14,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5041,8 +5042,8 @@
      3
     ]
    },
-   "created_at": "2026-12-08T08:00:00+00:00",
-   "expires_at": "2026-12-09T08:00:00+00:00",
+   "creada_hace_horas": 4,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5062,8 +5063,8 @@
      12
     ]
    },
-   "created_at": "2026-12-08T10:00:00+00:00",
-   "expires_at": "2026-12-09T10:00:00+00:00",
+   "creada_hace_horas": 2,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5087,8 +5088,8 @@
      3
     ]
    },
-   "created_at": "2026-12-07T21:00:00+00:00",
-   "expires_at": "2026-12-08T21:00:00+00:00",
+   "creada_hace_horas": 15,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5112,8 +5113,8 @@
      10
     ]
    },
-   "created_at": "2026-12-08T11:00:00+00:00",
-   "expires_at": "2026-12-09T11:00:00+00:00",
+   "creada_hace_horas": 1,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5135,8 +5136,8 @@
      4
     ]
    },
-   "created_at": "2026-12-08T00:00:00+00:00",
-   "expires_at": "2026-12-09T00:00:00+00:00",
+   "creada_hace_horas": 12,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5160,8 +5161,8 @@
      12
     ]
    },
-   "created_at": "2026-12-08T04:00:00+00:00",
-   "expires_at": "2026-12-09T04:00:00+00:00",
+   "creada_hace_horas": 8,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5185,8 +5186,8 @@
      15
     ]
    },
-   "created_at": "2026-12-07T21:00:00+00:00",
-   "expires_at": "2026-12-08T21:00:00+00:00",
+   "creada_hace_horas": 15,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5210,8 +5211,8 @@
      14
     ]
    },
-   "created_at": "2026-12-08T05:00:00+00:00",
-   "expires_at": "2026-12-09T05:00:00+00:00",
+   "creada_hace_horas": 7,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5235,8 +5236,8 @@
      7
     ]
    },
-   "created_at": "2026-12-08T08:00:00+00:00",
-   "expires_at": "2026-12-09T08:00:00+00:00",
+   "creada_hace_horas": 4,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5260,8 +5261,8 @@
      2
     ]
    },
-   "created_at": "2026-12-08T04:00:00+00:00",
-   "expires_at": "2026-12-09T04:00:00+00:00",
+   "creada_hace_horas": 8,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5285,8 +5286,8 @@
      4
     ]
    },
-   "created_at": "2026-12-08T05:00:00+00:00",
-   "expires_at": "2026-12-09T05:00:00+00:00",
+   "creada_hace_horas": 7,
+   "duracion_horas": 24,
    "is_demo": true
   },
   {
@@ -5310,8 +5311,8 @@
      7
     ]
    },
-   "created_at": "2026-12-07T23:00:00+00:00",
-   "expires_at": "2026-12-08T23:00:00+00:00",
+   "creada_hace_horas": 13,
+   "duracion_horas": 24,
    "is_demo": true
   }
  ],
