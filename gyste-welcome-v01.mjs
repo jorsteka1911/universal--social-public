@@ -1,10 +1,17 @@
 // gyste-welcome-v01.mjs — Pantalla de bienvenida para quien se inscribe.
 // Autoría: Muse (2026-12-08). Módulo aparte, sin tocar index.html.
+// Texto corregido en el paquete r105 (2026-12-09): la bienvenida solo
+// anuncia como disponibles las funciones verificadas (publicar,
+// historias, Reels, mensajes, perfiles y temas). Las llamadas se
+// retiraron del texto: no están verificadas en vivo y no deben
+// presentarse como operativas. Ver INSTRUCCIONES_CHATGPT.md del
+// paquete gyste-fix-welcome-r105 para la clasificación completa.
+//
 // Lo que más atrae a alguien nuevo: ver en 10 segundos qué puede hacer
 // aquí, qué es lo primero que debe probar y a quién seguir. Nada de
 // texto largo: 3 cosas que hacer y un botón para empezar.
 //
-// Uso (lo cablea ChatGPT en index.html, ver INSTRUCCIONES_CHATGPT.md):
+// Uso (cableado en index.html desde r102, ver gyste-fix-features-r102):
 //   import { welcomeHTML, welcomeSteps } from "./gyste-welcome-v01.mjs";
 //   welcomeHTML({displayName: "María"})  -> HTML de bienvenida
 
@@ -20,11 +27,12 @@ export function welcomeSteps() {
 }
 
 // Lo mejor de GYSTE en 4 líneas (para que el nuevo usuario lo vea al entrar).
+// Solo funciones verificadas: Reels, mensajes, historias y temas.
 export function welcomeHighlights() {
   return [
     { icon: "🎬", title: "Reels", text: "Vídeos cortos verticales, con avance de 10 segundos." },
-    { icon: "💬", title: "Mensajes", text: "Chatea y manda audios a tus contactos." },
-    { icon: "❤️", title: "Reacciones por foto", text: "Cada foto tiene sus propias reacciones." },
+    { icon: "💬", title: "Mensajes", text: "Chatea con las personas que sigues." },
+    { icon: "📖", title: "Historias", text: "Comparte momentos del día y mira los de tu comunidad." },
     { icon: "🎨", title: "Tu color", text: "Elige entre 12 temas de color para que GYSTE sea tuyo." },
   ];
 }
@@ -39,7 +47,7 @@ export function welcomeHTML({ displayName = "" } = {}) {
   ).join("");
   return `<section class="gyste-welcome" aria-label="Bienvenida a GYSTE">
   <h2>¡Bienvenido a GYSTE${name}! 🎉</h2>
-  <p class="gyste-welcome-intro">Tu red social: publica, mira Reels y chatea. Empieza por aquí:</p>
+  <p class="gyste-welcome-intro">Tu red social: publica, mira Reels e historias y chatea. Empieza por aquí:</p>
   <ol class="gyste-welcome-steps">${steps}</ol>
   <div class="gyste-welcome-highlights">${highlights}</div>
   <button type="button" class="gyste-welcome-start" data-welcome-start>Empezar a explorar</button>
