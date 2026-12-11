@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-09-r110-demo-community">
+<meta name="gyste-build" content="2026-12-11-r111-call-recovery">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4858,7 +4858,7 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{mod.mountGysteGroupCalls(callOptions);}catch{const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo iniciar el canal privado de llamadas.";}}).catch(()=>{if(!valid()||!callPanel.isConnected)return;const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo cargar el motor de llamadas (v02). Vuelve a abrir el chat.";});
+ import("/gyste-calls-v02.mjs?v=r111").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{mod.mountGysteGroupCalls(callOptions);}catch{const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo iniciar el canal privado de llamadas.";}}).catch(()=>{if(!valid()||!callPanel.isConnected)return;const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo cargar el motor de llamadas (v02). Vuelve a abrir el chat.";});
  bindVoiceRecorder(target);
  document.getElementById("sendmsg").onsubmit=sendMessage;
  document.getElementById("chatfile").onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
