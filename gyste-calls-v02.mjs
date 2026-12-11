@@ -77,6 +77,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  }
  function ui(){
   const c=call;const busy=!!c||opening;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
+  if(host.dataset)host.dataset.callBusy=busy?"1":"0";
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
   flip.hidden=!c?.stream?.getVideoTracks().length;flip.disabled=flipLock.active();if(c?.stream)flip.textContent=c.facing==="user"?"Cámara trasera":"Cámara frontal";
   diag.hidden=!c;if(!c){diagout.hidden=true;diagout.textContent="";}
@@ -422,7 +423,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
   finally{invitePollBusy=false;}
  }
- const onVisible=()=>{if(document.visibilityState==="visible"){if(call)void checkBlockedLegs(call);void pollInvite();}};
+ const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const dispose=()=>{if(disposed)return;clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
@@ -450,5 +451,6 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }
  }
  ui();void pollInvite();
+ return {dispose, busy:()=>!disposed&&(!!call||opening)};
 }
 export function mountGysteGroupCalls(opts){return mountGroupCalls({...opts,createGroupRoster});}
