@@ -45,3 +45,23 @@ test('private persisted invitation opens even when broadcast was missed; rejecte
   poll.fn();await tick();await tick();assert.equal(node('accept').hidden,true);
  }finally{listeners.get('pagehide')?.();for(const [k,d] of old){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
 });
+
+test('active call remains mounted outside app across navigation, duplicate calls blocked, signout disposes',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {runInNewContext}=await import('node:vm');
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const start=html.indexOf('let gysteCallSlot=null;'),end=html.indexOf('\nlet tab=',start);
+ assert.ok(start>=0&&end>start);
+ let disposes=0,plays=0;
+ function element(){return {children:[],style:{},append(...nodes){for(const node of nodes){node.parent?.children.splice(node.parent.children.indexOf(node),1);node.parent=this;this.children.push(node);}},replaceChildren(){this.children=[];},remove(){if(this.parent)this.parent.children.splice(this.parent.children.indexOf(this),1);},setAttribute(){}};}
+ const body=element(),app=element(),host=element(),placeholder=element();body.append(app);app.append(host);
+ host.querySelectorAll=()=>[{srcObject:{},play:async()=>{plays++;}}];host.querySelector=()=>null;
+ const controller={busy:()=>true,dispose:()=>{disposes++;}};
+ const context={document:{body,createElement:()=>element()},me:{id:uid},session:{user:{id:uid}},slot:{uid,peer,host,controller,dock:null},placeholder};
+ runInNewContext(html.slice(start,end)+'\ngysteCallSlot=slot;',context);
+ context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);assert.equal(context.slot.dock.parent,body);assert.equal(plays,1);
+ app.replaceChildren();context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);
+ assert.equal(context.gysteCallReplacePlaceholder(placeholder),true);assert.equal(placeholder.children.length,2);
+ context.session=null;context.gysteCallPark();assert.equal(disposes,1);assert.equal(body.children.includes(context.slot.dock),false);
+ assert.equal(context.gysteCallReplacePlaceholder(placeholder),false);
+});
