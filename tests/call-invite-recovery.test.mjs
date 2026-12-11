@@ -65,3 +65,36 @@ test('active call remains mounted outside app across navigation, duplicate calls
  context.session=null;context.gysteCallPark();assert.equal(disposes,1);assert.equal(body.children.includes(context.slot.dock),false);
  assert.equal(context.gysteCallReplacePlaceholder(placeholder),false);
 });
+
+test('stalled outbound camera recovered without stopping audio; disabled camera stays disabled',async()=>{
+ const nodes=new Map(), listeners=new Map(),intervals=new Map(),handlers=new Map(),old=new Map();
+ let next=1,frames=12,cameraGets=0,stoppedAudio=0,stoppedVideo=0,replaced=0,pc;
+ const audio={kind:'audio',enabled:true,stop(){stoppedAudio++;}};
+ const camera=()=>({kind:'video',enabled:true,muted:false,readyState:'live',stop(){stoppedVideo++;this.readyState='ended';}});
+ const first=camera();
+ function stream(tracks){return {getTracks:()=>tracks.slice(),getVideoTracks:()=>tracks.filter(x=>x.kind==='video'),getAudioTracks:()=>tracks.filter(x=>x.kind==='audio'),removeTrack:t=>{tracks.splice(tracks.indexOf(t),1);},addTrack:t=>tracks.push(t)};}
+ const media=stream([audio,first]);
+ function mock(k,v){old.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
+ mock('window',{addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)});
+ mock('document',{hidden:false,visibilityState:'visible',body:{},addEventListener(){},removeEventListener(){}});
+ mock('navigator',{mediaDevices:{getUserMedia:async opts=>{if(opts.audio===false){cameraGets++;return stream([camera()]);}return media;}}});
+ mock('RTCPeerConnection',class{constructor(){pc=this;this.connectionState='new';this.senders=[];}addTrack(t){this.senders.push({track:t,replaceTrack:async n=>{const s=this.senders.find(x=>x.track.kind===n.kind);s.track=n;replaced++;}});}getSenders(){return this.senders;}getStats(){return Promise.resolve(new Map([['v',{type:'outbound-rtp',kind:'video',framesEncoded:frames}]]));}close(){this.connectionState='closed';}});
+ mock('MutationObserver',class{observe(){}disconnect(){}});
+ mock('setInterval',(fn,ms)=>{const n=next++;intervals.set(n,{fn,ms});return n;});mock('clearInterval',n=>intervals.delete(n));
+ const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null,play:async()=>{}});return nodes.get(sel);},dispatchEvent(){}};
+ const channel={on(type,filter,fn){handlers.set(filter.event,fn);return this},subscribe(fn){fn('SUBSCRIBED');return this},send:async()=> 'ok'};
+ const db={channel:()=>channel,removeChannel:async()=>{},from(table){if(table==='gyste_blocks')return{select(){return this},eq:async()=>({data:[]})};return{select(){return this},eq(){return this},gt(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null,error:null})};}};
+ const node=n=>nodes.get('[data-call-'+n+']');
+ try{
+  mountGysteGroupCalls({db,uid,peer,host,valid:()=>true,externalInvite:{id,from:peer,video:true,status:'pending',expiresAt:Date.now()+40000}});
+  await tick();await node('accept').onclick();await tick();
+  assert.ok(pc);pc.connectionState='connected';pc.onconnectionstatechange();
+  const watchdog=[...intervals.values()].find(x=>x.ms===5000);assert.ok(watchdog);
+  for(let i=0;i<4;i++){watchdog.fn();await tick();await tick();}
+  assert.equal(cameraGets,1);assert.equal(replaced,1);assert.equal(stoppedAudio,0);assert.equal(stoppedVideo,1);
+  assert.equal(media.getAudioTracks()[0],audio);assert.notEqual(media.getVideoTracks()[0],first);
+  node('cam').onclick();assert.equal(media.getVideoTracks()[0].enabled,false);
+  for(let i=0;i<5;i++){watchdog.fn();await tick();}
+  assert.equal(cameraGets,1);assert.equal(stoppedAudio,0);
+ }finally{listeners.get('pagehide')?.();for(const [k,d] of old){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
+});
