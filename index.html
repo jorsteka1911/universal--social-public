@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-11-r112-call-continuity">
+<meta name="gyste-build" content="2026-12-11-r113-video-recovery">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4891,7 +4891,7 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r112").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r113").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
