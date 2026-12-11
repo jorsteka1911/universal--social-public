@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-11-r111-call-recovery">
+<meta name="gyste-build" content="2026-12-11-r112-call-continuity">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -618,6 +618,35 @@ const app=document.getElementById("app");
 
 let session=null;
 let me=null;
+// One live call per authenticated page, independent of chat navigation.
+let gysteCallSlot=null;
+function gysteCallCloseSlot(){
+ const slot=gysteCallSlot;gysteCallSlot=null;
+ if(!slot)return;
+ try{slot.controller?.dispose();}catch{}
+ slot.dock?.remove();
+}
+function gysteCallPark(){
+ const slot=gysteCallSlot;if(!slot)return;
+ if(me?.id!==slot.uid||session?.user?.id!==slot.uid){gysteCallCloseSlot();return;}
+ if(!slot.controller?.busy()){gysteCallCloseSlot();return;}
+ if(!slot.dock){
+  const dock=document.createElement("aside");dock.setAttribute("aria-label","Llamada en curso");
+  Object.assign(dock.style,{position:"fixed",right:"8px",bottom:"76px",width:"min(360px,calc(100% - 16px))",maxHeight:"min(54vh,450px)",overflow:"auto",zIndex:"9998",background:"var(--panel,#fff)",border:"1px solid #8797aa",borderRadius:"12px",boxShadow:"0 3px 14px #0005"});
+  const label=document.createElement("p");label.textContent="Llamada en curso · puedes seguir usando GYSTE";label.style.padding="8px";
+  dock.append(label);document.body.append(dock);dock.append(slot.host);slot.dock=dock;
+  for(const el of slot.host.querySelectorAll("video"))if(el.srcObject)void el.play().catch(()=>{});
+ }
+}
+function gysteCallReplacePlaceholder(panel){
+ const slot=gysteCallSlot;
+ if(!slot?.controller?.busy())return false;
+ panel.replaceChildren();
+ const label=document.createElement("p");label.textContent="Ya tienes una llamada en curso. Usa el panel flotante para controlar o colgar.";
+ const btn=document.createElement("button");btn.type="button";btn.className="secondary";btn.textContent="Ver llamada";
+ btn.onclick=()=>{slot.dock?.scrollIntoView({block:"nearest"});slot.host.querySelector("[data-call-end]")?.focus();};
+ panel.append(label,btn);return true;
+}
 let tab="feed";
 let homeFilter="all"; // all | following | mine
 let sharedPostId=null;
@@ -755,6 +784,7 @@ function revealOwnAdmin(client,button,uid,isCurrent){
  }catch{return false;}})();
 }
 function shell(content){
+ gysteCallPark();
  applyAssist(me?.id);
 clearPostPreviews();
 clearChatFilePreview();
@@ -1295,6 +1325,7 @@ async function copyGuestLink(){
  catch{field.focus();field.select();status.textContent="Mantén pulsado el enlace y elige Copiar.";}
 }
 function authView(){
+ gysteCallCloseSlot();
  assistStop();document.querySelectorAll(".assist-dialog").forEach(d=>{if(d.open)d.close();else d.remove();});document.body.classList.remove("assist-large","assist-xl","assist-contrast","assist-motion");
 safetyFeedbackRequest=null;commercialInterest=null;reelVideoKey="";verticalVideoKey="";reelFilter="all";videoFilter="all";reelLimit=REEL_BATCH;videoLimit=60;
 resetUnreadBadges();
@@ -1369,6 +1400,7 @@ function showCommunityRules(){
 }
 
 function recoveryView(){
+gysteCallCloseSlot();
 app.innerHTML=`
 <section class="auth">
 <h1>Crear contraseña nueva</h1>
@@ -4835,7 +4867,8 @@ async function messagesView(page=0){
  document.getElementById("back").onclick=()=>{if(!confirmNavigationDraft())return;stopVoiceCapture();stopChatRefresh();chatUser=null;messagesView();};
  if(canCompose){
  const callPanel=document.getElementById("gyste-chat-calls");
- const callOptions={db,uid,peer:target,host:callPanel,valid:()=>valid()&&!callPanel.hidden};
+ if(!gysteCallReplacePlaceholder(callPanel)){
+ const callOptions={db,uid,peer:target,host:callPanel,valid:()=>me?.id===uid&&session?.user?.id===uid&&(valid()||gysteCallSlot?.host===callPanel&&gysteCallSlot.controller?.busy())};
  try{const rawIntent=sessionStorage.getItem("gyste-call-intent-v1");if(rawIntent){const intent=JSON.parse(rawIntent);if(intent&&intent.from===target&&typeof intent.callId==="string"){callOptions.externalInvite={id:intent.callId,from:intent.from,video:intent.video===true,expiresAt:Number(intent.expiresAt)||0,autoAccept:intent.accept===true,autoReject:intent.reject===true};sessionStorage.removeItem("gyste-call-intent-v1");
  // Misión 1 (ERROR 004): antes de ofrecer la llamada se consulta la
  // invitación PERSISTIDA con la sesión normal: solo se ofrece
@@ -4858,7 +4891,14 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r111").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{mod.mountGysteGroupCalls(callOptions);}catch{const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo iniciar el canal privado de llamadas.";}}).catch(()=>{if(!valid()||!callPanel.isConnected)return;const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo cargar el motor de llamadas (v02). Vuelve a abrir el chat.";});
+ import("/gyste-calls-v02.mjs?v=r112").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+  if(gysteCallReplacePlaceholder(callPanel))return;
+  gysteCallCloseSlot();
+  const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
+  const slot={uid,peer:target,host:callPanel,controller,dock:null};gysteCallSlot=slot;
+  callPanel.addEventListener("gyste-call-end",()=>{queueMicrotask(()=>{if(gysteCallSlot===slot&&slot.dock&&!slot.controller.busy())gysteCallCloseSlot();});});
+ }catch{const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo iniciar el canal privado de llamadas.";}}).catch(()=>{if(!valid()||!callPanel.isConnected)return;const s=callPanel.querySelector("[data-call-status]");if(s)s.textContent="No se pudo cargar el motor de llamadas (v02). Vuelve a abrir el chat.";});
+ }
  bindVoiceRecorder(target);
  document.getElementById("sendmsg").onsubmit=sendMessage;
  document.getElementById("chatfile").onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
@@ -4992,6 +5032,7 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 });
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
+if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
 gysteFaultScope(s?.user?.id||null);session=s;
 if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
   recoveryUserId=s.user.id;bootEpoch++;me=null;
