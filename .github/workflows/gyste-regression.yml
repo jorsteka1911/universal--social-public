@@ -58,3 +58,6 @@ jobs:
 
       - name: Verify people search query construction
         run: node --test tests/people-search.test.mjs
+
+      - name: Verify recovered private call invitations
+        run: node --test tests/call-invite-recovery.test.mjs
