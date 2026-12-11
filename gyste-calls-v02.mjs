@@ -26,6 +26,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  let diagTimer=null,blockTimer=null,lastVersionNotice=0,blocked=new Set(),blockedAt=0,inviteCh=null,invitePollTimer=null,invitePollBusy=false;
  const finishedInvites=new Set();
  const flipLock=createOperationLock();
+ let videoWatchTimer=null;
  const BLOCK_END_MSG="Llamada finalizada: has bloqueado a esta persona.";
  const BLOCK_CUT_MSG="Has bloqueado a esta persona: se ha cortado su conexión.";
  const VERSION_MSG="La otra persona usa una versión anterior de Gyste; la llamada no puede conectarse.";
@@ -143,7 +144,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  function setTimer(c){clearTimeout(c.timer);const ms=c.exp?Math.max(0,c.exp-Date.now()):45000;c.timer=setTimeout(()=>{if(call===c&&c.phase!=="active")finish("La invitación o conexión agotó el tiempo.",true)},ms);}
  function clearPending(c){clearTimeout(c.pendingTimer);c.pendingTimer=null;}
  function finish(message,notify=false){
-  const c=call;call=null;if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id}}));}catch{}}clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
+  const c=call;call=null;if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id}}));}catch{}}clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
   if(c){clearTimeout(c.timer);clearPending(c);if(notify){for(const other of new Set([...c.allowed,...(c.guest?[c.guest]:[])]))if(other!==uid)tell(c,other,"end");}for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
   local.srcObject=remote.srcObject=extra.srcObject=null;mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
  }
@@ -156,7 +157,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(c.stream)return c.stream;
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:c.video?{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:"user"}:false});
   if(!alive()||call!==c){stream.getTracks().forEach(t=>t.stop());throw Error("Cancelada");}
-  c.stream=stream;local.srcObject=stream;ui();return stream;
+  c.stream=stream;local.srcObject=stream;void local.play().catch(()=>{});if(c.video)videoWatchTimer=setInterval(()=>void checkVideo(c),5000);ui();return stream;
  }
  function leg(c,other){
   if(call!==c||!c.stream||!c.allowed.has(other)||other===uid||c.legs.size>=2&&!c.legs.has(other))throw Error("Participante no autorizado");
@@ -165,7 +166,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
   const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
-  pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;el.srcObject=e.streams[0]||new MediaStream([e.track]);ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
+  pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
    if(state==="connected"){clearInterval(l.retry);clearTimeout(l.reconnect);l.reconnect=null;clearTimeout(l.watchdog);l.watchdog=null;l.iceRestarts=0;c.phase="active";clearTimeout(c.timer);say("Conectado · "+(1+[...c.legs.values()].filter(x=>x.pc.connectionState==="connected").length)+" participantes");ui();}
@@ -253,7 +254,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  reject.onclick=()=>{if(call)host.dispatchEvent(new CustomEvent("gyste-call-rejected",{detail:{id:call.id,peer}}));finish("Invitación rechazada",true);};end.onclick=()=>finish("Llamada finalizada",true);
  mute.onclick=()=>{const t=call?.stream?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;mute.textContent=t.enabled?"Silenciar":"Activar micrófono";}};
  cam.onclick=()=>{const t=call?.stream?.getVideoTracks()[0];if(t){t.enabled=!t.enabled;cam.textContent=t.enabled?"Apagar cámara":"Activar cámara";}};
- flip.onclick=async()=>{
+ flip.onclick=()=>void replaceCamera(call,nextFacing(call?.facing||"user"));
+ async function replaceCamera(c,next,automatic=false){
   // ERROR 002: one flip at a time. Without this lock, two quick taps
   // ran two getUserMedia/replaceTrack sequences concurrently and
   // they interfered (each read a different "old" track, one could
@@ -264,14 +266,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // tracks already in c.stream; the new one is not there yet) and
   // nothing is adopted into a dead call.
   if(!flipLock.tryBegin())return;
-  const c=call;
   try{
-   if(!c?.stream?.getVideoTracks().length)return;
-   const next=nextFacing(c.facing);
+   if(!c?.stream?.getVideoTracks().length||call!==c)return;
+   if(automatic&&(!c.stream.getVideoTracks()[0].enabled||document.hidden))return;
    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:next}});}catch{say("No se pudo cambiar de cámara.");return;}
    const track=stream.getVideoTracks()[0];
    if(call!==c||!track){stream.getTracks().forEach(t=>t.stop());return;}
-   const old=c.stream.getVideoTracks()[0];track.enabled=old?old.enabled:true;
+   const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}track.enabled=old?old.enabled:true;
    const senders=[...c.legs.values()].map(l=>l.pc.getSenders().find(s=>s.track?.kind==="video")).filter(Boolean);
    let done=0,aborted=false;
    for(const s of senders){try{await s.replaceTrack(track);done++;}catch{break;}if(call!==c){aborted=true;break;}}
@@ -279,9 +280,35 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    if(done<senders.length){for(const s of senders.slice(0,done)){if(call!==c)break;try{await s.replaceTrack(old);}catch{}}track.stop();if(call===c)say("Este navegador no permite cambiar la cámara durante la llamada.");return;}
    if(call!==c){track.stop();return;}
    if(old){c.stream.removeTrack(old);old.stop();}
-   c.stream.addTrack(track);c.facing=next;local.srcObject=c.stream;ui();
+   c.stream.addTrack(track);c.facing=next;local.srcObject=c.stream;void local.play().catch(()=>{});for(const l of c.legs.values()){l.videoSample=null;l.videoStalls=0;}if(automatic)note.textContent="Cámara reiniciada; el audio se conserva.";ui();
   }finally{flipLock.end();if(call)ui();}
- };
+ }
+ // Only replace an explicitly enabled camera, never the microphone.
+ // Missing stats and background suspension are not evidence of a freeze.
+ async function checkVideo(c){
+  if(call!==c||c.phase!=="active"||document.hidden||c.videoChecking||flipLock.active())return;
+  const track=c.stream?.getVideoTracks()[0];if(!track?.enabled)return;
+  c.videoChecking=true;
+  try{
+   let stalled=track.readyState==="ended"||track.muted;
+   for(const l of c.legs.values()){
+    if(l.pc.connectionState!=="connected")continue;
+    let report;try{report=await l.pc.getStats();}catch{continue;}
+    if(call!==c||c.stream.getVideoTracks()[0]!==track)return;
+    const values=[];report.forEach(x=>{if(x.type==="outbound-rtp"&&(x.kind||x.mediaType)==="video"&&Number.isFinite(x.framesEncoded))values.push(x.framesEncoded);});
+    if(!values.length){l.videoSample=null;l.videoStalls=0;continue;}
+    const frames=values.reduce((a,b)=>a+b,0);
+    l.videoStalls=l.videoSample!==null&&l.videoSample!==undefined&&frames===l.videoSample?(l.videoStalls||0)+1:0;l.videoSample=frames;
+    if(l.videoStalls>=3)stalled=true;
+   }
+   if(call!==c||!track.enabled||document.hidden)return;
+   if(stalled&&Date.now()-(c.lastCameraRecovery||0)>=45000&&(c.cameraRecoveries||0)<3){
+    c.lastCameraRecovery=Date.now();c.cameraRecoveries=(c.cameraRecoveries||0)+1;
+    note.textContent="El vídeo no avanza. Recuperando cámara sin cortar el audio…";
+    await replaceCamera(c,c.facing,true);
+   }
+  }finally{c.videoChecking=false;}
+ }
  async function refreshDiag(){
   const c=call;if(!c||diagout.hidden)return;const lines=["Señalización: "+(channels.get(peer)?.ready?"canal conectado":"canal no disponible")];let i=0;
   if(!c.legs.size)lines.push(c.phase==="outgoing"?"Esperando aceptación del contacto. Aún no se ha establecido una conexión de audio o vídeo.":c.phase==="incoming"?"Invitación recibida. Acepta para iniciar la conexión.":"Preparando la conexión de audio y vídeo.");
@@ -290,6 +317,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    i++;let entries=[];try{const report=await l.pc.getStats();report.forEach(s=>entries.push(s));}catch{lines.push("Participante "+i+" · Sin datos de conexión.");continue;}
    lines.push("Participante "+i+" · ICE: "+l.pc.iceConnectionState+" · conexión: "+l.pc.connectionState);
    lines.push(...diagLines("Participante "+i,summarizeStats(entries)));
+   for(const x of entries){if((x.kind||x.mediaType)==="video"&&x.type==="outbound-rtp"&&Number.isFinite(x.framesEncoded))lines.push("Vídeo enviado · fotogramas codificados: "+x.framesEncoded);if((x.kind||x.mediaType)==="video"&&x.type==="inbound-rtp"&&Number.isFinite(x.framesDecoded))lines.push("Vídeo recibido · fotogramas decodificados: "+x.framesDecoded);}
+   if(l.videoStalls>=3)lines.push("Vídeo saliente sin avance detectado.");
   }
   if(call===c&&!diagout.hidden)diagout.textContent=lines.join("\n")||"Sin datos de conexión.";
  }
@@ -423,7 +452,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
   finally{invitePollBusy=false;}
  }
- const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
+ const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const dispose=()=>{if(disposed)return;clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
