@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-11-r113-video-recovery">
+<meta name="gyste-build" content="2026-12-12-r119-demo-directory">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1714,6 +1714,7 @@ if(tab==="antiscam")return antiscamView();
 if(tab==="pending")return pendingView();
 if(tab==="feed")return feedView();
 if(tab==="spaces")return spacesView();
+if(tab==="democommunity")return demoCommunityView();
 if(tab==="explore")return exploreView();
 if(tab==="searchposts")return searchPostsView();
 if(tab==="learn")return learnView();
@@ -3497,6 +3498,7 @@ ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
+${contentFirst&&homeFilter==="all"?`<section class="panel"><h2>Descubre la comunidad inicial</h2><p class="muted">100 perfiles de demostración y publicaciones de ejemplo creadas con IA.</p><button class="primary full" data-tab="democommunity">Ver los 100 perfiles de demostración</button></section>`:""}
 ${contentFirst?homeFollowedPagesHTML():""}
 ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">📰 Páginas y noticias</button><button class="secondary" data-tab="spaces">✧ Espacios</button><button class="secondary" data-tab="stories">⏳ Historias</button><button class="secondary" data-tab="explore">Personas</button></div>`:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
@@ -4134,9 +4136,16 @@ async function searchPostsView(){
 function peopleSearchKey(value){return String(value||"").normalize("NFKD").toLocaleLowerCase("es").replace(/[\u0300-\u036f]/g,"").replace(/y/g,"i").replace(/[^\p{L}\p{N}]+/gu," ").trim();}
 function peopleSearchDistance(a,b){let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=next;}return prev[b.length];}
 function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSearchKey(p.display_name),peopleSearchKey(p.username)];if(!q)return 0;if(names.includes(q))return 100;if(names.some(n=>n.startsWith(q)))return 80;if(names.some(n=>n.includes(q)))return 60;const words=q.split(" "),parts=names.flatMap(n=>n.split(" "));return words.every(w=>parts.some(v=>v.startsWith(w)||(w.length>=4&&peopleSearchDistance(w,v)<=1)))?40:0;}
+async function demoCommunityView(){
+ const uid=me?.id;if(!uid)return;
+ shell('<section class="panel"><button class="secondary" data-tab="feed">Volver a Inicio</button><button class="secondary" data-tab="explore">Buscar personas reales</button></section><section class="panel" id="gyste-demo-directory" role="region" aria-label="Comunidad de demostración">Cargando los 100 perfiles de demostración…</section>');
+ const host=document.getElementById("gyste-demo-directory");
+ try{const m=await import("/gyste-semilla-demo-v01.mjs");if(tab==="democommunity"&&me?.id===uid&&host?.isConnected)m.mountDemoCommunity(host);}
+ catch{if(tab==="democommunity"&&host?.isConnected){host.textContent="No se pudo cargar el directorio de demostración. Vuelve a abrir la sección.";}}
+}
 async function exploreView(){
 const uid=me?.id;if(!uid)return;
-shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><div class="section-heading"><h2>Personas que quizá conozcas</h2></div><p id="suggest-status" class="muted" role="status"></p><div id="people-suggest"></div><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
+shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><button class="secondary full" data-tab="democommunity">Ver los 100 perfiles de demostración</button><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><div class="section-heading"><h2>Personas que quizá conozcas</h2></div><p id="suggest-status" class="muted" role="status"></p><div id="people-suggest"></div><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
 const input=document.getElementById("search"),box=document.getElementById("people"),status=document.getElementById("people-status"),more=document.getElementById("people-more");
  const hero=input.closest(".explore-hero");const heading=status.previousElementSibling;if(hero&&heading){hero.after(heading,status,box,more);}
 const discovery=app.querySelector('section[aria-label="Descubre contenidos"]');
