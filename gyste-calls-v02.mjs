@@ -77,10 +77,28 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   blockTimer=setInterval(()=>{if(call!==c){clearInterval(blockTimer);blockTimer=null;return;}void checkBlockedLegs(c);},BLOCK_WATCH_INTERVAL_MS);
  }
  let ringContext=null,ringTimer=null,ringNodes=new Set();
- function unlockRing(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ringContext||ringContext.state==="closed")ringContext=new AC();void ringContext.resume().catch(()=>{});}catch{}}
- function stopRing(){clearInterval(ringTimer);ringTimer=null;for(const o of ringNodes){try{o.stop();}catch{} }ringNodes.clear();}
- function ringPulse(){try{if(!ringContext||ringContext.state!=="running"||!(call?.phase==="incoming"||(call?.phase==="outgoing"&&call.stream)))return;const t=ringContext.currentTime;for(const hz of (call.phase==="incoming"?[880,1175]:[440,620])){const o=ringContext.createOscillator(),g=ringContext.createGain();o.frequency.value=hz;o.connect(g);g.connect(ringContext.destination);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(0.42,t+0.06);g.gain.setValueAtTime(0.42,t+0.94);g.gain.linearRampToValueAtTime(0,t+1.02);ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(t);o.stop(t+1.03);}}catch{}}
- function syncRing(){if(call?.phase==="incoming"||(call?.phase==="outgoing"&&call.stream)){if(ringTimer===null){ringPulse();ringTimer=setInterval(ringPulse,3000);}}else stopRing();}
+ const ringing=()=>call?.phase==="incoming"||(call?.phase==="outgoing"&&!!call.stream);
+ function unlockRing(){try{
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+  if(window.gysteUnlockCallAudio)window.gysteUnlockCallAudio();
+  if(!ringContext||ringContext.state==="closed")ringContext=window.gysteCallAudioContext||new AC();
+  if(ringContext.state!=="running")void ringContext.resume().then(()=>{if(ringing()&&!ringNodes.size)ringPulse();}).catch(()=>{});
+ }catch{}}
+ function stopRing(){const wasRinging=ringTimer!==null;clearInterval(ringTimer);ringTimer=null;for(const o of ringNodes){try{o.stop();}catch{}}ringNodes.clear();if(wasRinging)try{navigator.vibrate?.(0);}catch{}}
+ function ringPulse(){try{
+  if(!ringing())return;
+  if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
+  if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
+  const incoming=call.phase==="incoming",t=ringContext.currentTime;
+  // Two bright, high-RMS pulses; combined peak <= 0.94, no digital clipping.
+  for(const offset of [0,0.56])for(const [hz,type,level] of (incoming?[[960,"square",0.48],[1440,"sine",0.46]]:[[660,"square",0.48],[1000,"sine",0.46]])){
+   const at=t+offset,o=ringContext.createOscillator(),g=ringContext.createGain();
+   o.type=type;o.frequency.value=hz;o.connect(g);g.connect(ringContext.destination);
+   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+0.025);g.gain.setValueAtTime(level,at+0.40);g.gain.linearRampToValueAtTime(0,at+0.46);
+   ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(at);o.stop(at+0.47);
+  }
+ }catch{}}
+ function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},1800);}}else stopRing();}
  function ui(){
   syncRing();
   const c=call;const busy=!!c||opening;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
@@ -461,7 +479,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();};document.addEventListener("pointerdown",armRing,{capture:true});
- const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
+ const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
  if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,Date.now())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
