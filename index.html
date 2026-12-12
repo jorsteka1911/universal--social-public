@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-12-r119-demo-directory">
+<meta name="gyste-build" content="2026-12-12-r120-demo-home">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3498,7 +3498,7 @@ ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?composerHTML:""}
 ${contentFirst?`<button type="button" class="secondary full" data-tab="feedback">💡 Enviar sugerencias o informar de errores</button>`:""}
 ${contentFirst?homeCircleHTML():""}
-${contentFirst&&homeFilter==="all"?`<section class="panel"><h2>Descubre la comunidad inicial</h2><p class="muted">100 perfiles de demostración y publicaciones de ejemplo creadas con IA.</p><button class="primary full" data-tab="democommunity">Ver los 100 perfiles de demostración</button></section>`:""}
+${contentFirst&&homeFilter==="all"?`<section class="panel" id="gyste-demo-home" aria-label="Comunidad inicial de demostración"><h2>Comunidad inicial · 100 perfiles</h2><p class="muted">Personajes ficticios y contenido de ejemplo generado con IA.</p><p role="status">Cargando perfiles y publicaciones…</p></section>`:""}
 ${contentFirst?homeFollowedPagesHTML():""}
 ${contentFirst?`<div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">📰 Páginas y noticias</button><button class="secondary" data-tab="spaces">✧ Espacios</button><button class="secondary" data-tab="stories">⏳ Historias</button><button class="secondary" data-tab="explore">Personas</button></div>`:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
@@ -3508,6 +3508,26 @@ ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus r
 <div id="feed">${communityCards[0]||""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
+ const demoHome=document.getElementById("gyste-demo-home");
+ if(demoHome){void import("/gyste-semilla-demo-v01.mjs").then(({demoProfiles})=>{
+ if(!valid()||!demoHome.isConnected)return;
+ const profiles=Array.isArray(demoProfiles)?demoProfiles:[];if(!profiles.length)throw Error("Directorio vacío");
+ const make=(tag,label)=>{const e=document.createElement(tag);if(label!=null)e.textContent=label;return e;};
+ const h=make("h2","Comunidad inicial · "+profiles.length+" perfiles");
+ const intro=make("p","Perfiles y publicaciones de demostración, creados con IA. No son usuarios reales.");intro.className="muted";
+ const rail=make("div");rail.setAttribute("aria-label","Desliza para ver los perfiles");rail.style.cssText="display:flex;gap:8px;overflow-x:auto;padding:6px 0 12px;scroll-snap-type:x proximity";
+ const list=make("div");const heading=make("h3","Publicaciones de demostración");
+ const posts=profiles.flatMap(p=>p.posts.map(body=>({p,body})));
+ const ordered=[];const max=Math.max(...profiles.map(p=>p.posts.length));for(let i=0;i<max;i++)for(const p of profiles)if(p.posts[i])ordered.push({p,body:p.posts[i]});
+ const detail=make("div");detail.hidden=true;
+ for(const p of profiles){const btn=make("button");btn.type="button";btn.className="secondary";btn.style.cssText="flex:0 0 110px;min-width:110px;white-space:normal;scroll-snap-align:start;display:flex;align-items:center;flex-direction:column;gap:5px";
+ const avatar=make("span",p.name.split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase());avatar.className="face";avatar.setAttribute("aria-hidden","true");const name=make("strong",p.name);const mark=make("small","Demo");btn.append(avatar,name,mark);
+ btn.onclick=()=>{detail.hidden=false;const close=make("button","Cerrar perfil");close.type="button";close.className="secondary";close.onclick=()=>{detail.hidden=true;detail.replaceChildren();};detail.replaceChildren(make("h3",p.name),make("p","Perfil ficticio · "+p.topic),make("p",p.bio),...p.posts.map(t=>{const x=make("article",t);x.className="panel";return x;}),close);detail.scrollIntoView({block:"nearest"});};rail.append(btn);}
+ const hint=make("p","Desliza los perfiles hacia los lados o toca uno para ver sus publicaciones.");hint.className="muted";
+ let shown=0;const more=make("button","Ver más publicaciones de demostración");more.type="button";more.className="secondary full";
+ function append(){for(const {p,body} of ordered.slice(shown,shown+12)){const article=make("article");article.className="panel";const author=make("strong",p.name);const label=make("p","Contenido de demostración · "+p.topic);label.className="muted";article.append(author,label,make("p",body));list.append(article);}shown=Math.min(shown+12,ordered.length);more.hidden=shown>=ordered.length;}
+ more.onclick=append;demoHome.replaceChildren(h,intro,rail,hint,detail,heading,list,more);append();
+ }).catch(()=>{if(demoHome.isConnected)demoHome.textContent="No se pudo cargar la comunidad de demostración. Actualiza Inicio.";});}
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
