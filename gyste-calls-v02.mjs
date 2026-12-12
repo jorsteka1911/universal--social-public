@@ -76,7 +76,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(blockTimer)return;
   blockTimer=setInterval(()=>{if(call!==c){clearInterval(blockTimer);blockTimer=null;return;}void checkBlockedLegs(c);},BLOCK_WATCH_INTERVAL_MS);
  }
+ let ringContext=null,ringTimer=null,ringNodes=new Set();
+ function unlockRing(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ringContext||ringContext.state==="closed")ringContext=new AC();void ringContext.resume().catch(()=>{});}catch{}}
+ function stopRing(){clearInterval(ringTimer);ringTimer=null;for(const o of ringNodes){try{o.stop();}catch{} }ringNodes.clear();}
+ function ringPulse(){try{if(!ringContext||ringContext.state!=="running"||call?.phase!=="outgoing"||!call.stream)return;const t=ringContext.currentTime;for(const offset of [0,0.42]){const o=ringContext.createOscillator(),g=ringContext.createGain();o.frequency.value=440;o.connect(g);g.connect(ringContext.destination);g.gain.setValueAtTime(0,t+offset);g.gain.linearRampToValueAtTime(0.12,t+offset+0.03);g.gain.setValueAtTime(0.12,t+offset+0.28);g.gain.linearRampToValueAtTime(0,t+offset+0.34);ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(t+offset);o.stop(t+offset+0.35);}}catch{}}
+ function syncRing(){if(call?.phase==="outgoing"&&call.stream){if(ringTimer===null){ringPulse();ringTimer=setInterval(ringPulse,3000);}}else stopRing();}
  function ui(){
+  syncRing();
   const c=call;const busy=!!c||opening;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
   if(host.dataset)host.dataset.callBusy=busy?"1":"0";
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
@@ -249,7 +255,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const c=call=create(crypto.randomUUID(),uid,peer,withVideo,"outgoing");c.exp=inviteDeadline(Date.now());try{host.dispatchEvent(new CustomEvent("gyste-call-start",{detail:{id:c.id,peer,video:withVideo,startedAt:Date.now()}}));}catch{}say("Solicitando permiso…");ui();setTimer(c);
   try{await media(c);await send(c,peer,"invite",{video:withVideo,owner:uid,initial:peer,exp:c.exp});announceInvite(peer,c);if(call===c&&c.phase==="outgoing")say("Llamando… esperando que la otra persona acepte.");}catch{if(call===c)finish("No se pudo iniciar la llamada.",true);}finally{opening=false;ui();}
  }
- audio.onclick=()=>void start(false);video.onclick=()=>void start(true);
+ audio.onclick=()=>{unlockRing();void start(false);};video.onclick=()=>{unlockRing();void start(true);};
  accept.onclick=async()=>{const c=call;if(c?.phase!=="incoming")return;await refreshBlocked();if(call!==c||c.phase!=="incoming")return;if(isBlocked(c.owner)){finish("Has bloqueado a esta persona.",false);return;}c.phase="joining";ui();say("Solicitando permiso…");try{await media(c);await send(c,c.owner,"accept");host.dispatchEvent(new CustomEvent("gyste-call-accepted",{detail:{id:c.id,peer:c.owner}}));if(!c.guest)await connect(c,c.owner);setTimer(c);}catch{if(call===c)finish("No se pudo acceder al micrófono o cámara.",true);}};
  reject.onclick=()=>{if(call)host.dispatchEvent(new CustomEvent("gyste-call-rejected",{detail:{id:call.id,peer}}));finish("Invitación rechazada",true);};end.onclick=()=>finish("Llamada finalizada",true);
  mute.onclick=()=>{const t=call?.stream?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;mute.textContent=t.enabled?"Silenciar":"Activar micrófono";}};
