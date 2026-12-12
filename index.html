@@ -620,6 +620,16 @@ let session=null;
 let me=null;
 // One live call per authenticated page, independent of chat navigation.
 let gysteCallSlot=null;
+// Unlock ringtone audio at the first real interaction, even before a chat opens.
+window.gysteUnlockCallAudio=()=>{
+ try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ let ctx=window.gysteCallAudioContext;
+ if(!ctx||ctx.state==="closed")ctx=window.gysteCallAudioContext=new AC();
+ if(ctx.state!=="running")void ctx.resume().catch(()=>{});
+ }catch{}
+};
+document.addEventListener("pointerdown",window.gysteUnlockCallAudio,{capture:true,passive:true});
+document.addEventListener("keydown",window.gysteUnlockCallAudio,{capture:true});
 function gysteCallCloseSlot(){
  const slot=gysteCallSlot;gysteCallSlot=null;
  if(!slot)return;
@@ -4891,7 +4901,7 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r117").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r118-ring").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
