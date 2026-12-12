@@ -98,7 +98,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    // it never hears "group-v2", so detect it and say why instead of
    // leaving the user in "Llamando…" until the 45 s timer.
    ch.on("broadcast",{event:"call"},({payload})=>{serial=serial.then(()=>{if(!payload||payload.from!==other||payload.to!==uid)return;versionNotice();if(call&&call.phase!=="active"&&(other===peer||call.legs.has(other)||call.owner===other))finish(VERSION_MSG,true);}).catch(()=>{});});
-   ch.subscribe(s=>{if(!alive())return;state.ready=s==="SUBSCRIBED";if(state.ready){clearTimeout(timer);resolve(state);if(!call)say("Llamadas de prueba: abre el chat en ambos teléfonos.");}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){clearTimeout(timer);reject(Error("Canal no autorizado"));if(call?.legs.has(other))leaveLeg(other,"Conexión interrumpida");}ui();});
+   ch.subscribe(s=>{if(!alive())return;state.ready=s==="SUBSCRIBED";if(state.ready){clearTimeout(timer);resolve(state);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l&&["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){clearTimeout(timer);reject(Error("Canal no autorizado"));if(call?.legs.has(other)){const l=call.legs.get(other);if(s!=="CLOSED"&&call.phase==="active"&&l.pc.connectionState==="connected"){say("Audio y vídeo conectados; recuperando señalización…");}else leaveLeg(other,"Conexión interrumpida");}}ui();});
   });state.promise.catch(()=>{});return state;
  }
  async function send(c,to,kind,data={}){
