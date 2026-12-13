@@ -90,12 +90,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
   if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
   const incoming=call.phase==="incoming",t=ringContext.currentTime;
-  // Two bright, high-RMS pulses; combined peak <= 0.94, no digital clipping.
-  for(const offset of [0,0.56])for(const [hz,type,level] of (incoming?[[960,"square",0.48],[1440,"sine",0.46]]:[[660,"square",0.48],[1000,"sine",0.46]])){
-   const at=t+offset,o=ringContext.createOscillator(),g=ringContext.createGain();
+  // Incoming telephone-style alternating trill, with bounded peak.
+  const offsets=incoming?[0,.22,.44,.66,.88,1.10,1.32]:[0,.56];
+  for(const [i,offset] of offsets.entries())for(const [hz,type,level] of (incoming?[[i%2?880:1100,"square",.62],[i%2?1320:1650,"sine",.28]]:[[660,"square",.48],[1000,"sine",.46]])){
+   const at=t+offset,o=ringContext.createOscillator(),g=ringContext.createGain(),duration=incoming?.20:.46;
    o.type=type;o.frequency.value=hz;o.connect(g);g.connect(ringContext.destination);
-   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+0.025);g.gain.setValueAtTime(level,at+0.40);g.gain.linearRampToValueAtTime(0,at+0.46);
-   ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(at);o.stop(at+0.47);
+   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+.012);g.gain.setValueAtTime(level,at+duration-.025);g.gain.linearRampToValueAtTime(0,at+duration);
+   ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(at);o.stop(at+duration+.01);
   }
  }catch{}}
  function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},1800);}}else stopRing();}
