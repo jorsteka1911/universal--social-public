@@ -1,0 +1,15 @@
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const sw=fs.readFileSync(require('node:path').join(__dirname,'..','sw.js'),'utf8');
+const expired=sw.match(/showNotification\("Llamada perdida",\{([^\n]+)\}\)/);
+const incoming=sw.match(/showNotification\(title,\{body:dest\.video\?([^\n]+)\}\)/);
+assert.ok(expired,'Expired invitation notification missing');
+assert.ok(incoming,'Incoming call notification missing');
+assert.match(incoming[1],/silent:false/);
+assert.match(incoming[1],/requireInteraction:true/);
+assert.match(incoming[1],/action:"accept"/);
+assert.match(incoming[1],/action:"reject"/);
+assert.doesNotMatch(expired[1],/action:"accept"|requireInteraction:true/);
+assert.match(sw,/Date\.now\(\)>dest\.expiresAt/);
+assert.match(sw,/active\.uid!==p\.uid\|\|active\.deviceId!==p\.deviceId/);
+console.log('PASS: structural call notification safeguards; physical sound and delivery not tested.');
