@@ -17,3 +17,5 @@ jobs:
           node-version: '22'
       - run: node --check qa/baseline-check.cjs
       - run: node qa/baseline-check.cjs
+      - run: node --check qa/call-notification-check.cjs
+      - run: node qa/call-notification-check.cjs
