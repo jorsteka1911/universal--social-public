@@ -57,7 +57,7 @@ test('active call remains mounted outside app across navigation, duplicate calls
  const body=element(),app=element(),host=element(),placeholder=element();body.append(app);app.append(host);
  host.querySelectorAll=()=>[{srcObject:{},play:async()=>{plays++;}}];host.querySelector=()=>null;
  const controller={busy:()=>true,dispose:()=>{disposes++;}};
- const context={document:{body,createElement:()=>element()},me:{id:uid},session:{user:{id:uid}},slot:{uid,peer,host,controller,dock:null},placeholder};
+ const context={window:{},document:{body,createElement:()=>element(),addEventListener(){}},me:{id:uid},session:{user:{id:uid}},slot:{uid,peer,host,controller,dock:null},placeholder};
  runInNewContext(html.slice(start,end)+'\ngysteCallSlot=slot;',context);
  context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);assert.equal(context.slot.dock.parent,body);assert.equal(plays,1);
  app.replaceChildren();context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);
