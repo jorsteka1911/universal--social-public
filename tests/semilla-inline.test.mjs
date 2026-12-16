@@ -163,3 +163,16 @@ test('both recovered Havana postcards are served locally with one source each',a
   assert.ok(bytes.length<85000);
  }
 });
+
+test('the authentic NASA sequence is locally credited, narrated and captioned',async()=>{
+ const {transitoLunar}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const f=await readFile(new URL('..'+transitoLunar.asset,import.meta.url));
+ const cc=await readFile(new URL('..'+transitoLunar.captions,import.meta.url),'utf8');
+ assert.equal(new URL(transitoLunar.source).hostname,'science.nasa.gov');
+ assert.match(transitoLunar.type,/fotografías satelitales reales/);
+ assert.match(transitoLunar.credit,/narración sintética en español/);
+ assert.equal(f.subarray(4,8).toString(),'ftyp');
+ assert.ok(f.includes('avc1')&&f.includes('mp4a')&&f.length<210000);
+ assert.ok(cc.startsWith('WEBVTT')&&cc.split('-->').length===4);
+});

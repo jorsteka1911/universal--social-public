@@ -31,8 +31,8 @@ const fixture=`
 (async()=>{
 const s=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://127.0.0.1');const name=u.pathname==='/'?(process.env.APP_HTML||'index.html'):u.pathname.slice(1);
- if(!/^(?:semilla-demo-media\/|galeria-gyste\/|taller-gyste\/)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$/.test(name)||!fs.existsSync(name)){res.writeHead(404);res.end();return;}
- res.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':name.endsWith('.mp4')?'video/mp4':name.endsWith('.webp')?'image/webp':name.endsWith('.svg')?'image/svg+xml':'application/octet-stream');const bytes=fs.readFileSync(name);res.setHeader('Accept-Ranges','bytes');
+ if(!/^(?:semilla-demo-media\/|galeria-gyste\/|taller-gyste\/|documentales-gyste\/)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$/.test(name)||!fs.existsSync(name)){res.writeHead(404);res.end();return;}
+ res.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':name.endsWith('.mp4')?'video/mp4':name.endsWith('.vtt')?'text/vtt':name.endsWith('.webp')?'image/webp':name.endsWith('.svg')?'image/svg+xml':'application/octet-stream');const bytes=fs.readFileSync(name);res.setHeader('Accept-Ranges','bytes');
  const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');
  if(range){
   const first=Number(range[1]),last=Math.min(bytes.length-1,range[2]?Number(range[2]):bytes.length-1);
@@ -101,6 +101,20 @@ const s=http.createServer((req,res)=>{
  const images=p.locator('.gyste-gallery img');assert.equal(await images.count(),2);for(let i=0;i<2;i++){await images.nth(i).scrollIntoViewIfNeeded();assert.equal(await images.nth(i).evaluate(async el=>{await el.decode();return el.naturalWidth;}),384);}
  assert.equal(await p.getByRole('heading',{name:'¿Cómo nacen las olas del mar?'}).count(),1);
  assert.equal(await p.getByText('¿Por qué el agua de mar no quita la sed?',{exact:true}).count(),0);
+ const documentary=p.locator('[data-gyste-universo]');
+ await documentary.getByRole('heading',{name:'La Luna pasa delante de la Tierra'}).waitFor();
+ assert.equal(await documentary.locator('video').count(),0);
+ assert.ok(!requests.some(u=>u.includes('universo-transito-lunar.mp4')));
+ await documentary.getByRole('button',{name:'Ver documental de 20 s'}).tap();
+ await p.waitForFunction(()=>{const v=document.querySelector('[data-gyste-universo] video');return v?.currentTime>1.3&&v.webkitAudioDecodedByteCount>300;},{},{timeout:10000});
+ const lunarVideo=documentary.locator('video');await verifyMovingVideo(lunarVideo);
+ assert.ok(await lunarVideo.evaluate(v=>v.controls&&v.playsInline&&v.textTracks.length===1&&v.textTracks[0].cues.length===3));
+ await documentary.getByRole('button',{name:'Pantalla completa',exact:true}).tap();
+ await p.waitForFunction(()=>!!document.fullscreenElement,{},{timeout:3500});
+ await p.evaluate(()=>document.exitFullscreen());
+ await documentary.getByRole('slider',{name:'Volumen del documental'}).evaluate(node=>{node.value='.4';node.dispatchEvent(new Event('input',{bubbles:true}));});
+ assert.ok(await lunarVideo.evaluate(v=>Math.abs(v.volume-.4)<.02));
+ await documentary.getByRole('button',{name:'Cerrar documental'}).tap();assert.equal(await documentary.locator('video').count(),0);
  const archive=p.locator('[data-gyste-memoria]');
  assert.equal(await archive.locator('img').count(),0);
  assert.ok(!requests.some(u=>u.includes('habana-plaza-albear-1903.webp')));
