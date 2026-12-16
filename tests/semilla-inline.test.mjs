@@ -80,3 +80,17 @@ test('the leather lesson has four original diagrams and a local MP4',async()=>{
  const clip=readFileSync(new URL('../taller-gyste/cuero-marcapaginas.mp4',import.meta.url));
  assert.equal(clip.subarray(4,8).toString(),'ftyp');
 });
+
+test('Memoria del Mundo identifies the archival image separately from generated illustrations',async()=>{
+ const {habanaAlbear,starterGallery}=await import('../gyste-contenido-inicial-v01.mjs');
+ assert.equal(habanaAlbear.year,1903);
+ assert.equal(habanaAlbear.location,'La Habana Vieja, Cuba');
+ assert.equal(new URL(habanaAlbear.source).hostname,'www.loc.gov');
+ assert.ok(habanaAlbear.source.endsWith(habanaAlbear.record+'/'));
+ assert.equal(habanaAlbear.rights,'https://creativecommons.org/publicdomain/mark/1.0/');
+ assert.ok(!starterGallery.some(x=>x.image===habanaAlbear.asset));
+ const {readFile}=await import('node:fs/promises');
+ const f=await readFile(new URL('..'+habanaAlbear.asset,import.meta.url));
+ assert.equal(f.subarray(8,12).toString(),'WEBP');
+ assert.ok(f.length<80000);
+});

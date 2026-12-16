@@ -81,9 +81,24 @@ export function mountStarterGallery(host){
   caption.append(el(d,"strong",p.title),el(d,"small",p.label,"muted"));
   card.append(open,caption);row.append(card);
  }
- section.append(row);host.replaceChildren(section);return true;
+ section.append(row,memoriaDelMundo(d));host.replaceChildren(section);return true;
 }
 
+export const habanaAlbear={title:"La plaza de Albear en 1903",location:"La Habana Vieja, Cuba",year:1903,asset:"/galeria-gyste/habana-plaza-albear-1903.webp",source:"https://www.loc.gov/pictures/item/90711079/",record:"90711079",rights:"https://creativecommons.org/publicdomain/mark/1.0/"};
+function memoriaDelMundo(d){
+ const p=habanaAlbear,root=el(d,"details","","gyste-leather-media");root.setAttribute("data-gyste-memoria","");
+ root.append(el(d,"summary","Memoria del Mundo · La Habana antigua"));
+ root.addEventListener("toggle",()=>{
+  if(!root.open||root.dataset.loaded)return;root.dataset.loaded="1";
+  const fig=el(d,"figure","","gyste-leather-figure"),img=el(d,"img"),cap=el(d,"figcaption");
+  img.alt="Fotografía en blanco y negro de la plaza de Albear, con el monumento rodeado de palmeras y gente en la calle.";
+  img.width=850;img.height=679;img.loading="lazy";img.decoding="async";img.style.height="auto";img.src=p.asset;
+  cap.append(el(d,"strong",p.title),el(d,"p",p.location+" · Fotografía histórica de archivo"),el(d,"p","La imagen muestra una escena cotidiana alrededor del monumento a Francisco de Albear, en la plaza que lleva su nombre."),el(d,"p","Library of Congress, Prints and Photographs Division · LCCN "+p.record,"muted"));
+  const credit=el(d,"a","Ficha de archivo"),rights=el(d,"a","Dominio público");credit.href=p.source;rights.href=p.rights;
+  for(const a of [credit,rights]){a.target="_blank";a.rel="noopener noreferrer";}cap.append(credit,d.createTextNode(" · "),rights);fig.append(img,cap);root.append(fig);
+ });
+ return root;
+}
 
 export const leatherAngles=[
  ["frente","Vista frontal","Pieza ya recortada y perforada. Dobla el cordón de algodón."],
