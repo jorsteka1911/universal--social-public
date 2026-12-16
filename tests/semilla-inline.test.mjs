@@ -163,3 +163,18 @@ test('both recovered Havana postcards are served locally with one source each',a
   assert.ok(bytes.length<85000);
  }
 });
+
+test('the first filmed calisthenics lesson has a local on-demand video and credited guidance',async()=>{
+ const {editorialEntries}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const path=editorialEntries.find(e=>e.topic==='Calistenia desde cero').readMore;
+ assert.equal(path,'/academia-calistenia.html');
+ const html=await readFile(new URL('..'+path,import.meta.url),'utf8');
+ assert.match(html,/Ketut Subiyanto.*Pexels/);
+ assert.match(html,/Narración sintética en español y subtítulos visibles/);
+ assert.match(html,/v.src="\/taller-gyste\/calistenia\/sentadilla.mp4"/);
+ assert.doesNotMatch(html,/<iframe|<video[^>]+src=/i);
+ const media=await readFile(new URL('../taller-gyste/calistenia/sentadilla.mp4',import.meta.url));
+ assert.equal(media.subarray(4,8).toString(),'ftyp');
+ assert.ok(media.includes('avc1')&&media.includes('mp4a')&&media.length<500000);
+});

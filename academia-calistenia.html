@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0a1929"><title>Calistenia: sentadilla sin peso · GYSTE</title>
+<link rel="icon" href="/gyste-icon-192.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--base:#0a1929;--panel:#10263b;--ink:#f0f7fb;--low:#bed1dc;--line:#355369;--mint:#86e6cf}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--base);line-height:1.55;font-family:system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);background:#0d2032}.bar,main{max-width:760px;margin:auto;padding:16px}.bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+a{color:var(--mint)}section{background:var(--panel);padding:16px;border:1px solid var(--line);border-radius:14px;margin:12px 0}
+h1,h2{line-height:1.2}h1{font-size:clamp(1.7rem,6vw,2.4rem)}h2{font-size:1.24rem}.note{color:var(--low);font-size:.92rem}.tag{color:var(--mint);letter-spacing:.08em;font-weight:700;font-size:.82rem;text-transform:uppercase}
+video{display:block;width:min(100%,520px);margin:12px auto;height:auto;background:#000;border-radius:10px}
+button{color:var(--ink);background:#18374b;border:1px solid #638390;border-radius:8px;min-height:44px;padding:8px 12px;font:inherit;cursor:pointer}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.controls input{width:90px}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
+</style></head>
+<body><header><div class="bar"><strong>GYSTE Academia</strong><a href="/">Volver a Inicio</a></div></header>
+<main><p class="tag">Calistenia · Principiante · Lección breve</p><h1>Sentadilla sin peso</h1>
+<p>Observa la posición de los pies y cómo se mueve la cadera al bajar y al levantarse. No hace falta llegar tan abajo como en el vídeo.</p>
+<section><h2>Demostración filmada</h2><p class="note">18 segundos · Narración sintética en español y subtítulos visibles.</p>
+<button type="button" id="start">Reproducir demostración</button><div id="player"></div><p id="status" role="status" class="note"></p>
+<details><summary>Leer la explicación</summary><ol><li>Empieza de pie, con los pies a la anchura aproximada de las caderas.</li><li>Lleva la cadera hacia atrás y baja solo hasta donde estés cómodo.</li><li>Mantén los pies apoyados y vuelve a ponerte de pie lentamente, sin saltar.</li><li>Empieza con una bajada corta. Si duele, para.</li></ol></details>
+<p class="note">Grabación: <a href="https://www.pexels.com/video/man-and-woman-doing-squat-exercise-5034571/">Ketut Subiyanto, Pexels</a> · <a href="https://www.pexels.com/license/">Licencia Pexels</a>. Recorte, narración y subtítulos: Equipo GYSTE.</p>
+</section>
+<section><h2>Qué comprobar cuando practiques</h2><p>Empieza sin peso. Fíjate en que los talones no se despeguen y en que puedas hacer la bajada y la subida con control. Puedes usar una silla firme como apoyo si necesitas estabilidad. <a href="https://www.nhs.uk/live-well/exercise/strength-exercises/">Referencia: ejercicios de fuerza del NHS</a>.</p><p class="note">Es una demostración general, no una indicación personal de entrenamiento ni fisioterapia.</p></section>
+</main>
+<script>
+const start=document.getElementById("start"),box=document.getElementById("player"),status=document.getElementById("status");
+start.onclick=()=>{
+ if(box.querySelector("video"))return;
+ const v=document.createElement("video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label","Demostración filmada de sentadilla sin peso");
+ const controls=document.createElement("div");controls.className="controls";
+ const close=document.createElement("button"),fs=document.createElement("button");close.textContent="Cerrar vídeo";fs.textContent="Pantalla completa";
+ const label=document.createElement("label"),volume=document.createElement("input");label.append("Volumen ");volume.type="range";volume.min="0";volume.max="1";volume.step=".05";volume.value="1";label.append(volume);
+ volume.oninput=()=>{const n=Number(volume.value);v.muted=n===0;v.volume=n;if(v.volume!==n&&n>0)status.textContent="Usa el botón de volumen del teléfono.";};
+ fs.onclick=async()=>{try{if(typeof v.webkitEnterFullscreen==="function")v.webkitEnterFullscreen();else if(v.requestFullscreen)await v.requestFullscreen();else throw Error();}catch{status.textContent="Usa la pantalla completa del reproductor."; }};
+ const reset=()=>{v.pause();v.removeAttribute("src");v.load();box.replaceChildren();start.hidden=false;start.focus();};
+ close.onclick=reset;
+ v.addEventListener("error",()=>{if(v.isConnected){reset();status.textContent="No se pudo cargar. Pulsa Reproducir demostración para reintentar."; }},{once:true});
+ controls.append(label,fs,close);status.textContent="";start.hidden=true;v.src="/taller-gyste/calistenia/sentadilla.mp4";box.append(v,controls);close.focus({preventScroll:true});void v.play().catch(()=>{});
+};
+</script></body></html>
