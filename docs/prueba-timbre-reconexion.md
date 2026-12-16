@@ -10,3 +10,5 @@ Versión candidata interna, no desplegar en producción sin validar en teléfono
 - Referencia de reproducción: https://developer.chrome.com/blog/web-audio-autoplay
 
 Revisión adicional: la supresión de duplicados no detiene la recuperación al volver Internet en estado intermedio («connecting»); una respuesta atrasada no consume la respuesta válida de la ronda actual. Ambos casos se verifican en el arnés del motor con eventos simulados. Un intento adicional en Chromium sin dispositivo ni red real quedó inconcluso (el entorno no produjo candidatos ICE): no certifica una llamada real.
+
+Si el canal de señalización tiene un error temporal a la vez que se corta una llamada ya activa, se esperan hasta 30 segundos a que vuelva ese canal en lugar de colgar de inmediato. Se conserva el cierre si el canal se cierra explícitamente. Se probó la transición simulada «sin red y sin canal → Internet vuelve → canal vuelve».

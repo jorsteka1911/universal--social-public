@@ -131,7 +131,7 @@ test('ordinary media and Academy playback never pause streams in a call', async(
 
 test('after offline, network and foreground signals share one ICE restart and watchdog',async()=>{
  const nodes=new Map(), listeners=new Map(), dl=new Map(), timers=new Map(), signals=[],saved=new Map();
- let counter=0, pc, unblock, holdRestart;const events={};
+ let counter=0, pc, unblock, holdRestart, updateChannel;const events={};
  function mock(k,v){saved.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
  const win={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
  const doc={hidden:false,visibilityState:'visible',body:{},addEventListener:(k,v)=>dl.set(k,v),removeEventListener:k=>dl.delete(k)};
@@ -150,7 +150,7 @@ test('after offline, network and foreground signals share one ICE restart and wa
  const run=(ms)=>{const item=[...timers].find(([,x])=>x.ms===ms);assert.ok(item,'expected timer '+ms);timers.delete(item[0]);item[1].fn();};
  const count=ms=>[...timers.values()].filter(x=>x.ms===ms).length;
  const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null,play:async()=>{}});return nodes.get(sel);},dispatchEvent(){}};
- const channel={on(_event,{event},fn){events[event]=fn;return this},subscribe(fn){fn('SUBSCRIBED');return this},async send({payload}){
+ const channel={on(_event,{event},fn){events[event]=fn;return this},subscribe(fn){updateChannel=fn;fn('SUBSCRIBED');return this},async send({payload}){
   signals.push(payload.kind);if(payload.kind==='restart'&&holdRestart)await holdRestart;return 'ok';
  }};
  const db={channel:()=>channel,removeChannel:async()=>{},from(table){
@@ -164,7 +164,10 @@ test('after offline, network and foreground signals share one ICE restart and wa
   pc.connectionState='connected';pc.onconnectionstatechange();
   listeners.get('online')();assert.equal(count(2500),0);
   net.onLine=false;pc.connectionState='disconnected';pc.onconnectionstatechange();assert.equal(count(2500),0);
-  net.onLine=true;listeners.get('online')();listeners.get('online')();dl.get('visibilitychange')();assert.equal(count(2500),1);
+  updateChannel('TIMED_OUT');assert.equal(pc.connectionState,'disconnected');assert.equal(count(30000),1);
+  net.onLine=true;listeners.get('online')();assert.equal(count(2500),0);
+  updateChannel('SUBSCRIBED');assert.equal(count(30000),0);
+  listeners.get('online')();listeners.get('online')();dl.get('visibilitychange')();assert.equal(count(2500),1);
   holdRestart=new Promise(r=>{unblock=r;});run(2500);await tick();
   listeners.get('online')();pc.onconnectionstatechange();dl.get('visibilitychange')();
   assert.equal(count(5000),0);assert.equal(signals.filter(x=>x==='restart').length,1);

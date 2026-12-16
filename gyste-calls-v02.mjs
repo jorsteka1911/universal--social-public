@@ -127,7 +127,25 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    // it never hears "group-v2", so detect it and say why instead of
    // leaving the user in "Llamando…" until the 45 s timer.
    ch.on("broadcast",{event:"call"},({payload})=>{serial=serial.then(()=>{if(!payload||payload.from!==other||payload.to!==uid)return;versionNotice();if(call&&call.phase!=="active"&&(other===peer||call.legs.has(other)||call.owner===other))finish(VERSION_MSG,true);}).catch(()=>{});});
-   ch.subscribe(s=>{if(!alive())return;state.ready=s==="SUBSCRIBED";if(state.ready){clearTimeout(timer);resolve(state);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l)scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){clearTimeout(timer);reject(Error("Canal no autorizado"));if(call?.legs.has(other)){const l=call.legs.get(other);if(s!=="CLOSED"&&call.phase==="active"&&l.pc.connectionState==="connected"){say("Audio y vídeo conectados; recuperando señalización…");}else leaveLeg(other,"Conexión interrumpida");}}ui();});
+   ch.subscribe(s=>{
+    if(!alive())return;
+    state.ready=s==="SUBSCRIBED";
+    if(state.ready){
+     clearTimeout(timer);resolve(state);
+     if(!call)say("Canal de llamadas disponible.");
+     else {const l=call.legs.get(other);if(l){clearTimeout(l.signalGrace);l.signalGrace=null;scheduleRecovery(call,l,l.restartRound>0);}}
+    }else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){
+     clearTimeout(timer);reject(Error("Canal no autorizado"));
+     const c=call,l=c?.legs.get(other);
+     if(l){
+      if(s!=="CLOSED"&&c.phase==="active"){
+       if(l.pc.connectionState==="connected")say("Audio y vídeo conectados; recuperando señalización…");
+       else waitForSignaling(c,l);
+      }else leaveLeg(other,"Conexión interrumpida");
+     }
+    }
+    ui();
+   });
   });state.promise.catch(()=>{});return state;
  }
  async function send(c,to,kind,data={}){
@@ -180,7 +198,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);}
   const complete=()=>{ending=false;ui();if(c){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
-  if(c){clearTimeout(c.timer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
+  if(c){clearTimeout(c.timer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);clearTimeout(l.signalGrace);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
   if(!peers.length){if(!ending)complete();return;}
   let timer=null;
   const deadline=new Promise(resolve=>{timer=setTimeout(resolve,1500);});
@@ -188,7 +206,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   local.srcObject=remote.srcObject=extra.srcObject=null;mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
  }
  function leaveLeg(other,message){
-  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();l.el.srcObject=null;c.legs.delete(other);}c.allowed.delete(other);
+  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);clearTimeout(l.signalGrace);l.pc.close();l.el.srcObject=null;c.legs.delete(other);}c.allowed.delete(other);
   if(c.owner===uid&&c.roster){if(other===c.initial){finish("La llamada principal terminó.",true);return;}c.roster.remove(other);if(other===c.guest)c.guest=null;for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
   if(other===c.owner||c.legs.size===0)finish(message,false);else {say(message);ui();}
  }
@@ -204,7 +222,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
-  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,restartBusy:false,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
+  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,restartBusy:false,watchdog:null,signalGrace:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
@@ -218,12 +236,22 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  // The receiving side waits for the "restart" signal. Bounded: at most
  // ICE_MAX_RESTARTS restarts per leg (see gyste-call-reconnect-v01.mjs),
  // then the leg ends with a visible "Conexión perdida" message.
+ function waitForSignaling(c,l){
+  if(call!==c||c.legs.get(l.other)!==l||l.signalGrace!==null)return;
+  say("Conexión interrumpida. Esperando que vuelva el canal…");
+  l.signalGrace=setTimeout(()=>{
+   l.signalGrace=null;
+   if(call===c&&c.legs.get(l.other)===l&&!channels.get(l.other)?.ready&&l.pc.connectionState!=="connected")leaveLeg(l.other,"No se pudo recuperar el canal de la llamada.");
+  },30000);
+ }
  function scheduleRecovery(c,l,supervised=false){
   if(call!==c||c.legs.get(l.other)!==l||l.reconnect!==null||l.restartBusy||l.watchdog!==null||navigator.onLine===false||["connected","closed"].includes(l.pc.connectionState)||(!supervised&&!["disconnected","failed"].includes(l.pc.connectionState))||!["joining","active"].includes(c.phase))return;
+  if(!channels.get(l.other)?.ready){if(c.phase==="active")waitForSignaling(c,l);return;}
   const plan=planIceRecovery({selfId:uid,peerId:l.other,restarts:l.iceRestarts});
   if(plan.action==="giveup"){leaveLeg(l.other,"Conexión perdida. No se pudo reconectar.");return;}
   l.reconnect=setTimeout(()=>{
    l.reconnect=null;if(call!==c||c.legs.get(l.other)!==l||navigator.onLine===false||l.pc.connectionState==="connected")return;
+   if(!channels.get(l.other)?.ready){if(c.phase==="active")waitForSignaling(c,l);return;}
    if(plan.action==="wait"){leaveLeg(l.other,"Conexión perdida. No se pudo reconectar.");return;}
    l.restartBusy=true;
    void restartLeg(c,l).then(()=>{
