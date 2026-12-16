@@ -51,6 +51,34 @@ const s=http.createServer((req,res)=>{
  const inbox=p.locator('.gyste-home-inbox');assert.match(await inbox.textContent(),/Ver quién te escribió/);
  await p.waitForFunction(()=>document.querySelector('.gyste-home-inbox')?.getAttribute('aria-label')==='Mensajes · 2 sin leer');
  assert.equal(await article.count(),0);assert.ok(!requests.some(u=>u.includes('gyste-semilla-feed-v01')));
+ const followed=p.getByRole('region',{name:'Personas que sigues en Inicio'});
+ await followed.getByRole('button',{name:'Enviar mensaje a Perfil de prueba C'}).waitFor();
+ assert.equal(await followed.getByText('Cuenta de prueba B',{exact:true}).count(),0);
+ assert.ok(await p.evaluate(()=>Boolean(document.querySelector('.home-circle-panel').compareDocumentPosition(document.querySelector('#feed'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ await followed.getByRole('button',{name:'Ver sus publicaciones'}).tap();
+ await p.locator('#community-feed-heading').getByRole('heading',{name:'Personas que sigues'}).waitFor();
+ await p.locator('.home-tabs [data-filter=all]').tap();
+ const quick=p.getByRole('button',{name:'¿Qué quieres compartir hoy?'});await quick.tap();
+ assert.ok(await p.locator('#media').isHidden());
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRfkAAAAASUVORK5CYII=','base64');
+ const picked=p.waitForEvent('filechooser');
+ await p.getByRole('group',{name:'Adjuntar a la publicación'}).getByRole('button',{name:'Foto',exact:true}).tap();
+ const chosenPhoto=await picked;
+ assert.match(await chosenPhoto.element().getAttribute('accept'),/^image/);
+ await chosenPhoto.setFiles([{name:'foto-prueba.png',mimeType:'image/png',buffer:png}]);
+ await p.locator('#media-selection').getByText(/1 archivo/).waitFor();
+ await p.locator('#media').setInputFiles([]);
+ await p.locator('#composer-close').tap();
+ await followed.getByRole('button',{name:'Enviar mensaje a Perfil de prueba C'}).tap();
+ const attachments=p.getByRole('group',{name:'Adjuntar al chat'});await attachments.waitFor();
+ assert.ok(await p.locator('#chatfile').isHidden());
+ const pickedAudio=p.waitForEvent('filechooser');await attachments.getByRole('button',{name:'Audio',exact:true}).tap();
+ const audio=await pickedAudio;assert.match(await audio.element().getAttribute('accept'),/^audio/);
+ await audio.setFiles([{name:'audio-prueba.mp3',mimeType:'audio/mpeg',buffer:Buffer.from('test')}]);
+ await p.getByRole('button',{name:'Enviar archivo seleccionado'}).waitFor();
+ await p.locator('#chatfile').setInputFiles([]);
+ await p.locator('.mobile-nav [data-tab=feed]').tap();await p.locator('.home-tabs [data-filter=all]').waitFor();
+
  const showcase=p.getByRole('region',{name:'Creaciones del Equipo GYSTE'});await showcase.waitFor();assert.equal(await showcase.getByRole('button',{name:'Ver las lecciones'}).count(),1);assert.ok(!requests.some(u=>u.includes('.mp4')));
  async function verifyMovingVideo(loc){
   await loc.waitFor();await loc.scrollIntoViewIfNeeded();
@@ -95,7 +123,7 @@ const s=http.createServer((req,res)=>{
  await p.reload();assert.equal(await article.count(),0);await p.getByText('Ver ejemplos de GYSTE',{exact:true}).click();
  await p.getByRole('button',{name:'Volver a mostrar ejemplos'}).tap();await article.waitFor();
  await p.locator('.home-tabs [data-filter="following"]').tap();
- await p.getByRole('heading',{name:'Personas que sigues',exact:true}).first().waitFor();assert.equal(await article.count(),0);
+ await p.locator('#community-feed-heading').getByRole('heading',{name:'Personas que sigues',exact:true}).waitFor();assert.equal(await article.count(),0);
  await p.goto(origin+'/?post=44444444-4444-4444-8444-444444444444');await p.getByRole('heading',{name:'Publicación compartida',exact:true}).waitFor();assert.equal(await article.count(),0);
  await p.locator('.mobile-nav [data-tab=feed]').tap();await p.locator('.home-tabs [data-filter=all]').tap();await p.locator('[data-gyste-starter-editorial]').first().waitFor();assert.equal(await p.locator('[data-gyste-starter-editorial]').count(),3);
  const images=p.locator('.gyste-gallery img');assert.equal(await images.count(),2);for(let i=0;i<2;i++){await images.nth(i).scrollIntoViewIfNeeded();assert.equal(await images.nth(i).evaluate(async el=>{await el.decode();return el.naturalWidth;}),384);}
