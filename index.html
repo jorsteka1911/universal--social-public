@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-16-r144">
+<meta name="gyste-build" content="2026-12-18-r146-smart-connection">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -5718,7 +5718,7 @@ async function messagesView(page=0){
   callPanel.addEventListener(event,e=>{if(event!=="gyste-call-end"||e?.detail?.incoming===true)gysteHandleLocalCallNotice(uid,e?.detail?.id);});
  }
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=20261218-recuperacion-y-diagnostico").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=20261218-smart-connection").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;

@@ -71,6 +71,9 @@ jobs:
       - name: Verify the home feed preference per account
         run: node --test tests/feed-preference.test.mjs
 
+      - name: Verify GYSTE Smart Connection adaptive policy
+        run: node --test tests/smart-connection.test.mjs
+
       - name: Verify GYSTE inline examples and original starter content
         run: node --test tests/semilla-inline.test.mjs
 
