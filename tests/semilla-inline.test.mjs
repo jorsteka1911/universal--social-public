@@ -115,3 +115,10 @@ test('all eight workshop lessons have unique small local MP4s, and both drawing 
  }
  assert.equal(workshopVideoPath('../../other'),null);
 });
+
+test('the coastal editorial links to wave science, not a medical recommendation',async()=>{
+ const {editorialEntries}=await import('../gyste-contenido-inicial-v01.mjs');
+ assert.equal(editorialEntries[0].title,'¿Cómo nacen las olas del mar?');
+ assert.equal(editorialEntries[0].href,'https://oceanservice.noaa.gov/facts/wavesinocean.html');
+ assert.doesNotMatch(JSON.stringify(editorialEntries[0]),/deshidrat|beb[aei]|isotón/i);
+});

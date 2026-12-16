@@ -91,6 +91,8 @@ const s=http.createServer((req,res)=>{
  await p.goto(origin+'/?post=44444444-4444-4444-8444-444444444444');await p.getByRole('heading',{name:'Publicación compartida',exact:true}).waitFor();assert.equal(await article.count(),0);
  await p.locator('.mobile-nav [data-tab=feed]').tap();await p.locator('.home-tabs [data-filter=all]').tap();await p.locator('[data-gyste-starter-editorial]').first().waitFor();assert.equal(await p.locator('[data-gyste-starter-editorial]').count(),3);
  const images=p.locator('.gyste-gallery img');assert.equal(await images.count(),2);for(let i=0;i<2;i++){await images.nth(i).scrollIntoViewIfNeeded();assert.equal(await images.nth(i).evaluate(async el=>{await el.decode();return el.naturalWidth;}),384);}
+ assert.equal(await p.getByRole('heading',{name:'¿Cómo nacen las olas del mar?'}).count(),1);
+ assert.equal(await p.getByText('¿Por qué el agua de mar no quita la sed?',{exact:true}).count(),0);
  const archive=p.locator('[data-gyste-memoria]');
  assert.equal(await archive.locator('img').count(),0);
  assert.ok(!requests.some(u=>u.includes('habana-plaza-albear-1903.webp')));
