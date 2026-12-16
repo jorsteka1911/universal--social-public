@@ -86,7 +86,7 @@ export function mountStarterGallery(host){
   caption.append(el(d,"strong",p.title),el(d,"small",p.label,"muted"));
   card.append(open,caption);row.append(card);
  }
- section.append(row,memoriaDelMundo(d));host.replaceChildren(section);return true;
+ section.append(row,memoriaDelMundo(d),documentalUniverso(d));host.replaceChildren(section);return true;
 }
 
 export const habanaAlbear={title:"La plaza de Albear en 1903",location:"La Habana Vieja, Cuba",year:1903,asset:"/galeria-gyste/habana-plaza-albear-1903.webp",source:"https://www.loc.gov/pictures/item/90711079/",record:"90711079",rights:"https://creativecommons.org/publicdomain/mark/1.0/"};
@@ -173,4 +173,48 @@ function drawingSheet(d,key,title){
   f.append(img);box.append(f);
  });
  return box;
+}
+
+export const transitoLunar={
+ title:"La Luna pasa delante de la Tierra",
+ date:"16 de julio de 2015",
+ type:"Secuencia acelerada de fotografías satelitales reales",
+ captions:"/documentales-gyste/transito-es.vtt",
+ source:"https://science.nasa.gov/svs/from-a-million-miles-away-nasa-camera-shows-moon-crossing-face-of-earth/",
+ rights:"https://science.nasa.gov/svs/svs-faq/",
+ asset:"/documentales-gyste/universo-transito-lunar.mp4",
+ credit:"Imágenes: NASA/GSFC · cámara EPIC (DSCOVR). Edición y narración sintética en español: Equipo GYSTE."
+};
+function documentalUniverso(d){
+ const p=transitoLunar,root=el(d,"section","","gyste-home-showcase");
+ root.setAttribute("data-gyste-universo","");
+ root.setAttribute("aria-label","Documentales de GYSTE");
+ const block=el(d,"article","","gyste-showcase-tile");
+ block.append(el(d,"small","DOCUMENTALES · UNIVERSO","gyste-home-eyebrow"),el(d,"h3",p.title),el(d,"p",p.type+" · "+p.date+"."),el(d,"p","La cámara EPIC, a unos 1,6 millones de kilómetros de la Tierra, captó el paso de la Luna frente a nuestro planeta. Se ve la cara lunar que normalmente mira en dirección contraria a la Tierra, iluminada por el Sol."));
+ block.append(lunarFilm(d,p),el(d,"p",p.credit,"muted"));
+ const source=el(d,"a","Fuente NASA"),rights=el(d,"a","Condiciones de reutilización");
+ source.href=p.source;rights.href=p.rights;
+ for(const a of [source,rights]){a.target="_blank";a.rel="noopener noreferrer";}
+ block.append(source,d.createTextNode(" · "),rights);root.append(block);return root;
+}
+
+function lunarFilm(d,p){
+ const root=el(d,"div","","gyste-workshop-control"),b=el(d,"button","Ver documental de 20 s","secondary");
+ b.type="button";const status=el(d,"p","","muted");status.setAttribute("role","status");
+ const area=el(d,"div","","gyste-workshop-player");
+ const transcript=el(d,"details","","gyste-leather-media");
+ transcript.append(el(d,"summary","Leer la narración"),el(d,"p","La Luna empieza a cruzar por delante de la Tierra. La cámara EPIC del satélite DSCOVR fotografió el tránsito el 16 de julio de 2015. La cara de la Luna que ves, iluminada por el Sol, normalmente queda fuera de nuestra vista."));
+ b.onclick=()=>{
+  if(!b.isConnected||area.querySelector("video"))return;
+  const v=el(d,"video","","gyste-seed-video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label",p.title);
+  const cc=el(d,"track");cc.kind="captions";cc.srclang="es";cc.label="Español";cc.src=p.captions;cc.default=true;v.append(cc);
+  const close=el(d,"button","Cerrar documental","secondary"),fs=el(d,"button","Pantalla completa","secondary");close.type=fs.type="button";
+  const label=el(d,"label","Volumen "),volume=el(d,"input");volume.type="range";volume.min=0;volume.max=1;volume.step=.05;volume.value=1;volume.setAttribute("aria-label","Volumen del documental");label.append(volume);
+  volume.oninput=()=>{const level=Number(volume.value);v.muted=level===0;v.volume=level;if(v.volume!==level&&level>0)status.textContent="Usa el botón de volumen del teléfono.";}
+  fs.onclick=async()=>{try{if(typeof v.webkitEnterFullscreen==="function")v.webkitEnterFullscreen();else if(v.requestFullscreen)await v.requestFullscreen();else status.textContent="Usa pantalla completa en el reproductor.";}catch{status.textContent="Usa pantalla completa en el reproductor."; }};
+  const reset=()=>{v.pause();v.removeAttribute("src");v.load();area.replaceChildren();b.hidden=false;b.focus();};
+  close.onclick=reset;v.addEventListener("error",()=>{if(v.isConnected){reset();status.textContent="No se pudo cargar el documental. Pulsa para reintentar.";}},{once:true});
+  status.textContent="";b.hidden=true;v.src=p.asset;area.append(v,label,fs,close);close.focus({preventScroll:true});void v.play().catch(()=>{});
+ };
+ root.append(b,area,status,transcript);return root;
 }
