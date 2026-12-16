@@ -1,6 +1,6 @@
 // GYSTE Smart Connection. Pure RTP telemetry and a per-peer adaptive controller.
 // Thresholds are beta policy, not WebRTC guarantees. Never modify a source audio track.
-export const SMART_SAMPLE_MS=3000;
+export const SMART_SAMPLE_MS=2500;
 export const SMART_TIERS=Object.freeze([
  Object.freeze({name:"normal",maxBitrate:420000,maxFramerate:15,scale:1,active:true}),
  Object.freeze({name:"reducido",maxBitrate:180000,maxFramerate:10,scale:1.5,active:true}),
@@ -22,7 +22,7 @@ export function smartStats(report,previous=new Map()){
  const transport=[...rows.values()].find(s=>s.type==="transport"&&s.selectedCandidatePairId);
  let pair=transport&&rows.get(transport.selectedCandidatePairId);
  if(!pair)pair=[...rows.values()].find(s=>s.type==="candidate-pair"&&(s.selected||s.nominated)&&s.state==="succeeded");
- const losses=[],jitters=[],rtts=[];
+ const downstream=[],upstream=[],jitters=[],rtts=[];
  let cpuLimited=false,videoFrozen=false;
  const counters=new Map();
  for(const s of rows.values()){
@@ -30,9 +30,16 @@ export function smartStats(report,previous=new Map()){
   if(s.type==="outbound-rtp"&&m==="video"&&s.qualityLimitationReason==="cpu")cpuLimited=true;
   if((s.type==="inbound-rtp"||s.type==="remote-inbound-rtp")&&(m==="audio"||m==="video")){
    if(m==="audio"){
-    losses.push(lossDelta(s,previous.get(s.id)));
-    jitters.push(s.jitter);
-    if(s.type==="remote-inbound-rtp")rtts.push(s.roundTripTime);
+    const old=previous.get(s.id),delta=lossDelta(s,old);
+    if(s.type==="remote-inbound-rtp"){
+     // RTCP receiver reports describe what the peer receives from our sender.
+     // A repeated report is not a new loss sample. Some engines omit packet totals.
+     const linked=rows.get(s.localId);
+     if((!linked||(linked.type==="outbound-rtp"&&kind(linked)==="audio"))&&old&&valid(s.timestamp)&&valid(old.timestamp)&&s.timestamp>old.timestamp){
+      upstream.push(delta??(valid(s.fractionLost)&&s.fractionLost<=1?s.fractionLost:null));
+      jitters.push(s.jitter);rtts.push(s.roundTripTime);
+     }
+    }else{downstream.push(delta);jitters.push(s.jitter);}
    }
    if(s.type==="inbound-rtp"&&m==="video"){
     const old=previous.get(s.id);
@@ -43,20 +50,26 @@ export function smartStats(report,previous=new Map()){
   }
  }
  const candidateType=id=>{const t=rows.get(id)?.candidateType;return types.has(t)?t:null;};
- return {audioLoss:max(...losses),jitter:max(...jitters),rtt:max(pair?.currentRoundTripTime,...rtts),bandwidth:valid(pair?.availableOutgoingBitrate)?pair.availableOutgoingBitrate:null,cpuLimited,videoFrozen,local:candidateType(pair?.localCandidateId),remote:candidateType(pair?.remoteCandidateId),counters};
+ const incomingAudioLoss=max(...downstream),outgoingAudioLoss=max(...upstream);
+ return {audioLoss:max(incomingAudioLoss,outgoingAudioLoss),incomingAudioLoss,outgoingAudioLoss,jitter:max(...jitters),rtt:max(pair?.currentRoundTripTime,...rtts),bandwidth:valid(pair?.availableOutgoingBitrate)?pair.availableOutgoingBitrate:null,cpuLimited,videoFrozen,local:candidateType(pair?.localCandidateId),remote:candidateType(pair?.remoteCandidateId),counters};
 }
 
 export function smartStep(state,stats,{dataSaver=false,legs=1}={}){
  const min=dataSaver?1:0;
  const share=stats.bandwidth===null?null:stats.bandwidth/Math.max(1,legs);
  const over=(x,t)=>valid(x)&&x>=t,under=(x,t)=>valid(x)&&x<t;
- const critical=under(share,85000)||over(stats.audioLoss,.12)||over(stats.jitter,.08)||over(stats.rtt,1.10);
- const weak=critical||under(share,180000)||over(stats.audioLoss,.05)||over(stats.jitter,.045)||over(stats.rtt,.55)||stats.cpuLimited;
- const good=valid(share)&&share>300000&&valid(stats.rtt)&&stats.rtt<.3
+ const cleanVoice=valid(stats.audioLoss)&&stats.audioLoss<.015
+   &&valid(stats.jitter)&&stats.jitter<.025&&valid(stats.rtt)&&stats.rtt<.25&&!stats.cpuLimited;
+ // A clean measured audio path can safely test/hold the low video tier
+ // even if the bandwidth estimator has not recovered during audio-only.
+ const probe=state.tier===3&&cleanVoice,holdLow=state.tier===2&&cleanVoice;
+ const critical=(!holdLow&&under(share,85000))||over(stats.audioLoss,.12)||over(stats.jitter,.08)||over(stats.rtt,1.10);
+ const weak=critical||(!holdLow&&under(share,180000))||over(stats.audioLoss,.05)||over(stats.jitter,.045)||over(stats.rtt,.55)||stats.cpuLimited;
+ const good=valid(share)&&share>(state.tier===2?180000:300000)&&valid(stats.rtt)&&stats.rtt<.3
    &&(!valid(stats.jitter)||stats.jitter<.030)&&(!valid(stats.audioLoss)||stats.audioLoss<.02)&&!stats.cpuLimited;
- let tier=Math.max(min,state.tier),bad=weak?state.bad+1:0,healthy=good?state.healthy+1:0;
+ let tier=Math.max(min,state.tier),bad=weak&&!probe?state.bad+1:0,healthy=good||probe?state.healthy+1:0;
  if(bad>=2){tier=Math.min(3,Math.max(critical?2:min,tier+1));bad=healthy=0;}
- else if(healthy>=5&&tier>min){tier--;bad=healthy=0;}
+ else if(healthy>=(probe&&!good?5:4)&&tier>min){tier--;bad=healthy=0;}
  return {tier,bad,healthy};
 }
 
@@ -102,7 +115,7 @@ export function createSmartConnection(pc){
   }catch{return false;}
   finally{writing=false;}
  }
- return {check,tier,videoPaused:()=>tier()===3,diagnostics:()=>sample?{tier:SMART_TIERS[tier()].name,audioLoss:sample.audioLoss,jitter:sample.jitter,rtt:sample.rtt,bandwidth:sample.bandwidth,local:sample.local,remote:sample.remote,videoFrozen:sample.videoFrozen}:null,close(){closed=true;previous.clear();sample=null;}};
+ return {check,tier,videoPaused:()=>tier()===3,diagnostics:()=>sample?{tier:SMART_TIERS[tier()].name,audioLoss:sample.audioLoss,incomingAudioLoss:sample.incomingAudioLoss,outgoingAudioLoss:sample.outgoingAudioLoss,jitter:sample.jitter,rtt:sample.rtt,bandwidth:sample.bandwidth,local:sample.local,remote:sample.remote,videoFrozen:sample.videoFrozen}:null,close(){closed=true;previous.clear();sample=null;}};
 }
 
 export function smartShouldRecover(pc){
