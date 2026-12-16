@@ -5,6 +5,7 @@ export const editorialEntries=[
 ];
 export const starterCourses=[
  {title:"Dibujo · De una forma a un objeto",lessons:[
+  {title:"Dibuja una casa de frente",demo:"dibujo-casa",materials:"Papel, lápiz y goma.",steps:["Traza un rectángulo para las paredes y un triángulo para el tejado.","Añade puerta y ventanas. Divide cada ventana con una cruz.","Repasa el contorno y sombrea solo un lado."],check:"Las paredes acaban en la misma base y el tejado está centrado."},
   {title:"Dibuja una taza con tres formas",demo:"dibujo-taza",materials:"Papel, lápiz, goma y una taza.",steps:["Mira la taza de frente. Dibuja un óvalo para la boca, dos líneas para los lados y una curva para la base.","Forma el asa con dos curvas. Borra las líneas que quedarían detrás de la taza.","Repite mirando un poco desde arriba. Cambia primero el óvalo, no los detalles."],check:"En el segundo dibujo se ve más del interior. Si tapas el asa, ¿todavía se reconoce la taza?"},
   {title:"Da volumen con luz y sombra",demo:"dibujo-sombra",materials:"El dibujo anterior, un lápiz y luz de ventana.",steps:["Pon la taza cerca de una ventana y mira cuál lado recibe más luz.","Separa zona clara, media y oscura. Deja el papel sin colorear en la más clara y aplica dos presiones de lápiz en las otras.","Añade la sombra sobre la mesa, más oscura junto a la base."],check:"A distancia se deben distinguir tres tonos y de dónde viene la luz."}]},
  {title:"Pintura · Tu primer paisaje",lessons:[
@@ -32,9 +33,9 @@ export function mountStarterEditorial(host){
 export function mountStarterAcademy(host){
  if(!host?.isConnected)return false;const d=host.ownerDocument;
  const section=el(d,"section","","panel");
- section.append(el(d,"h2","Taller Abierto GYSTE"),el(d,"p","Ocho lecciones cortas con ejercicios y demostraciones ilustradas paso a paso. Los vídeos no se descargan hasta que los abras."));
+ section.append(el(d,"h2","Taller Abierto GYSTE"),el(d,"p","Nueve lecciones cortas con ejercicios, demostraciones ilustradas, narración sintética en español y subtítulos. Los vídeos no se descargan hasta que los abras."));
  for(const c of starterCourses){
-  const course=el(d,"details","","lesson");course.append(el(d,"summary",c.title+" · 2 lecciones"));
+  const course=el(d,"details","","lesson");course.append(el(d,"summary",c.title+" · "+c.lessons.length+" lecciones"));
   for(const l of c.lessons){
    const lesson=el(d,"article");lesson.setAttribute("data-taller-lesson","");
    lesson.append(el(d,"h3",l.title),el(d,"p","Materiales: "+l.materials));
@@ -61,9 +62,9 @@ export function mountStarterShowcase(host,{goLearn=()=>{}}={}){
  label.append(el(d,"small","PARA EMPEZAR","gyste-home-eyebrow"),el(d,"h2","Creaciones de GYSTE"));
  const row=el(d,"div","","gyste-showcase-row");
  const clip=el(d,"div","","gyste-showcase-tile");
- clip.append(el(d,"small","DEMOSTRACIÓN ILUSTRADA","gyste-home-eyebrow"),el(d,"strong","Dibuja una taza desde dos ángulos"),el(d,"p","Mira cómo se trazan la boca, el cuerpo y el asa."));
+ clip.append(el(d,"small","DEMOSTRACIÓN ILUSTRADA","gyste-home-eyebrow"),el(d,"strong","Dibuja una casa de frente"),el(d,"p","Sigue la explicación en español: paredes, tejado, ventanas y sombra."));
  const player=el(d,"div","","gyste-workshop-player");
- clip.append(demoControl(d,"dibujo-taza","Dibuja una taza desde dos ángulos",{buttonText:"Ver vídeo de dibujo",target:player}));
+ clip.append(demoControl(d,"dibujo-casa","Dibuja una casa de frente",{buttonText:"Ver vídeo de dibujo",target:player}));
  const workshop=el(d,"div","","gyste-showcase-tile");
  workshop.append(el(d,"small","TALLER ABIERTO","gyste-home-eyebrow"),el(d,"strong","Aprende haciendo"),el(d,"p","Dibujo, pintura, madera y cuero"));
  const learn=el(d,"button","Ver las lecciones","gyste-showcase-button");learn.type="button";learn.onclick=()=>{if(host.isConnected)goLearn();};workshop.append(learn);
@@ -129,7 +130,7 @@ function leatherLessonMedia(d){
 }
 
 export function workshopVideoPath(key){
- return starterCourses.some(c=>c.lessons.some(l=>l.demo===key))?"/taller-gyste/"+key+".mp4":null;
+ return starterCourses.some(c=>c.lessons.some(l=>l.demo===key))?"/taller-gyste/"+key+"-voz.mp4":null;
 }
 function demoControl(d,key,title,{buttonText="Ver demostración",target}={}){
  const root=el(d,"div","","gyste-workshop-control");
@@ -145,7 +146,8 @@ function demoControl(d,key,title,{buttonText="Ver demostración",target}={}){
   for(const old of scope?.querySelectorAll("video")??[])old.pause();
   const v=el(d,"video","","gyste-seed-video");
   v.controls=true;v.playsInline=true;v.preload="none";
-  v.setAttribute("aria-label","Demostración ilustrada: "+title);
+  v.setAttribute("aria-label","Demostración ilustrada y narrada: "+title);
+  const captions=el(d,"track");captions.kind="captions";captions.srclang="es";captions.label="Español";captions.src="/taller-gyste/"+key+".vtt";v.append(captions);
   const close=el(d,"button","Cerrar vídeo","secondary");close.type="button";
   const reset=()=>{
    v.pause();v.removeAttribute("src");v.load();area.replaceChildren();b.hidden=false;
