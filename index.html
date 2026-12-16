@@ -907,7 +907,7 @@ bindCubaBrief();
 app.querySelectorAll("[data-filter]").forEach(b=>b.onclick=async event=>{
 event.preventDefault();event.stopPropagation();if(!confirmNavigationDraft())return;
 const requested=b.dataset.filter;if(!["all","following","mine"].includes(requested))return;
-saveHomeFeedPreference(me?.id,requested);resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=requested;tab="feed";await renderTab();if(tab==="feed"&&homeFilter===requested){const target=document.querySelector(".home-tabs")||document.getElementById("feed");target?.scrollIntoView({block:"start",behavior:"auto"});}
+saveHomeFeedPreference(me?.id===session?.user?.id?me?.id:null,requested);resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=requested;tab="feed";await renderTab();if(tab==="feed"&&homeFilter===requested){const target=document.querySelector(".home-tabs")||document.getElementById("feed");target?.scrollIntoView({block:"start",behavior:"auto"});}
 });
 }
 
@@ -958,7 +958,7 @@ if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
 if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
-if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=readHomeFeedPreference(me?.id);const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
+if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=readHomeFeedPreference(me?.id===session?.user?.id?me?.id:null);const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
 if(next!=="messages")chatUser=null;
 tab=next;notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
 }

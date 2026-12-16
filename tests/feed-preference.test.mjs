@@ -21,6 +21,7 @@ test('only explicit main feed choices are remembered per account',()=>{
  storage.getItem=()=>{throw Error('disabled');}; storage.setItem=()=>{throw Error('disabled');};
  assert.equal(context.readHomeFeedPreference('a'),'all');
  assert.doesNotThrow(()=>context.saveHomeFeedPreference('a','following'));
- assert.match(html,/if\(next==="feed"\).*homeFilter=readHomeFeedPreference\(me\?\.id\)/);
+ assert.match(html,/if\(next==="feed"\).*homeFilter=readHomeFeedPreference\(me\?\.id===session\?\.user\?\.id\?me\?\.id:null\)/);
+ assert.match(html,/saveHomeFeedPreference\(me\?\.id===session\?\.user\?\.id\?me\?\.id:null,requested\)/);
  assert.match(html,/else if\(tab==="feed"&&!sharedPostId&&!selectedSpaceId\)homeFilter=readHomeFeedPreference\(user\.id\)/);
 });
