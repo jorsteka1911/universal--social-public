@@ -94,3 +94,31 @@ test('network hints reuse bounded recovery, do not restart healthy or offline le
  assert.equal(planIceRecovery({selfId:'a',peerId:'b',restarts:3}).action,'giveup');
  assert.equal(planWatchdog({connectionState:'connected',offerer:true,restarts:2}).action,'stop');
 });
+
+test('audio-only link probes video after measured improvement even without a useful bandwidth estimate',()=>{
+ for(const bandwidth of [null,52000]){
+  let s={tier:3,bad:0,healthy:0};
+  for(let i=0;i<8;i++)s=smartStep(s,{rtt:.08,jitter:null,audioLoss:null,bandwidth});
+  assert.equal(s.tier,3);
+  for(let i=0;i<4;i++)s=smartStep(s,{rtt:.08,jitter:.01,audioLoss:0,bandwidth});
+  assert.equal(s.tier,3);
+  s=smartStep(s,{rtt:.08,jitter:.01,audioLoss:0,bandwidth});
+  assert.equal(s.tier,2);
+  for(let i=0;i<8;i++)s=smartStep(s,{rtt:.08,jitter:.01,audioLoss:0,bandwidth});
+  assert.equal(s.tier,2);
+  s=smartStep(s,{rtt:.8,jitter:.06,audioLoss:.2,bandwidth});
+  s=smartStep(s,{rtt:.8,jitter:.06,audioLoss:.2,bandwidth});
+  assert.equal(s.tier,3);
+ }
+});
+
+test('fresh remote-inbound RTCP detects asymmetric audio loss while local inbound is clean',()=>{
+ const make=(t,loss)=>{const a=rows(t,{recv:t*100});a.set('out-a',{id:'out-a',type:'outbound-rtp',kind:'audio'});a.set('remote-a',{id:'remote-a',type:'remote-inbound-rtp',localId:'out-a',timestamp:t,fractionLost:loss,jitter:.04,roundTripTime:.6});return a;};
+ const first=smartStats(make(1,.17));
+ assert.equal(first.outgoingAudioLoss,null);
+ const next=smartStats(make(2,.17),first.counters);
+ assert.equal(next.incomingAudioLoss,0);assert.equal(next.outgoingAudioLoss,.17);assert.equal(next.audioLoss,.17);
+ assert.equal(next.rtt,.6);
+ assert.equal(smartStats(make(2,.17),next.counters).outgoingAudioLoss,null);
+ let state={tier:0,bad:0,healthy:0};state=smartStep(state,next);state=smartStep(state,next);assert.equal(state.tier,2);
+});
