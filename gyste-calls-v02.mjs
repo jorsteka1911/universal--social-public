@@ -88,6 +88,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  function stopRing(){const wasRinging=ringTimer!==null;clearInterval(ringTimer);ringTimer=null;for(const o of ringNodes){try{o.stop();}catch{}}ringNodes.clear();if(wasRinging)try{navigator.vibrate?.(0);}catch{}}
  function ringPulse(){try{
   if(!ringing())return;
+  try{window.gystePauseForegroundRing?.();}catch{}
   if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
   if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
   const incoming=call.phase==="incoming";
