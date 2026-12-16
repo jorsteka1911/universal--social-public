@@ -26,3 +26,8 @@ Inventario de partida, 16 de diciembre de 2026. Un tema en este inventario no es
 3. Imágenes comprimidas con texto alternativo; vídeo sin carga hasta que se solicite, opción de calidad ligera cuando haya variantes y subtítulos. Verificar a 320/390 px.
 4. Separar recuentos: fotografías históricas, reconstrucciones, fotografías autorizadas, ilustraciones, demostraciones animadas, grabaciones y publicaciones de miembros reales.
 5. Favoritos, comentarios y reacciones, búsquedas, categorías, niveles, recomendaciones y progreso se incorporan por etapas. No contabilizar como implementados antes de verificar.
+
+## r127 · Demostraciones del Taller Abierto
+Ocho lecciones de cuatro talleres iniciales: ocho demostraciones ilustradas alojadas en GYSTE, siete nuevas y una existente. Subtítulos/rótulos en español; sin grabaciones de personas ni audio. Dibujo añade dos láminas SVG. La tarjeta de Inicio abre el dibujo de la taza, no el retrato de ficción. Los ejemplos de ficción siguen bajo apertura voluntaria. No cambia el recuento de cursos completos; aún faltan seguimiento del aprendizaje y ampliación del temario.
+
+Verificación de regresión: `node --test tests/*.test.mjs`. Prueba de interfaz desde la raíz, en Linux con Playwright y Chromium instalado: `VW=390 node tests/browser/workshop-smoke.cjs` y `VW=320 node tests/browser/workshop-smoke.cjs`. El arnés utiliza Playwright y @sparticuz/chromium, a instalar solo en una copia de pruebas, no en producción. Usa cuentas y respuestas simuladas, comprueba cambio real de píxeles entre dos momentos de cada vídeo y que el MP4 no se solicite antes de abrirlo.
