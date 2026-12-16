@@ -219,7 +219,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  // ICE_MAX_RESTARTS restarts per leg (see gyste-call-reconnect-v01.mjs),
  // then the leg ends with a visible "Conexión perdida" message.
  function scheduleRecovery(c,l,supervised=false){
-  if(call!==c||c.legs.get(l.other)!==l||l.reconnect!==null||l.restartBusy||l.watchdog!==null||navigator.onLine===false||(!supervised&&!["disconnected","failed"].includes(l.pc.connectionState))||!["joining","active"].includes(c.phase))return;
+  if(call!==c||c.legs.get(l.other)!==l||l.reconnect!==null||l.restartBusy||l.watchdog!==null||navigator.onLine===false||["connected","closed"].includes(l.pc.connectionState)||(!supervised&&!["disconnected","failed"].includes(l.pc.connectionState))||!["joining","active"].includes(c.phase))return;
   const plan=planIceRecovery({selfId:uid,peerId:l.other,restarts:l.iceRestarts});
   if(plan.action==="giveup"){leaveLeg(l.other,"Conexión perdida. No se pudo reconectar.");return;}
   l.reconnect=setTimeout(()=>{
@@ -231,7 +231,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
     if(call===c&&c.legs.get(l.other)===l&&l.pc.connectionState!=="connected")armWatchdog(c,l);
    }).catch(()=>{
     l.restartBusy=false;
-    if(call===c&&c.legs.get(l.other)===l)scheduleRecovery(c,l);
+    if(call===c&&c.legs.get(l.other)===l)scheduleRecovery(c,l,true);
    });
   },plan.delayMs);
  }
@@ -451,10 +451,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    armWatchdog(c,l,25000);
    return;
   }
+  // The gate consumes one description per round. Ignore stale answers before mutating it.
+  if(p.kind==="answer"&&(uid>other||typeof p.sdp!=="string"||p.sdp.length>=65536||
+   !answerDecision({offered:l.offered,remoteSet:l.remoteSet,restartRound:l.restartRound,answerRound:p.round}).accept))return;
   if((p.kind==="offer"||p.kind==="answer"||p.kind==="ice")&&!l.gate.accept({callId:c.id,from:other,to:uid,id:typeof p.sid==="string"?p.sid:"",kind:p.kind==="ice"?"candidate":p.kind,sdp:p.sdp,candidate:p.candidate})){if(!c.gateWarned){c.gateWarned=true;say("Señal de llamada rechazada. Comprueba que los dos usáis la misma versión de Gyste.");}return;}
   if(p.kind==="ready"){l.remoteReady=true;if(l.localReady&&uid<other)await offer(c,l);}
   else if(p.kind==="offer"&&uid>other&&l.localReady&&!l.remoteSet&&typeof p.sdp==="string"&&p.sdp.length<65536){l.peerRound=Number.isInteger(p.round)?p.round:0;await remoteDesc(l,"offer",p.sdp);await l.pc.setLocalDescription(await l.pc.createAnswer());await desc(c,l,"answer",{round:l.peerRound});}
-  else if(p.kind==="answer"&&uid<other&&typeof p.sdp==="string"&&p.sdp.length<65536&&answerDecision({offered:l.offered,remoteSet:l.remoteSet,restartRound:l.restartRound,answerRound:Number.isInteger(p.round)?p.round:null}).accept){await remoteDesc(l,"answer",p.sdp);}
+  else if(p.kind==="answer"){await remoteDesc(l,"answer",p.sdp);}
   else if(p.kind==="ice"&&typeof p.candidate?.candidate==="string"&&p.candidate.candidate.startsWith("candidate:")&&p.candidate.candidate.length<2048){const x={candidate:p.candidate.candidate,sdpMid:typeof p.candidate.sdpMid==="string"?p.candidate.sdpMid.slice(0,80):null,sdpMLineIndex:Number.isInteger(p.candidate.sdpMLineIndex)?p.candidate.sdpMLineIndex:null};if(l.remoteSet)await l.pc.addIceCandidate(x).catch(()=>{});else if(l.in.length<128)l.in.push(x);}
  }
  // Mid-call block watch triggers: returning to the foreground, and
@@ -499,7 +502,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   finally{invitePollBusy=false;}
  }
  const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
- const onOnline=()=>{const c=call;if(c)for(const l of c.legs.values())scheduleRecovery(c,l);void pollInvite();};
+ const onOnline=()=>{const c=call;if(c)for(const l of c.legs.values())scheduleRecovery(c,l,l.restartRound>0);void pollInvite();};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();};document.addEventListener("pointerdown",armRing,{capture:true});
  const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();stopNodes(previewNodes);if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);window.removeEventListener("online",onOnline);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};

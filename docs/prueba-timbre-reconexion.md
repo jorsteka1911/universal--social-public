@@ -8,3 +8,5 @@ Versión candidata interna, no desplegar en producción sin validar en teléfono
 - Pruebas: `node --test tests/*.test.mjs`; `node tests/browser/call-audio-smoke.cjs` en la copia Linux de QA con sus dependencias Playwright y Chromium. Esta última mide muestras digitales Web Audio, no decibelios acústicos ni volumen físico.
 - Validación pendiente: reproducir el tono en dos Android a volumen fijo, probar aviso de sistema con app cerrada/bloqueada y una llamada entre los dos, con cambio de Wi-Fi a datos y vuelta. Probar también audio normal, videollamada y colgar durante recuperación. No pedir que se cambien permisos ni ajustes que no quieran cambiar.
 - Referencia de reproducción: https://developer.chrome.com/blog/web-audio-autoplay
+
+Revisión adicional: la supresión de duplicados no detiene la recuperación al volver Internet en estado intermedio («connecting»); una respuesta atrasada no consume la respuesta válida de la ronda actual. Ambos casos se verifican en el arnés del motor con eventos simulados. Un intento adicional en Chromium sin dispositivo ni red real quedó inconcluso (el entorno no produjo candidatos ICE): no certifica una llamada real.

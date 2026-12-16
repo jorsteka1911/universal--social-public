@@ -131,7 +131,7 @@ test('ordinary media and Academy playback never pause streams in a call', async(
 
 test('after offline, network and foreground signals share one ICE restart and watchdog',async()=>{
  const nodes=new Map(), listeners=new Map(), dl=new Map(), timers=new Map(), signals=[],saved=new Map();
- let counter=0, pc, unblock, holdRestart;
+ let counter=0, pc, unblock, holdRestart;const events={};
  function mock(k,v){saved.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
  const win={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
  const doc={hidden:false,visibilityState:'visible',body:{},addEventListener:(k,v)=>dl.set(k,v),removeEventListener:k=>dl.delete(k)};
@@ -142,6 +142,7 @@ test('after offline, network and foreground signals share one ICE restart and wa
   restartIce(){this.restarts++;}
   async createOffer(){return {sdp:'v=0'};}
   async setLocalDescription(x){this.localDescription=x;}
+  async setRemoteDescription(x){(this.answers??=[]).push(x.sdp);}
  });
  mock('MutationObserver',class{observe(){}disconnect(){}});
  mock('setInterval',()=>++counter);mock('clearInterval',()=>{});
@@ -149,7 +150,7 @@ test('after offline, network and foreground signals share one ICE restart and wa
  const run=(ms)=>{const item=[...timers].find(([,x])=>x.ms===ms);assert.ok(item,'expected timer '+ms);timers.delete(item[0]);item[1].fn();};
  const count=ms=>[...timers.values()].filter(x=>x.ms===ms).length;
  const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null,play:async()=>{}});return nodes.get(sel);},dispatchEvent(){}};
- const channel={on(){return this},subscribe(fn){fn('SUBSCRIBED');return this},async send({payload}){
+ const channel={on(_event,{event},fn){events[event]=fn;return this},subscribe(fn){fn('SUBSCRIBED');return this},async send({payload}){
   signals.push(payload.kind);if(payload.kind==='restart'&&holdRestart)await holdRestart;return 'ok';
  }};
  const db={channel:()=>channel,removeChannel:async()=>{},from(table){
@@ -169,7 +170,12 @@ test('after offline, network and foreground signals share one ICE restart and wa
   assert.equal(count(5000),0);assert.equal(signals.filter(x=>x==='restart').length,1);
   unblock();holdRestart=null;await tick();assert.equal(pc.restarts,1);assert.equal(count(5000),1);
   listeners.get('online')();assert.equal(count(5000),1,'the supervision timer is not duplicated');
-  run(5000);assert.equal(count(5000),1);run(5000);await tick();assert.equal(pc.restarts,2);
+  const answer=(round,sid)=>events["group-v2"]({payload:{id,from:peer,to:uid,kind:"answer",v:2,round,sid,sdp:"v=0 round "+round}});
+  answer(0,"old-round");await tick();assert.equal(pc.answers?.length??0,0);
+  answer(1,"current-round");await tick();assert.deepEqual(pc.answers,["v=0 round 1"]);
+  net.onLine=false;pc.connectionState='connecting';run(5000);assert.equal(count(5000),0);
+  net.onLine=true;listeners.get('online')();assert.equal(count(5000),1);
+  run(5000);await tick();assert.equal(pc.restarts,2);
   pc.connectionState='connected';pc.onconnectionstatechange();assert.equal(count(10000),0);
   ctl.dispose();assert.equal(listeners.has('online'),false);
  } finally {
