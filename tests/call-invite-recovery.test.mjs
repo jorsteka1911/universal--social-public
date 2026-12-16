@@ -57,7 +57,7 @@ test('active call remains mounted outside app across navigation, duplicate calls
  const body=element(),app=element(),host=element(),placeholder=element();body.append(app);app.append(host);
  host.querySelectorAll=()=>[{srcObject:{},play:async()=>{plays++;}}];host.querySelector=()=>null;
  const controller={busy:()=>true,dispose:()=>{disposes++;}};
- const context={document:{body,createElement:()=>element()},me:{id:uid},session:{user:{id:uid}},slot:{uid,peer,host,controller,dock:null},placeholder};
+ const context={window:{},document:{body,createElement:()=>element(),addEventListener(){}},me:{id:uid},session:{user:{id:uid}},slot:{uid,peer,host,controller,dock:null},placeholder};
  runInNewContext(html.slice(start,end)+'\ngysteCallSlot=slot;',context);
  context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);assert.equal(context.slot.dock.parent,body);assert.equal(plays,1);
  app.replaceChildren();context.gysteCallPark();assert.equal(disposes,0);assert.equal(host.parent,context.slot.dock);
@@ -97,4 +97,23 @@ test('stalled outbound camera recovered without stopping audio; disabled camera 
   for(let i=0;i<5;i++){watchdog.fn();await tick();}
   assert.equal(cameraGets,1);assert.equal(stoppedAudio,0);
  }finally{listeners.get('pagehide')?.();for(const [k,d] of old){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
+});
+
+test('ordinary media and Academy playback never pause streams in a call', async()=>{
+ const {readFileSync}=await import('node:fs');const {runInNewContext}=await import('node:vm');
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const listener=html.split('\n').find(line=>line.startsWith('document.addEventListener("play",'));
+ const academy=html.split('\n').find(line=>line.includes('document.querySelectorAll("video,audio")')&&!line.includes('addEventListener("play"'));
+ assert.ok(listener&&academy);
+ const academyPause=academy.match(/document\.querySelectorAll\("video,audio"\)\.forEach\(m=>\{[^}]+\}\);/)?.[0];
+ assert.ok(academyPause);
+ class HTMLMediaElement{constructor(srcObject){this.srcObject=srcObject;this.paused=true;}pause(){this.paused=true;}}
+ const local=new HTMLMediaElement({}),remote=new HTMLMediaElement({}),feedA=new HTMLMediaElement(null),feedB=new HTMLMediaElement(null);
+ const all=[local,remote,feedA,feedB];let play;
+ const context={HTMLMediaElement,document:{querySelectorAll:()=>all,addEventListener:(_,fn)=>{play=fn;}}};
+ runInNewContext(listener,context);
+ for(const target of all){target.paused=false;play({target});}
+ assert.deepEqual(all.map(m=>m.paused),[false,false,true,false]);
+ runInNewContext(academyPause,context);
+ assert.deepEqual(all.map(m=>m.paused),[false,false,true,true]);
 });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-12-r121-demo-static-home">
+<meta name="gyste-build" content="2026-12-16-r122">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2618,7 +2618,7 @@ function bindAcademyVideos(){
   b.onclick=()=>{
    const v=academyVideos.find(x=>x.id===b.dataset.lessonVideo);if(!v)return;
    restorePlayer();
-   document.querySelectorAll("video,audio").forEach(m=>{if(!m.paused)m.pause();});
+   document.querySelectorAll("video,audio").forEach(m=>{if(!m.srcObject&&!m.paused)m.pause();});
    const host=b.parentElement,f=document.createElement("iframe"),close=document.createElement("button");
    f.title=v.title;f.src="https://www.youtube-nocookie.com/embed/"+v.id;f.allow="encrypted-media; fullscreen; picture-in-picture";f.allowFullscreen=true;f.referrerPolicy="strict-origin-when-cross-origin";
    close.type="button";close.className="secondary";close.textContent="■ Cerrar vídeo";close.onclick=()=>restorePlayer();
@@ -4909,7 +4909,7 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r118-ring").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r122-call-stability").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
@@ -5087,7 +5087,7 @@ if(expiring){const state=navigationDraftState();const viewing=Boolean(document.f
 }
 });
 
-document.addEventListener("play",e=>{if(e.target instanceof HTMLMediaElement)document.querySelectorAll("video,audio").forEach(m=>{if(m!==e.target&&!m.paused)m.pause();});},true);
+document.addEventListener("play",e=>{if(e.target instanceof HTMLMediaElement&&!e.target.srcObject)document.querySelectorAll("video,audio").forEach(m=>{if(m!==e.target&&!m.srcObject&&!m.paused)m.pause();});},true);
 for(const event of ["play","playing","waiting","stalled","pause","ended","error","emptied","seeking"])document.addEventListener(event,observeVideoTiming,true);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaTimings=new WeakMap();else void refreshUnreadBadges();});
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
