@@ -13,11 +13,12 @@ a:focus-visible,button:focus-visible{outline:2px solid #ffdc95;outline-offset:3p
 </style></head>
 <body><header><div class="bar"><strong>GYSTE · Audio</strong><a href="/">Entrar a GYSTE</a></div></header>
 <main><h1>Prueba del timbre nuevo</h1>
-<p>Escucha una muestra de tres pulsos. No inicia una llamada, no usa el micrófono y no necesitas una cuenta.</p>
+<p>Escucha una campana de teléfono real con ritmo «rin-rin». No inicia una llamada, no usa el micrófono y no necesitas una cuenta.</p>
 <section><h2>Escuchar muestra</h2><p>Empieza con el volumen multimedia bajo y súbelo poco a poco si lo necesitas.</p>
 <div class="actions"><button type="button" id="start" disabled>Probar timbre</button><button type="button" id="stop" disabled>Detener</button></div><p id="status" role="status" class="note">Preparando el audio…</p>
 <noscript><p>Activa JavaScript para reproducir la muestra.</p></noscript></section>
-<p class="note">Esta página prueba solo el sonido con GYSTE abierto. No cambia el timbre de las llamadas reales ni el volumen de las notificaciones con la app cerrada.</p>
+<p class="note">Es la misma campana que se usa en las llamadas entrantes con el chat abierto. Con GYSTE cerrada, el sonido y el volumen del aviso los decide Android.</p>
+<p class="note">Grabación: <a href="https://commons.wikimedia.org/wiki/File:Model_500_Telephone_British_ring.ogg">CianMcCann, Model 500 Telephone British ring</a>. Extracto con nivel y ecualización ajustados, bajo la misma licencia <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</p>
 </main>
 <script type="module">
 const start=document.getElementById("start"),stop=document.getElementById("stop"),status=document.getElementById("status");
@@ -31,7 +32,7 @@ function reset(message){
  if(message)status.textContent=message;
 }
 try{
- const {playCallTone}=await import("/gyste-call-ring-v01.mjs");
+ const {preparePhoneBell,playPhoneBell}=await import("/gyste-call-bell-v01.mjs");
  if(!AC)throw Error();
  reset("Listo. Pulsa Probar timbre.");
  start.onclick=async()=>{
@@ -46,9 +47,11 @@ try{
     finally{clearTimeout(guard);}
    }
    if(mine!==turn)return;
-   if(!playCallTone(ctx,nodes,true))throw Error();
-   status.textContent="Reproduciendo tres pulsos…";
-   timer=setTimeout(()=>{if(mine===turn)reset("Prueba terminada. Si suena bajo, revisa el volumen multimedia.");},1350);
+   const clip=await preparePhoneBell(ctx);
+   if(mine!==turn)return;
+   if(!playPhoneBell(ctx,nodes))throw Error();
+   status.textContent="Reproduciendo el timbre de teléfono…";
+   timer=setTimeout(()=>{if(mine===turn)reset("Prueba terminada. Si suena bajo, revisa el volumen multimedia.");},clip.duration*1000+120);
   }catch{if(mine===turn)reset("No se pudo reproducir. Revisa la salida de audio y vuelve a pulsar.");}
  };
  stop.onclick=()=>reset("Prueba detenida.");

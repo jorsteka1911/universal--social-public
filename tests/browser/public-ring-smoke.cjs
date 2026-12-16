@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");const fs=require("node:fs");const htt
  const portable=(await import("@sparticuz/chromium")).default;
  const browser=await chromium.launch({executablePath:await portable.executablePath(),args:portable.args,headless:true});
  const server=http.createServer((req,res)=>{
-  const files={"/prueba-timbre.html":"text/html","/gyste-call-ring-v01.mjs":"text/javascript"};
+  const files={"/prueba-timbre.html":"text/html","/gyste-call-bell-v01.mjs":"text/javascript","/audio-gyste/timbre-telefonico.mp3":"audio/mpeg"};
   if(!files[req.url]){res.writeHead(404);return res.end();}
   res.writeHead(200,{"content-type":files[req.url]});res.end(fs.readFileSync(req.url.slice(1)));
  });
@@ -16,7 +16,7 @@ const assert=require("node:assert/strict");const fs=require("node:fs");const htt
     window.toneStarts=0;window.toneEnds=0;
     const AC=AudioContext;
     window.AudioContext=class extends AC{
-     createOscillator(){const osc=super.createOscillator(),start=osc.start.bind(osc);
+     createBufferSource(){const osc=super.createBufferSource(),start=osc.start.bind(osc);
       osc.start=(...args)=>{window.toneStarts++;return start(...args);};osc.addEventListener("ended",()=>window.toneEnds++);return osc;
      }
     };
@@ -26,13 +26,13 @@ const assert=require("node:assert/strict");const fs=require("node:fs");const htt
    await page.getByText("Listo. Pulsa Probar timbre.",{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.toneStarts),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await start.tap();await page.waitForFunction(()=>window.toneStarts===6);
+   await start.tap();await page.waitForFunction(()=>window.toneStarts===1);
    await page.getByText("Prueba terminada.",{exact:false}).waitFor();
-   assert.equal(await page.evaluate(()=>window.toneEnds),6);
-   await start.tap();await page.waitForFunction(()=>window.toneStarts===12);
-   await stop.tap();await page.waitForFunction(()=>window.toneEnds===12);
+   assert.equal(await page.evaluate(()=>window.toneEnds),1);
+   await start.tap();await page.waitForFunction(()=>window.toneStarts===2);
+   await stop.tap();await page.waitForFunction(()=>window.toneEnds===2);
    assert.ok(await start.isEnabled());assert.ok(await stop.isDisabled());assert.deepEqual(errors,[]);
-   console.log(width+" px: no autoplay, two deliberate plays, exactly three pulses each and manual stop.");
+   console.log(width+" px: no autoplay, two deliberate plays, real bell decoded and manual stop.");
    await page.close();
   }
  }finally{await browser.close();server.close();}
