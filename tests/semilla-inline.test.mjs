@@ -94,3 +94,24 @@ test('Memoria del Mundo identifies the archival image separately from generated 
  assert.equal(f.subarray(8,12).toString(),'WEBP');
  assert.ok(f.length<80000);
 });
+
+test('all eight workshop lessons have unique small local MP4s, and both drawing lessons have diagrams',async()=>{
+ const {starterCourses,workshopVideoPath}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const lessons=starterCourses.flatMap(c=>c.lessons);
+ assert.equal(lessons.length,8);
+ assert.equal(new Set(lessons.map(l=>l.demo)).size,8);
+ for(const l of lessons){
+  const media=workshopVideoPath(l.demo);
+  assert.match(media,/^\/taller-gyste\/[a-z-]+\.mp4$/);
+  const bytes=await readFile(new URL('..'+media,import.meta.url));
+  assert.equal(bytes.subarray(4,8).toString(),'ftyp');
+  assert.ok(bytes.length<120000);
+  assert.ok(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'));
+  if(l.demo.startsWith('dibujo-')){
+   const svg=await readFile(new URL('..'+media.replace('.mp4','.svg'),import.meta.url),'utf8');
+   assert.match(svg,/<svg\b/);assert.doesNotMatch(svg,/<script\b/i);
+  }
+ }
+ assert.equal(workshopVideoPath('../../other'),null);
+});
