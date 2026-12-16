@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0a1929"><title>Probar timbre · GYSTE</title>
+<link rel="icon" href="/gyste-icon-192.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--base:#0a1929;--panel:#10263b;--ink:#f0f7fb;--low:#bed1dc;--line:#355369;--mint:#86e6cf}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--base);line-height:1.55;font-family:system-ui,sans-serif}
+header{border-bottom:1px solid var(--line);background:#0d2032}.bar,main{max-width:680px;margin:auto;padding:16px}.bar{display:flex;justify-content:space-between;align-items:center;gap:12px}
+a{color:var(--mint)}section{background:var(--panel);padding:16px;border:1px solid var(--line);border-radius:14px;margin:12px 0}
+h1,h2{line-height:1.2}h1{font-size:clamp(1.7rem,6vw,2.4rem)}h2{font-size:1.2rem}.note{color:var(--low);font-size:.92rem}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{color:var(--ink);background:#18374b;border:1px solid #638390;border-radius:8px;min-height:44px;padding:8px 12px;font:inherit;cursor:pointer}button:disabled{opacity:.55}
+a:focus-visible,button:focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
+</style></head>
+<body><header><div class="bar"><strong>GYSTE · Audio</strong><a href="/">Entrar a GYSTE</a></div></header>
+<main><h1>Prueba del timbre nuevo</h1>
+<p>Escucha una muestra de tres pulsos. No inicia una llamada, no usa el micrófono y no necesitas una cuenta.</p>
+<section><h2>Escuchar muestra</h2><p>Empieza con el volumen multimedia bajo y súbelo poco a poco si lo necesitas.</p>
+<div class="actions"><button type="button" id="start" disabled>Probar timbre</button><button type="button" id="stop" disabled>Detener</button></div><p id="status" role="status" class="note">Preparando el audio…</p>
+<noscript><p>Activa JavaScript para reproducir la muestra.</p></noscript></section>
+<p class="note">Esta página prueba solo el sonido con GYSTE abierto. No cambia el timbre de las llamadas reales ni el volumen de las notificaciones con la app cerrada.</p>
+</main>
+<script type="module">
+const start=document.getElementById("start"),stop=document.getElementById("stop"),status=document.getElementById("status");
+const AC=window.AudioContext||window.webkitAudioContext;
+let ctx,timer,turn=0;
+const nodes=new Set();
+function reset(message){
+ turn++;clearTimeout(timer);
+ for(const osc of nodes){try{osc.stop();}catch{}}
+ nodes.clear();stop.disabled=true;start.disabled=!AC;
+ if(message)status.textContent=message;
+}
+try{
+ const {playCallTone}=await import("/gyste-call-ring-v01.mjs");
+ if(!AC)throw Error();
+ reset("Listo. Pulsa Probar timbre.");
+ start.onclick=async()=>{
+  if(start.disabled)return;
+  const mine=++turn;
+  start.disabled=true;stop.disabled=false;status.textContent="Preparando la reproducción…";
+  try{
+   if(!ctx||ctx.state==="closed")ctx=new AC();
+   if(ctx.state!=="running"){
+    let guard;
+    try{await Promise.race([ctx.resume(),new Promise((_,no)=>{guard=setTimeout(()=>no(Error()),3500);})]);}
+    finally{clearTimeout(guard);}
+   }
+   if(mine!==turn)return;
+   if(!playCallTone(ctx,nodes,true))throw Error();
+   status.textContent="Reproduciendo tres pulsos…";
+   timer=setTimeout(()=>{if(mine===turn)reset("Prueba terminada. Si suena bajo, revisa el volumen multimedia.");},1350);
+  }catch{if(mine===turn)reset("No se pudo reproducir. Revisa la salida de audio y vuelve a pulsar.");}
+ };
+ stop.onclick=()=>reset("Prueba detenida.");
+ window.addEventListener("pagehide",()=>{reset("Listo. Pulsa Probar timbre.");if(ctx&&ctx.state!=="closed")void ctx.close().catch(()=>{});});
+}catch{status.textContent="No se pudo cargar la prueba de sonido en este navegador. Reintenta recargando la página."}
+</script></body></html>
