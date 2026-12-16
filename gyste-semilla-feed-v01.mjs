@@ -1,8 +1,17 @@
 import {demoProfiles} from "./gyste-semilla-demo-v01.mjs";
+import {seedEditorialExample} from "./gyste-semilla-captions.mjs";
 const ordered=[...demoProfiles.filter(x=>x.type==="personal"),...demoProfiles.filter(x=>x.type!=="personal")];
-export const seedProfiles=Object.freeze(ordered.map((p,slot)=>Object.freeze({
- slot,name:p.name,topic:p.topic,kind:p.type,text:p.posts[0]||"",clip:slot<3?"/semilla-demo-media/clip-"+slot+".mp4":null
-})));
+export const seedProfiles=Object.freeze(ordered.map((p,slot)=>{
+ const editorial=seedEditorialExample(p.username);
+ const archive=Object.freeze([...new Set(p.posts.filter(x=>typeof x==="string"&&x.trim()))]);
+ return Object.freeze({slot,name:p.name,topic:p.topic,kind:p.type,text:editorial?.text??archive[0]??"",bio:p.bio,archive,clip:slot<3?"/semilla-demo-media/clip-"+slot+".mp4":null});
+}));
+const queryKey=x=>String(x??"").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
+export function findSeedCharacter(term,profiles=seedProfiles){
+ const q=queryKey(term);
+ if(!q||q.length>70)return null;
+ return profiles.find(p=>queryKey(p.name)===q)??profiles.find(p=>queryKey(p.name).includes(q))??profiles.find(p=>queryKey(p.topic).includes(q))??null;
+}
 const hideKey="gyste-inline-examples-hidden-v1";
 export function remainingSeedProfiles(confirmedMembers=0){
  const count=Number.isSafeInteger(confirmedMembers)&&confirmedMembers>0?Math.min(seedProfiles.length,confirmedMembers):0;
@@ -44,14 +53,45 @@ export function mountInlineSeed(host,{valid=()=>true,confirmedMembers=0,storage=
   const marker=node(doc,"small","gyste-seed-label",p.kind==="personal"?"Personaje ficticio · Retrato generado con IA":"Ejemplo editorial · Avatar ilustrado");
   identity.append(title,marker);head.append(portrait,identity);
   const text=node(doc,"p","bodytext",p.text),actions=node(doc,"div","gyste-seed-actions");
+  const caption=node(doc,"small","gyste-seed-label","Escena de ficción editorial");
+  const position=node(doc,"p","muted","Personaje "+(index+1)+" de "+profiles.length+" · "+p.topic);
+  const search=node(doc,"form","gyste-seed-search");
+  const label=node(doc,"label","","Buscar un personaje o tema");
+  const field=node(doc,"input","field");field.type="search";field.maxLength=70;field.placeholder="Nombre o tema";
+  const submit=node(doc,"button","secondary","Buscar ejemplo");submit.type="submit";
+  const status=node(doc,"p","muted");status.setAttribute("role","status");
+  label.append(field);search.append(label,submit,status);
+  search.onsubmit=e=>{e.preventDefault();const result=findSeedCharacter(field.value,profiles);if(!result){status.textContent="No hay un ejemplo con ese nombre o tema.";return;}index=profiles.indexOf(result);render();host.querySelector?.('[data-seed-profile-title]')?.focus();};
+  title.setAttribute("data-seed-profile-title","");title.tabIndex=-1;
   const next=node(doc,"button","secondary","Siguiente ejemplo");next.type="button";next.disabled=profiles.length<2;
   next.onclick=()=>{index=(index+1)%profiles.length;render();host.querySelector?.('[data-seed-next]')?.focus();};next.setAttribute("data-seed-next","");
   const hide=node(doc,"button","secondary","Ocultar ejemplos");hide.type="button";hide.onclick=()=>updateHide(true);
-  actions.append(next,hide);article.append(head,text);
+  actions.append(next,hide);article.append(head,position,caption,text);
+  const portraitView=node(doc,"details","gyste-seed-story");
+  portraitView.append(node(doc,"summary","muted","Ver retrato del personaje"));
+  portraitView.addEventListener?.("toggle",()=>{
+   if(!portraitView.open||portraitView.dataset.loaded)return;portraitView.dataset.loaded="1";
+   const face=node(doc,"div","gyste-seed-photo gyste-seed-photo-large");
+   face.style.backgroundImage=css.image;face.style.backgroundPosition=css.position;
+   face.setAttribute("role","img");face.setAttribute("aria-label",p.kind==="personal"?"Retrato ficticio creado con IA":"Avatar gráfico de ejemplo");
+   portraitView.append(face,node(doc,"p","muted",p.bio));
+  });
+  const archive=node(doc,"details","gyste-seed-story");
+  archive.append(node(doc,"summary","muted","Leer "+p.archive.length+" entradas del archivo de ficción"));
+  archive.addEventListener?.("toggle",()=>{
+   if(!archive.open||archive.dataset.loaded)return;archive.dataset.loaded="1";
+   const list=node(doc,"ol","gyste-seed-archive");
+   for(const body of p.archive)list.append(node(doc,"li","bodytext",body));
+   archive.append(list);
+  });
+  article.append(portraitView,archive);
   if(p.clip){
    const play=node(doc,"button","secondary","Ver presentación de 6 s");play.type="button";
    play.onclick=()=>{if(!valid()||!play.isConnected)return;const v=node(doc,"video","gyste-seed-video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label","Presentación animada de un personaje ficticio");v.src=p.clip;play.replaceWith(v);void v.play().catch(()=>{});};
-   article.append(play);
+   const historic=node(doc,"details","gyste-seed-story");
+   historic.append(node(doc,"summary","muted","Abrir retrato animado de archivo"),node(doc,"p","muted","Presentación ficticia de 6 segundos; no es una grabación ni una publicación de un miembro."),play);
+   historic.addEventListener?.("toggle",()=>{if(!historic.open)historic.querySelector?.("video")?.pause();});
+   article.append(historic);
   }
   const peers=seedStoryPeers(p.slot,profiles);
   if(peers.length){
@@ -64,7 +104,7 @@ export function mountInlineSeed(host,{valid=()=>true,confirmedMembers=0,storage=
    }
    article.append(story);
   }
-  article.append(actions);host.append(article);
+  article.append(actions,search);host.append(article);
  }
  render();return true;
 }

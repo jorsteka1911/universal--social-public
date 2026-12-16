@@ -76,6 +76,11 @@ const s=http.createServer((req,res)=>{
  await article.waitFor({timeout:8000});await article.scrollIntoViewIfNeeded();assert.equal(await article.locator('strong').textContent(),'Laura Duany');
  assert.match(await article.textContent(),/Personaje ficticio/);assert.equal(await p.locator('#gyste-example-disclosure').locator(article).count(),1);assert.equal(await p.locator('#gyste-demo-home-static').count(),0);
  await p.evaluate(async()=>{const image=new Image();image.src='/semilla-demo-media/retratos-0.webp';await image.decode();if(image.naturalWidth!==480)throw Error('wrong sprite');});assert.ok(!requests.some(u=>u.includes('/semilla-demo-media/')&&u.includes('.mp4')));
+ await article.getByText('Leer 3 entradas del archivo de ficción',{exact:true}).tap();
+ await article.locator('.gyste-seed-archive li').first().waitFor(); assert.equal(await article.locator('.gyste-seed-archive li').count(),3);
+ await article.getByText('Ver retrato del personaje',{exact:true}).tap();
+ await article.locator('.gyste-seed-photo-large').waitFor();
+ await article.getByText('Abrir retrato animado de archivo',{exact:true}).tap();
  await article.getByRole('button',{name:'Ver presentación de 6 s'}).tap();
  await p.waitForFunction(()=>{const v=document.querySelector('.gyste-inline-seed video');return v&&v.currentTime>0.15;},{},{timeout:7000});
  await article.getByRole('button',{name:'Siguiente ejemplo'}).tap();
@@ -83,6 +88,9 @@ const s=http.createServer((req,res)=>{
  await article.getByText('Amistades dentro de la historia',{exact:true}).click();
  await article.getByRole('button',{name:'Laura Duany',exact:true}).tap();
  assert.equal(await article.locator('strong').textContent(),'Laura Duany');
+ const input=article.getByRole('searchbox',{name:'Buscar un personaje o tema'});
+ await input.fill('Julia Ferrer');await article.getByRole('button',{name:'Buscar ejemplo'}).tap();
+ assert.equal(await article.locator('strong').textContent(),'Julia Ferrer');
  await article.getByRole('button',{name:'Ocultar ejemplos'}).tap();
  await p.reload();assert.equal(await article.count(),0);await p.getByText('Ver ejemplos de GYSTE',{exact:true}).click();
  await p.getByRole('button',{name:'Volver a mostrar ejemplos'}).tap();await article.waitFor();
@@ -127,6 +135,14 @@ const s=http.createServer((req,res)=>{
  assert.ok(!requests.some(u=>u.includes('cuero-marcapaginas.mp4')));
  await leather.getByRole('button',{name:/Ver demostración de 16 s/}).tap();
  await verifyMovingVideo(leather.locator('video'));
+ await p.getByRole('button',{name:'Más secciones',exact:true}).tap();
+ await p.locator('#quick-menu-dialog [data-tab=history]').tap();
+ for(const [title,w] of [['Paseo del Prado, La Habana, hacia 1900',800],['Malecón, La Habana, hacia 1905',820]]){
+  const card=p.locator('.archive-card').filter({hasText:title});await card.waitFor();
+  const img=card.locator('img');await img.scrollIntoViewIfNeeded();
+  assert.equal(await img.evaluate(async el=>{await el.decode();return el.naturalWidth;}),w);
+  assert.ok((await img.getAttribute('src')).startsWith('/galeria-gyste/'));
+ }
  await p.locator('.mobile-nav [data-tab=feed]').tap();
  const science=p.getByRole('link',{name:'Leer: agua de mar e isotonicidad'});
  await science.waitFor();await science.tap();
