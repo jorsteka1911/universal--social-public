@@ -20,7 +20,7 @@ test('local hide preferences persist and removed mounts are never painted',()=>{
  assert.equal(mountInlineSeed(host,{storage,valid:()=>false}),false);assert.equal(host.children.length,0);
  assert.equal(mountInlineSeed(host,{storage}),true);assert.equal(host.children[0].tag,'article');
  assert.match(host.children[0].children[0].children[1].children[1].textContent,/Personaje ficticio/);
- host.children[0].children.at(-1).children[1].onclick();assert.match(host.children[0].textContent,/Volver a mostrar/);
+ host.children[0].children.find(n=>n.className==="gyste-seed-actions").children.find(n=>n.textContent==="Ocultar ejemplos").onclick();assert.match(host.children[0].textContent,/Volver a mostrar/);
  mountInlineSeed(host,{storage});assert.match(host.children[0].textContent,/Volver a mostrar/);
  host.children[0].onclick();assert.equal(host.children[0].tag,'article');
  assert.equal(mountInlineSeed(host,{storage,confirmedMembers:100}),true);assert.equal(host.children.length,0);
@@ -138,4 +138,28 @@ test('the in-app ocean article distinguishes evidence, interviews and safe inten
  }
  assert.match(html,/Diluirla reduce la concentración de sales, pero no la vuelve potable ni estéril/);
  assert.doesNotMatch(html,/<script\b|<iframe\b|<link[^>]+https?:/i);
+});
+
+test('Semilla exposes 100 distinct authored examples and keeps 278 archive entries attached to their own fictional profile',async()=>{
+ const {seedProfiles,findSeedCharacter,remainingSeedProfiles}=await import('../gyste-semilla-feed-v01.mjs');
+ assert.equal(new Set(seedProfiles.map(p=>p.text.trim())).size,100);
+ assert.equal(seedProfiles.reduce((n,p)=>n+p.archive.length,0),278);
+ assert.ok(seedProfiles.every(p=>p.archive.length>0&&p.bio&&p.topic));
+ assert.equal(findSeedCharacter('JÚLIA FÉRRER').name,'Julia Ferrer');
+ assert.equal(findSeedCharacter('no_coincide')??null,null);
+ assert.equal(findSeedCharacter('Julia Ferrer',remainingSeedProfiles(99)),null);
+});
+
+test('both recovered Havana postcards are served locally with one source each',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+ const catalog=JSON.parse(html.match(/^const historicalImages=(\[.*?\]);$/m)[1]);
+ for(const [name,source] of [['prado-1900','Habana_-_El_Prado_'],['malecon-1905','Habana_-_El_Malecon.jpg']]){
+  const path='/galeria-gyste/'+name+'.webp',matches=catalog.filter(x=>x.local===path);
+  assert.equal(matches.length,1);assert.ok(matches[0].source.includes(source));
+  assert.match(matches[0].kind,/Postal fotomecánica/);
+  const bytes=await readFile(new URL('..'+path,import.meta.url));
+  assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+  assert.ok(bytes.length<85000);
+ }
 });
