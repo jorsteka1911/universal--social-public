@@ -63,7 +63,7 @@ test('outgoing waiting audio uses the same bell at reduced gain, with no synthet
   createOscillator(){throw Error("Oscillators are not the ringback");}};
  await preparePhoneBell(ctx,async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(16)}));
  const nodes=new Set();assert.equal(playPhoneBell(ctx,nodes,false),true);
- assert.equal(levelNode.gain.value,PHONE_RINGBACK_LEVEL);assert.equal(PHONE_RINGBACK_LEVEL,.4);
+ assert.equal(levelNode.gain.value,PHONE_RINGBACK_LEVEL);assert.equal(PHONE_RINGBACK_LEVEL,.75);
  source.onended();assert.equal(disconnected,2);assert.equal(nodes.size,0);
  const call=await readFile(new URL('../gyste-calls-v02.mjs',import.meta.url),'utf8');
  assert.doesNotMatch(call,/createOscillator/);
