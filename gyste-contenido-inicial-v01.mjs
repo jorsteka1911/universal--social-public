@@ -15,7 +15,7 @@ export const starterCourses=[
   {title:"Fija y decora tu mosaico",materials:"El montaje anterior, cola escolar al agua y dos colores lavables.",steps:["Pega los palitos de nuevo sobre la línea. Deja secar conforme al envase.","Convierte los puntos en dos formas simples y usa un color para cada forma.","Ponle un título y úsalo como decoración, no como salvamanteles."],check:"Los palitos no se sueltan al levantar el cartón; el patrón se lee de izquierda a derecha."}]},
  {title:"Cuero · Un marcapáginas con cordón",lessons:[
   {title:"Diseña un marcapáginas en papel",materials:"Tira de papel doblada de unos 3 × 12 cm, lápiz, regla y dos colores.",steps:["Deja 2 cm libres arriba, donde iría el agujero.","Prueba una inicial en una cara y tres símbolos en la otra.","Pruébalo en un libro dejando solo el extremo superior fuera."],check:"Puedes encontrar y sacar la tira sin que el libro abulte."},
-  {title:"Acaba el marcapáginas con un lazo",materials:"Pieza fina de cuero o cuero sintético ya recortada y perforada, y cordón corto de algodón. Si no tienes la pieza, termina con papel.",steps:["Dobla el cordón y pasa el doblez por el agujero.","Introduce sus extremos por el lazo y tira suavemente para ajustarlo.","Abre y cierra el libro con el lazo hacia fuera."],check:"El lazo no se suelta y el libro cierra sin abultarse."}]}
+  {title:"Acaba el marcapáginas con un lazo",demo:"cuero-marcapaginas",materials:"Pieza fina de cuero o cuero sintético ya recortada y perforada, y cordón corto de algodón. Si no tienes la pieza, termina con papel.",steps:["Dobla el cordón y pasa el doblez por el agujero.","Introduce sus extremos por el lazo y tira suavemente para ajustarlo.","Abre y cierra el libro con el lazo hacia fuera."],check:"El lazo no se suelta y el libro cierra sin abultarse."}]}
 ];
 function el(doc,tag,value,cls){const n=doc.createElement(tag);if(value)n.textContent=value;if(cls)n.className=cls;return n;}
 export function mountStarterEditorial(host){
@@ -38,7 +38,9 @@ export function mountStarterAcademy(host){
    const lesson=el(d,"article");lesson.setAttribute("data-taller-lesson","");
    lesson.append(el(d,"h3",l.title),el(d,"p","Materiales: "+l.materials));
    const list=el(d,"ol");list.append(...l.steps.map(x=>el(d,"li",x)));
-   lesson.append(list,el(d,"p","Comprueba: "+l.check));course.append(lesson);
+   lesson.append(list,el(d,"p","Comprueba: "+l.check));
+   if(l.demo==="cuero-marcapaginas")lesson.append(leatherLessonMedia(d));
+   course.append(lesson);
   }
   section.append(course);
  }
@@ -80,4 +82,31 @@ export function mountStarterGallery(host){
   card.append(open,caption);row.append(card);
  }
  section.append(row);host.replaceChildren(section);return true;
+}
+
+
+export const leatherAngles=[
+ ["frente","Vista frontal","Pieza ya recortada y perforada. Dobla el cordón de algodón."],
+ ["lazo","Acercamiento al agujero","Pasa el doblez por el agujero, desde el reverso al frente."],
+ ["extremos","Detalle del nudo","Pasa ambas puntas por el lazo y tira suavemente."],
+ ["reverso","Vista por detrás","Los dos ramales quedan juntos. Comprueba que el cordón no se suelte."]
+];
+function leatherLessonMedia(d){
+ const root=el(d,"details","","gyste-leather-media");root.setAttribute("data-leather-media","");
+ root.append(el(d,"summary","Ver los pasos ilustrados y el vídeo"));
+ root.addEventListener("toggle",()=>{
+  if(!root.open||root.dataset.loaded)return;root.dataset.loaded="1";
+  const grid=el(d,"div","","gyste-gallery-row");
+  for(const [name,title,step] of leatherAngles){
+   const f=el(d,"figure","","gyste-leather-figure"),img=el(d,"img");
+   img.loading="lazy";img.decoding="async";img.alt=title+": "+step;img.src="/taller-gyste/cuero-"+name+".svg";
+   const c=el(d,"figcaption");c.append(el(d,"strong",title),el(d,"small",step,"muted"));f.append(img,c);grid.append(f);
+  }
+  const b=el(d,"button","Ver demostración de 16 s","secondary");
+  b.type="button";b.onclick=()=>{
+   if(!b.isConnected)return;const v=el(d,"video","","gyste-seed-video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label","Demostración ilustrada del marcapáginas con instrucciones escritas");v.src="/taller-gyste/cuero-marcapaginas.mp4";b.replaceWith(v);void v.play().catch(()=>{});
+  };
+  root.append(grid,b);
+ });
+ return root;
 }

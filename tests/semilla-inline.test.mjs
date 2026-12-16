@@ -66,3 +66,17 @@ test('original gallery artwork is plainly labeled and stored locally',async()=>{
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
  }
 });
+
+test('the leather lesson has four original diagrams and a local MP4',async()=>{
+ const {leatherAngles,starterCourses}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFileSync}=await import('node:fs');
+ assert.equal(leatherAngles.length,4);
+ assert.equal(starterCourses.flatMap(c=>c.lessons).filter(l=>l.demo==='cuero-marcapaginas').length,1);
+ for(const [name,view,step] of leatherAngles){
+  assert.ok(view&&step);
+  const bytes=readFileSync(new URL('../taller-gyste/cuero-'+name+'.svg',import.meta.url),'utf8');
+  assert.match(bytes,/<svg\b/);assert.doesNotMatch(bytes,/<script\b/i);
+ }
+ const clip=readFileSync(new URL('../taller-gyste/cuero-marcapaginas.mp4',import.meta.url));
+ assert.equal(clip.subarray(4,8).toString(),'ftyp');
+});
