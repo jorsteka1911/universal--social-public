@@ -31,7 +31,7 @@ const fixture=`
 (async()=>{
 const s=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://127.0.0.1');const name=u.pathname==='/'?(process.env.APP_HTML||'index.html'):u.pathname.slice(1);
- if(!/^(?:semilla-demo-media\/|galeria-gyste\/|taller-gyste\/)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$/.test(name)||!fs.existsSync(name)){res.writeHead(404);res.end();return;}
+ if(!/^(?:semilla-demo-media\/|galeria-gyste\/|taller-gyste\/(?:dibujo-real\/)?)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$/.test(name)||!fs.existsSync(name)){res.writeHead(404);res.end();return;}
  res.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':name.endsWith('.mp4')?'video/mp4':name.endsWith('.webp')?'image/webp':name.endsWith('.svg')?'image/svg+xml':'application/octet-stream');const bytes=fs.readFileSync(name);res.setHeader('Accept-Ranges','bytes');
  const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');
  if(range){
@@ -67,10 +67,23 @@ const s=http.createServer((req,res)=>{
   });
  }
  assert.equal(await showcase.getByRole('button',{name:'Ver clip',exact:true}).count(),0);
+ async function verifyNarratedPlayer(loc){
+  const v=loc.locator('video');await v.waitFor();await v.scrollIntoViewIfNeeded();
+  await p.waitForFunction(()=>{const v=[...document.querySelectorAll('video')].find(x=>x.currentSrc.includes('/dibujo-real/'));return v?.currentTime>1.3&&v.webkitAudioDecodedByteCount>300;},{},{timeout:10000});
+  assert.ok(await v.evaluate(x=>x.controls&&x.playsInline&&!x.muted));
+  await loc.getByRole('button',{name:'Pausar',exact:true}).tap();assert.ok(await v.evaluate(x=>x.paused));
+  const volume=loc.getByRole('slider',{name:'Volumen',exact:true});
+  await volume.evaluate(node=>{node.value='.35';node.dispatchEvent(new Event('input',{bubbles:true}));});
+  assert.ok(await v.evaluate(x=>Math.abs(x.volume-.35)<.01));
+  await loc.getByRole('button',{name:'Pantalla completa',exact:true}).tap();
+  await p.waitForFunction(()=>!!document.fullscreenElement||!!document.querySelector('video')?.webkitDisplayingFullscreen,{},{timeout:3500});
+  await p.evaluate(()=>document.fullscreenElement?document.exitFullscreen():document.querySelector('video')?.webkitExitFullscreen());
+  await verifyMovingVideo(v);
+ }
  await showcase.getByRole('button',{name:/Ver vídeo de dibujo/}).tap();
- await verifyMovingVideo(showcase.locator('video'));
+ await verifyNarratedPlayer(showcase);
  await showcase.getByRole('button',{name:'Cerrar vídeo'}).tap();assert.equal(await showcase.locator('video').count(),0);
- assert.ok(!requests.some(u=>u.includes('clip-0.mp4')));
+ assert.ok(!requests.some(u=>u.includes('clip-0.mp4')||u.includes('/taller-gyste/dibujo-taza.mp4')));
  await inbox.tap();await p.getByRole('heading',{name:'Gyste Chat',exact:true}).waitFor();await p.locator('.mobile-nav [data-tab=feed]').tap();
  await p.getByText('Ver ejemplos de GYSTE',{exact:true}).click();
  await article.waitFor({timeout:8000});await article.scrollIntoViewIfNeeded();assert.equal(await article.locator('strong').textContent(),'Laura Duany');
@@ -100,13 +113,30 @@ const s=http.createServer((req,res)=>{
  assert.equal(await photo.evaluate(async el=>{await el.decode();return el.naturalWidth;}),850);
  assert.ok(await archive.getByText('La Habana Vieja, Cuba · Fotografía histórica de archivo',{exact:true}).isVisible());
  assert.ok((await archive.getByRole('link',{name:'Ficha de archivo'}).getAttribute('href')).includes('90711079'));
- await p.getByRole('button',{name:'Ver las lecciones',exact:true}).tap();await p.locator('#gyste-taller-abierto h2').waitFor();assert.equal(await p.locator('#gyste-taller-abierto [data-taller-lesson]').count(),8);await p.locator('#gyste-taller-abierto summary').first().click();assert.ok(await p.getByRole('heading',{name:'Dibuja una taza con tres formas'}).isVisible());
+ await p.getByRole('button',{name:'Ver las lecciones',exact:true}).tap();await p.locator('#gyste-taller-abierto h2').waitFor();assert.equal(await p.locator('#gyste-taller-abierto [data-taller-lesson]').count(),8);
+ const intro=p.locator('[data-gyste-real-course]');
+ assert.equal(await intro.locator('[data-real-drawing-lesson]').count(),2);
+ assert.equal(await intro.locator('video').count(),0);
+ for(const id of ['sombra','trazo']){
+  const lesson=intro.locator('[data-real-drawing-lesson="'+id+'"]');
+  if(id==='sombra')assert.ok(!requests.some(u=>u.includes('/dibujo-real/sombra.mp4')));
+  await lesson.locator('summary').first().tap();
+  const still=lesson.locator('img');await still.scrollIntoViewIfNeeded();assert.equal(await still.evaluate(async el=>{await el.decode();return el.naturalWidth;}),416);
+  await lesson.getByRole('button',{name:/Ver vídeo de la lección/}).tap();
+  await verifyNarratedPlayer(lesson);
+  await lesson.getByRole('button',{name:'Cerrar vídeo'}).tap();
+  await lesson.getByRole('checkbox',{name:'He hecho el ejercicio'}).check();
+ }
+ assert.equal(await intro.getByText('2 de 2 lecciones practicadas').count(),1);
+ await p.locator('.mobile-nav [data-tab=feed]').tap();await p.getByRole('button',{name:'Ver las lecciones',exact:true}).tap();
+ await intro.getByText('2 de 2 lecciones practicadas').waitFor();
+ const practiceGuide=p.locator('[data-gyste-practice]');await practiceGuide.locator('summary').first().tap();await practiceGuide.locator('details.lesson summary').first().tap();assert.ok(await p.getByRole('heading',{name:'Dibuja una taza con tres formas'}).isVisible());
  const titles=['dibujo-taza','dibujo-sombra','pintura-tonos','pintura-paisaje','madera-patron','madera-mosaico','cuero-diseno-papel'];
  const workshopSection=p.locator('#gyste-taller-abierto');
  assert.equal(await workshopSection.locator('video').count(),0);
  for(const title of titles){
   const ctl=workshopSection.locator('[data-workshop-demo="'+title+'"]');
-  const course=ctl.locator('xpath=ancestor::details').first();
+  const course=ctl.locator("xpath=ancestor::details[contains(concat(' ',normalize-space(@class),' '),' lesson ')][1]");
   if(!await course.evaluate(el=>el.open))await course.locator('summary').first().tap();
   if(title!=='dibujo-taza')assert.ok(!requests.some(u=>u.includes(title+'.mp4')));
   await ctl.getByRole('button',{name:/Ver demostración/}).tap();
@@ -128,7 +158,7 @@ const s=http.createServer((req,res)=>{
  await leather.getByRole('button',{name:/Ver demostración de 16 s/}).tap();
  await verifyMovingVideo(leather.locator('video'));
  assert.deepEqual(errors,[]);
- console.log('HOME + all 8 workshop demos: frame change, no early media downloads, player close, drawing diagrams, fiction gallery, archive, mock backend.');
+ console.log('HOME + two REAL narrated lessons: AAC decoded, pause, volume, fullscreen, progress. Existing 8 illustrated guides and archive retained. Mock backend.');
 
  }catch(e){console.error(e);process.exitCode=1;}finally{await b.close();s.close();}
 })();
