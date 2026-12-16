@@ -127,6 +127,17 @@ const s=http.createServer((req,res)=>{
  assert.ok(!requests.some(u=>u.includes('cuero-marcapaginas.mp4')));
  await leather.getByRole('button',{name:/Ver demostración de 16 s/}).tap();
  await verifyMovingVideo(leather.locator('video'));
+ await p.locator('.mobile-nav [data-tab=feed]').tap();
+ const science=p.getByRole('link',{name:'Leer: agua de mar e isotonicidad'});
+ await science.waitFor();await science.tap();
+ await p.waitForURL(origin+'/ciencia-mar.html');
+ assert.ok(await p.getByRole('heading',{name:'Agua de mar e isotonicidad',exact:true}).isVisible());
+ assert.ok(await p.getByText('María Teresa Ilari Valentí',{exact:true}).isVisible());
+ assert.ok(await p.getByText('Ángel Gracia',{exact:true}).isVisible());
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await p.getByRole('link',{name:'Estudios',exact:true}).tap();await p.waitForURL(origin+'/ciencia-mar.html#evidencia');
+ assert.ok(await p.getByRole('heading',{name:'Qué beneficios se han estudiado',exact:true}).isVisible());
+ await p.getByRole('link',{name:'Volver a Inicio'}).tap();await p.waitForURL(origin+'/');
  assert.deepEqual(errors,[]);
  console.log('HOME + all 8 workshop demos: frame change, no early media downloads, player close, drawing diagrams, fiction gallery, archive, mock backend.');
 
