@@ -45,3 +45,24 @@ test('example friendships are reciprocal and never reveal hidden profiles',async
  assert.ok(seedStoryPeers(0,remainingSeedProfiles(2)).every(x=>x.slot<98));
  assert.deepEqual(seedStoryPeers(99,remainingSeedProfiles(2)),[]);
 });
+
+test('Home prioritizes genuine posts and a real inbox; examples are opt-in',async()=>{
+ const {readFileSync}=await import('node:fs');const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const h=source.indexOf('id="gyste-starter-editorial"'),d=source.indexOf('id="gyste-example-disclosure"');
+ assert.ok(h>0&&d>h);
+ assert.ok(!source.includes('gysteDemoHomeStaticHTML'));
+ assert.match(source,/<button type="button" class="gyste-home-inbox" data-tab="messages">[^\n]+unreadBadge\("messages"\)/);
+ assert.match(source,/seedDetails\.addEventListener\("toggle"/);
+ assert.match(source,/if\(!seedDetails.open\|\|seedSlot.dataset.mounted/);
+});
+
+test('original gallery artwork is plainly labeled and stored locally',async()=>{
+ const {starterGallery}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFileSync}=await import('node:fs');
+ assert.equal(starterGallery.length,2);
+ for(const p of starterGallery){
+  assert.match(p.label,/IA/);assert.match(p.image,/^\/galeria-gyste\/[a-z]+\.webp$/);
+  const bytes=readFileSync(new URL('..'+p.image,import.meta.url));
+  assert.equal(bytes.subarray(8,12).toString(),'WEBP');
+ }
+});

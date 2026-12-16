@@ -44,3 +44,40 @@ export function mountStarterAcademy(host){
  }
  host.replaceChildren(section);return true;
 }
+
+export function mountStarterShowcase(host,{goLearn=()=>{}}={}){
+ if(!host?.isConnected)return false;const d=host.ownerDocument;
+ const section=el(d,"section","","gyste-home-showcase");
+ section.setAttribute("aria-label","Creaciones del Equipo GYSTE");
+ const label=el(d,"div","","gyste-home-showcase-title");
+ label.append(el(d,"small","PARA EMPEZAR","gyste-home-eyebrow"),el(d,"h2","Creaciones de GYSTE"));
+ const row=el(d,"div","","gyste-showcase-row");
+ const clip=el(d,"div","","gyste-showcase-tile");
+ clip.append(el(d,"small","VÍDEO CORTO","gyste-home-eyebrow"),el(d,"strong","Una historia en seis segundos"),el(d,"p","Retrato animado · personaje ficticio"));
+ const play=el(d,"button","Ver clip","gyste-showcase-button");play.type="button";
+ play.onclick=()=>{if(!host.isConnected)return;const v=el(d,"video","","gyste-seed-video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label","Presentación animada de un personaje ficticio");v.src="/semilla-demo-media/clip-0.mp4";section.append(v);play.disabled=true;void v.play().catch(()=>{});};
+ clip.append(play);
+ const workshop=el(d,"div","","gyste-showcase-tile");
+ workshop.append(el(d,"small","TALLER ABIERTO","gyste-home-eyebrow"),el(d,"strong","Aprende haciendo"),el(d,"p","Dibujo, pintura, madera y cuero"));
+ const learn=el(d,"button","Ver las lecciones","gyste-showcase-button");learn.type="button";learn.onclick=()=>{if(host.isConnected)goLearn();};workshop.append(learn);
+ row.append(clip,workshop);section.append(label,row);host.replaceChildren(section);return true;
+}
+
+export const starterGallery=[
+ {image:"/galeria-gyste/modelaje.webp",title:"Modelaje: azul y terracota",alt:"Modelo ficticia con ropa azul frente a una pared terracota",label:"Editorial visual · Imagen creada con IA"},
+ {image:"/galeria-gyste/ciudad.webp",title:"Así imaginamos una calle antigua",alt:"Recreación de una calle de piedra con escalones y un arco al fondo",label:"Recreación histórica · Imagen creada con IA"}
+];
+export function mountStarterGallery(host){
+ if(!host?.isConnected)return false;const d=host.ownerDocument,section=el(d,"section","","gyste-gallery");
+ section.append(el(d,"h2","Galería de GYSTE"));
+ const row=el(d,"div","","gyste-gallery-row");
+ for(const p of starterGallery){
+  const card=el(d,"figure","","gyste-gallery-card"),open=el(d,"a");
+  open.href=p.image;open.target="_blank";open.rel="noopener noreferrer";open.setAttribute("aria-label","Ampliar "+p.title);
+  const img=el(d,"img");img.loading="lazy";img.decoding="async";img.width=384;img.height=480;img.alt=p.alt;img.src=p.image;open.append(img);
+  const caption=el(d,"figcaption");
+  caption.append(el(d,"strong",p.title),el(d,"small",p.label,"muted"));
+  card.append(open,caption);row.append(card);
+ }
+ section.append(row);host.replaceChildren(section);return true;
+}
