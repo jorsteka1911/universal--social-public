@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-16-r135">
+<meta name="gyste-build" content="2026-12-16-r136">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -128,6 +128,16 @@ main.wrap{padding-top:15px;padding-bottom:22px}
 .composer-tools select,.composer-tools input{margin:5px 0 0}
 .composer-tools .field{width:100%;min-height:43px}
 .composer input[type=file]{font-size:11px;padding:10px 5px}
+.gyste-native-picker[hidden]{display:none!important}
+.gyste-attach-bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.gyste-attach-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 13px;border:1px solid var(--line);border-radius:11px;color:var(--txt);background:var(--panel);font-weight:650}
+.gyste-attach-action svg{width:20px;height:20px;color:var(--mint);flex:none}
+.home-circle-actions{display:flex;flex-wrap:wrap;gap:4px 16px}
+.home-circle-actions button{min-height:44px}
+.home-circle-rail{display:flex;gap:10px;overflow-x:auto;padding:5px 3px 8px;scroll-snap-type:x proximity}
+.home-circle-rail .shortcut{flex:0 0 76px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;scroll-snap-align:start}
+.home-circle-rail .shortcut-label{max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#home-circle-status{font-size:.84rem;margin:4px 0}
 .post{box-shadow:0 5px 16px #0002}
 .posthead{align-items:center;color:var(--muted)}
 .posthead-left{display:flex;gap:10px;align-items:center;min-width:0}
@@ -725,7 +735,7 @@ let commentCache={};
 let liked=new Set();
 let reactionMine=new Map(),savedIds=new Set(),originals=new Map(),postAuthors={},reactionTotals=new Map();
 const REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["laugh","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["fire","🔥","Genial"],["star","⭐","Estrella"]];
-let following=new Set();
+let following=new Set(),followingLoadError=false;
 let chatUser=null;
 const mediaUrlCache=new Map();
 
@@ -1758,6 +1768,7 @@ function readFollowing(uid){
 return db.from("gyste_follows").select("followed_id").eq("follower_id",uid);
 }
 function applyFollowingResult({data,error}){
+followingLoadError=!!error;
 if(!error)following=new Set((data||[]).map(x=>x.followed_id));
 else following=new Set();
 }
@@ -3432,21 +3443,44 @@ async function loadHomeStories(valid){
  }catch{if(active())status.textContent="No se pudieron cargar las historias. Puedes abrir Ver todas y reintentar.";}
 }
 function homeCircleHTML(){
- return '<section class="panel home-circle-panel" aria-label="Tu círculo"><div class="section-heading"><h2>Tu círculo</h2><button class="text-link" data-tab="explore">Buscar personas</button></div><div id="home-circle" style="display:flex;gap:12px;overflow-x:auto;padding:4px 2px 8px" aria-label="Personas que sigues"></div><p id="home-circle-status" class="muted" role="status" style="font-size:12px;margin:4px 0">Cargando tu círculo…</p></section>';
+ return '<section class="panel home-circle-panel" aria-label="Personas que sigues en Inicio"><div class="section-heading"><h2>Personas que sigues</h2></div><div class="home-circle-actions"><button type="button" class="text-link" data-filter="following">Ver sus publicaciones</button><button type="button" class="text-link" data-tab="explore">Buscar personas</button></div><div id="home-circle" class="home-circle-rail" aria-label="Perfiles que sigues"></div><p id="home-circle-status" class="muted" role="status">Cargando personas…</p><button type="button" class="secondary" id="home-circle-retry" hidden>Volver a cargar</button></section>';
 }
 async function loadHomeCircle(valid){
  const host=document.getElementById("home-circle"),status=document.getElementById("home-circle-status"),uid=me?.id;
  if(!host||!status||!uid||!valid())return;
- const active=()=>valid()&&me?.id===uid&&host.isConnected&&status.isConnected;
+ const active=()=>valid()&&me?.id===uid&&session?.user?.id===uid&&host.isConnected&&status.isConnected;
+ const retry=document.getElementById("home-circle-retry");
+ host.replaceChildren();if(retry)retry.hidden=true;
+ status.textContent="Cargando personas…";
+ function failed(){
+  if(!active())return;
+  status.textContent="No se pudo cargar la lista. Tus seguimientos no se han modificado.";
+  if(retry)retry.hidden=false;
+ }
+ if(retry)retry.onclick=async()=>{
+  if(!active()||retry.disabled)return;
+  retry.disabled=true;status.textContent="Volviendo a cargar…";
+  try{
+   if(followingLoadError){
+    const result=await readFollowing(uid);
+    if(!active())return;
+    if(result.error){failed();return;}
+    applyFollowingResult(result);
+   }
+   if(active())await loadHomeCircle(valid);
+  }catch{failed();}
+  finally{if(active())retry.disabled=false;}
+ };
  function item(person,label,action,description){
   const button=document.createElement("button");button.type="button";button.className="shortcut";
-  button.style.cssText="flex:0 0 76px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px";
+
   button.setAttribute("aria-label",description);button.title=description;
   const face=document.createElement("span");face.className="face lg";face.innerHTML=avatarContent(person);
-  const name=document.createElement("span");name.className="shortcut-label";name.textContent=label;name.style.cssText="max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+  const name=document.createElement("span");name.className="shortcut-label";name.textContent=label;
   button.append(face,name);button.onclick=action;host.append(button);
  }
  item(me,"Mi perfil",()=>goTab("profile"),"Abrir mi perfil");
+ if(followingLoadError){failed();return;}
  const ids=[...following].filter(id=>id!==uid).slice(0,24);
  if(!ids.length){status.textContent="Sigue a otras personas para añadirlas a tu círculo.";return;}
  try{
@@ -3454,8 +3488,8 @@ async function loadHomeCircle(valid){
   if(!active())return;if(error)throw error;
   const profiles=new Map((data||[]).map(p=>[p.user_id,p]));
   for(const id of ids){const person=profiles.get(id);if(!person||!following.has(id))continue;const label=person.display_name||person.username||"Miembro";item(person,label,()=>{if(!active()||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},"Enviar mensaje a "+label);}
-  status.textContent=host.children.length>1?"Toca una persona para conversar. Se muestran hasta 24 perfiles que sigues.":"No hay perfiles visibles en tu círculo.";
- }catch{if(active())status.textContent="No se pudo cargar tu círculo. Puedes seguir usando Inicio.";}
+  status.textContent=host.children.length>1?(following.size>24?"Toca para conversar. Aquí se muestran hasta 24 perfiles.":"Toca una persona para conversar."):"No se encontraron perfiles visibles.";
+ }catch{failed();}
 }
 let feedViewEpoch=0,feedPageState={key:null,page:0};
 function resetFeedPage(){feedPageState={key:null,page:0};}
@@ -3465,10 +3499,10 @@ function feedPageHTML(page,hasNext){
 function postComposerHTML(contentFirst,selectOptions){
 return `<section class="panel composer" id="composer" ${contentFirst?"hidden":""}>
 <div class="composer-heading"><div class="feed-hero"><div class="face">${avatarContent(me)}</div><div><div class="feed-hero-title">¿Qué quieres compartir?</div><div class="feed-hero-sub">Tu voz y tus conocimientos tienen un lugar aquí.</div></div></div>${contentFirst?`<button type="button" class="ghost" id="composer-close" aria-label="Ocultar editor">Cerrar</button>`:""}</div>
-<div class="row"><button type="button" class="primary" id="pick-post-photo">📷 Subir foto</button><button type="button" class="secondary" id="pick-post-video">🎥 Subir vídeo</button></div><textarea id="posttext" class="field" maxlength="5000" placeholder="Escribe un estado o comparte una experiencia…"></textarea><div class="row"><button type="button" class="secondary" id="draft-save">Guardar borrador</button><button type="button" class="secondary" id="draft-restore" hidden>Recuperar borrador</button><button type="button" class="ghost" id="draft-discard" hidden>Borrar borrador</button></div><p id="draft-status" class="muted" role="status">Opcional: guarda solo el texto en este navegador. No se publica ni se sincroniza. Evita guardarlo en dispositivos compartidos. Los archivos no se conservan.</p>
+<div class="gyste-attach-bar" role="group" aria-label="Adjuntar a la publicación"><button type="button" class="gyste-attach-action" id="pick-post-photo" aria-controls="media">${gysteIcon("photos")}<span>Foto</span></button><button type="button" class="gyste-attach-action" id="pick-post-video" aria-controls="media">${gysteIcon("videos")}<span>Vídeo</span></button></div><textarea id="posttext" class="field" maxlength="5000" placeholder="Escribe un estado o comparte una experiencia…"></textarea><div class="row"><button type="button" class="secondary" id="draft-save">Guardar borrador</button><button type="button" class="secondary" id="draft-restore" hidden>Recuperar borrador</button><button type="button" class="ghost" id="draft-discard" hidden>Borrar borrador</button></div><p id="draft-status" class="muted" role="status">Opcional: guarda solo el texto en este navegador. No se publica ni se sincroniza. Evita guardarlo en dispositivos compartidos. Los archivos no se conservan.</p>
 <div class="composer-tools">
 <label>Publicar en<select id="postspace" class="field" ${spacesReady?"":"disabled"}>${selectOptions}</select></label>
-<label>Quién puede ver esta publicación<select id="audience" class="field"><option value="public" selected>Público · Todos</option><option value="friends">Amigos (seguimiento mutuo)</option><option value="except">Todos excepto…</option><option value="selected">Personas específicas</option><option value="only_me">Solo yo</option></select></label><div id="audience-picker" hidden><label>Buscar personas<input id="audience-search" class="field" placeholder="Nombre o usuario"></label><div id="audience-chosen"></div><div id="audience-results"></div></div><label>Fotos y vídeos (hasta 10 archivos, 50 MB en total)<input id="media" class="field" type="file" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm"><span class="media-selection" id="media-selection" aria-live="polite">Puedes seleccionar varias fotos de una vez.</span></label><div id="post-preview" aria-label="Vista previa local de los archivos"></div><label>Optimización de fotos y vídeos<select id="post-optimize" class="field"><option value="auto">Automática según conexión</option><option value="original">Conservar original</option><option value="light">Ligero · ahorrar datos</option></select></label><p id="post-optimize-status" class="muted" role="status">Las fotos JPG se optimizan en el teléfono. Los vídeos cortos compatibles se pueden reducir en modo Ligero; el original se conserva si la prueba falla.</p>
+<label>Quién puede ver esta publicación<select id="audience" class="field"><option value="public" selected>Público · Todos</option><option value="friends">Amigos (seguimiento mutuo)</option><option value="except">Todos excepto…</option><option value="selected">Personas específicas</option><option value="only_me">Solo yo</option></select></label><div id="audience-picker" hidden><label>Buscar personas<input id="audience-search" class="field" placeholder="Nombre o usuario"></label><div id="audience-chosen"></div><div id="audience-results"></div></div><input id="media" class="gyste-native-picker" type="file" multiple hidden aria-label="Fotos y vídeos" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm"><p class="media-selection" id="media-selection" aria-live="polite">Hasta 10 archivos, 50 MB en total.</p><div id="post-preview" aria-label="Vista previa local de los archivos"></div><label>Optimización de fotos y vídeos<select id="post-optimize" class="field"><option value="auto">Automática según conexión</option><option value="original">Conservar original</option><option value="light">Ligero · ahorrar datos</option></select></label><p id="post-optimize-status" class="muted" role="status">Las fotos JPG se optimizan en el teléfono. Los vídeos cortos compatibles se pueden reducir en modo Ligero; el original se conserva si la prueba falla.</p>
 </div>
 <button id="compress-large-post" type="button" class="secondary full" hidden>Comprimir vídeo grande (hasta 200 MB)</button><button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
 ${!spacesReady?'<p class="muted" style="font-size:12px">Los espacios se activarán cuando apliques el archivo SQL. Los estados personales siguen funcionando.</p>':""}
@@ -3552,6 +3586,7 @@ const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter
 shell(`
 ${contentFirst?`<section class="gyste-home-heading" aria-label="Inicio de GYSTE"><div><p class="gyste-home-eyebrow">TU RED, A TU RITMO</p><h1>Inicio</h1><p class="gyste-home-sub">Comparte, descubre y mantén el contacto.</p></div><button type="button" class="gyste-home-inbox" data-tab="messages">${gysteIcon("messages")}<span>Mensajes<small>Ver quién te escribió</small></span>${unreadBadge("messages")}</button></section>`:""}
 ${contentFirst?homeStoriesHTML():""}
+${contentFirst?homeCircleHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<div id="gyste-creations-showcase"></div>':""}
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
@@ -3560,7 +3595,7 @@ ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
 <div id="feed">${communityCards[0]||""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
-${contentFirst?homeCircleHTML():""}${contentFirst?homeFollowedPagesHTML():""}
+${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
@@ -4949,7 +4984,7 @@ async function messagesView(page=0){
  if(personError){shell(`<p class="error">No se pudo cargar el perfil: ${esc(personError.message)}</p>`);return;}
  chatPeerProfile=person;
  const canCompose=chatContactAvailable(person);
- shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><label class="muted">📎 Adjuntar foto, vídeo o audio (máx. 50 MB)<input id="chatfile" class="field" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"></label><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
+ shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
  void presenceTick();
  document.getElementById("chat-open-profile").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("chat-profile-name").onclick=()=>openMemberProfile(requestedChat);
@@ -4990,7 +5025,11 @@ async function messagesView(page=0){
  }
  bindVoiceRecorder(target);
  document.getElementById("sendmsg").onsubmit=sendMessage;
- document.getElementById("chatfile").onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
+ const chatFile=document.getElementById("chatfile");
+ const pickChatFile=(accept)=>{if(valid()&&!chatFile.disabled){chatFile.accept=accept;chatFile.click();}};
+ document.getElementById("chat-pick-visual").onclick=()=>pickChatFile("image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm");
+ document.getElementById("chat-pick-audio").onclick=()=>pickChatFile("audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav");
+ chatFile.onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
  document.getElementById("block-chat").onclick=e=>blockUser(target,e.currentTarget);
  document.getElementById("chat-safety-feedback").onclick=openSafetyFeedback;
  const chatList=document.getElementById("chatlist"),reload=document.getElementById("chat-reload-files");
