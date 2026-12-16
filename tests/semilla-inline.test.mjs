@@ -122,3 +122,20 @@ test('the coastal editorial links to wave science, not a medical recommendation'
  assert.equal(editorialEntries[0].href,'https://oceanservice.noaa.gov/facts/wavesinocean.html');
  assert.doesNotMatch(JSON.stringify(editorialEntries[0]),/deshidrat|beb[aei]|isotón/i);
 });
+
+test('two progressive filmed drawing lessons have accessible text, stills, local video and credit',async()=>{
+ const {realDrawingLessons}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFile}=await import('node:fs/promises');
+ assert.deepEqual(realDrawingLessons.map(l=>l.id),['trazo','sombra']);
+ for(const lesson of realDrawingLessons){
+  assert.ok(lesson.exercise.length===3&&lesson.transcript.length>120&&lesson.alt.length>30);
+  assert.equal(new URL(lesson.source).hostname,'www.pexels.com');
+  const media=await readFile(new URL('../taller-gyste/dibujo-real/'+lesson.id+'.mp4',import.meta.url));
+  assert.equal(media.subarray(4,8).toString(),'ftyp');
+  assert.ok(media.includes('avc1')&&media.includes('mp4a'));
+  assert.ok(media.indexOf('moov')>0&&media.indexOf('moov')<media.indexOf('mdat'));
+  assert.ok(media.length<300000);
+  const still=await readFile(new URL('../taller-gyste/dibujo-real/'+lesson.id+'.webp',import.meta.url));
+  assert.equal(still.subarray(8,12).toString(),'WEBP');
+ }
+});
