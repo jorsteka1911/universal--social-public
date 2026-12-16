@@ -1,6 +1,6 @@
-export const PHONE_BELL_URL="/audio-gyste/timbre-telefonico.mp3";
+export const PHONE_BELL_URL="/audio-gyste/timbre-telefonico-r140.mp3";
 export const PHONE_BELL_REPEAT_MS=3200;
-export const PHONE_RINGBACK_LEVEL=.4;
+export const PHONE_RINGBACK_LEVEL=.75;
 const byContext=new WeakMap();
 
 // Preload only in a local AudioContext. No microphone, notifications or network call signaling.

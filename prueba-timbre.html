@@ -12,7 +12,7 @@ button{color:var(--ink);background:#18374b;border:1px solid #638390;border-radiu
 a:focus-visible,button:focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
 </style></head>
 <body><header><div class="bar"><strong>GYSTE · Audio</strong><a href="/">Entrar a GYSTE</a></div></header>
-<main><h1>Prueba del timbre nuevo</h1>
+<main><h1>Prueba de la campana con volumen reforzado</h1>
 <p>Escucha una campana de teléfono real con ritmo «rin-rin». No inicia una llamada, no usa el micrófono y no necesitas una cuenta.</p>
 <section><h2>Escuchar muestra</h2><p>Empieza con el volumen multimedia bajo y súbelo poco a poco si lo necesitas.</p>
 <div class="actions"><button type="button" id="start" disabled>Probar timbre</button><button type="button" id="stop" disabled>Detener</button></div><p id="status" role="status" class="note">Preparando el audio…</p>
@@ -32,7 +32,7 @@ function reset(message){
  if(message)status.textContent=message;
 }
 try{
- const {preparePhoneBell,playPhoneBell}=await import("/gyste-call-bell-v01.mjs");
+ const {preparePhoneBell,playPhoneBell}=await import("/gyste-call-bell-v01.mjs?v=r140");
  if(!AC)throw Error();
  reset("Listo. Pulsa Probar timbre.");
  start.onclick=async()=>{
