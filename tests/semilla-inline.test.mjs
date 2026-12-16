@@ -34,3 +34,14 @@ test('editorial and starter lessons are real static copy, outside demo identitie
  assert.ok(starterCourses.every(c=>c.lessons.every(l=>l.materials&&l.steps.length===3&&l.check)));
  assert.ok(editorialEntries.every(x=>!Object.hasOwn(x,'user_id')));
 });
+
+test('example friendships are reciprocal and never reveal hidden profiles',async()=>{
+ const {seedStoryPeers}=await import('../gyste-semilla-feed-v01.mjs');
+ for(const p of seedProfiles){
+  const peers=seedStoryPeers(p.slot);
+  assert.equal(new Set(peers.map(x=>x.slot)).size,4);
+  assert.ok(peers.every(other=>other.slot!==p.slot&&seedStoryPeers(other.slot).some(x=>x.slot===p.slot)));
+ }
+ assert.ok(seedStoryPeers(0,remainingSeedProfiles(2)).every(x=>x.slot<98));
+ assert.deepEqual(seedStoryPeers(99,remainingSeedProfiles(2)),[]);
+});

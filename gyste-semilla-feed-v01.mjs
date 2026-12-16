@@ -8,6 +8,12 @@ export function remainingSeedProfiles(confirmedMembers=0){
  const count=Number.isSafeInteger(confirmedMembers)&&confirmedMembers>0?Math.min(seedProfiles.length,confirmedMembers):0;
  return seedProfiles.slice(0,seedProfiles.length-count);
 }
+// Connections in the fictional stories only; never written to the social graph.
+export function seedStoryPeers(slot,profiles=seedProfiles){
+ if(!profiles.some(p=>p.slot===slot))return [];
+ const n=seedProfiles.length,bySlot=new Map(profiles.map(p=>[p.slot,p]));
+ return [-7,-1,1,7].map(offset=>bySlot.get((slot+n+offset)%n)).filter(Boolean);
+}
 export function seedPortraitStyle(slot){
  if(!Number.isInteger(slot)||slot<0||slot>=seedProfiles.length)return null;
  const n=slot%25;
@@ -46,6 +52,17 @@ export function mountInlineSeed(host,{valid=()=>true,confirmedMembers=0,storage=
    const play=node(doc,"button","secondary","Ver presentación de 6 s");play.type="button";
    play.onclick=()=>{if(!valid()||!play.isConnected)return;const v=node(doc,"video","gyste-seed-video");v.controls=true;v.playsInline=true;v.preload="none";v.setAttribute("aria-label","Presentación animada de un personaje ficticio");v.src=p.clip;play.replaceWith(v);void v.play().catch(()=>{});};
    article.append(play);
+  }
+  const peers=seedStoryPeers(p.slot,profiles);
+  if(peers.length){
+   const story=node(doc,"details","gyste-seed-story");
+   story.append(node(doc,"summary","muted","Amistades dentro de la historia"));
+   for(const friend of peers){
+    const link=node(doc,"button","secondary",friend.name);link.type="button";
+    link.onclick=()=>{const found=profiles.findIndex(x=>x.slot===friend.slot);if(found>=0){index=found;render();host.querySelector?.('[data-seed-next]')?.focus();}};
+    story.append(link);
+   }
+   article.append(story);
   }
   article.append(actions);host.append(article);
  }
