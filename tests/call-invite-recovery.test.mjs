@@ -11,12 +11,17 @@ test('private persisted invitation opens even when broadcast was missed; rejecte
  const old=new Map();
  function mock(k,v){old.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
  const win={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
+ let played=0,vibrations=0,signalled=0;
+ win.AudioContext=class{state="running";currentTime=1;destination={};
+  createOscillator(){return {frequency:{},connect(){},disconnect(){},start(){played++},stop(){}};}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},linearRampToValueAtTime(){}}};}
+  async close(){}};
  const doc={hidden:false,visibilityState:'visible',body:{},addEventListener:()=>{},removeEventListener:()=>{}};
- mock('window',win);mock('document',doc);mock('navigator',{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[],getVideoTracks:()=>[],getAudioTracks:()=>[]})}});
+ mock('window',win);mock('document',doc);mock('navigator',{vibrate:()=>{vibrations++;},mediaDevices:{getUserMedia:async()=>({getTracks:()=>[],getVideoTracks:()=>[],getAudioTracks:()=>[]})}});
  mock('RTCPeerConnection',class {});mock('MutationObserver',class{observe(){}disconnect(){}});
  mock('setInterval',(fn,ms)=>{const n=next++;intervals.set(n,{fn,ms});return n;});mock('clearInterval',n=>intervals.delete(n));
  const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null});return nodes.get(sel);},dispatchEvent(e){events.push(e.type);}};
- const channel={on(){return this},subscribe(fn){fn('SUBSCRIBED');return this},send:async()=> 'ok'};
+ const channel={on(){return this},subscribe(fn){fn('SUBSCRIBED');return this},send:async()=>{signalled++;return 'ok';}};
  const db={channel:()=>channel,removeChannel:async()=>{},from(table){
    if(table==='gyste_blocks')return{select(){return this},eq:async()=>({data:[]})};
    assert.equal(table,'gyste_call_invites');
@@ -28,11 +33,17 @@ test('private persisted invitation opens even when broadcast was missed; rejecte
   await tick();
   assert.equal(node('audio').disabled,false);
   assert.equal(node('accept').hidden,true);
+  await node('test-ring').onclick();
+  assert.equal(played,6);
+  assert.equal(vibrations,0);
+  assert.equal(signalled,0);
+  assert.match(node('status').textContent,/Prueba de timbre/);
   row={call_id:id,caller_id:peer,recipient_id:uid,video:true,status:'pending',expires_at:new Date(Date.now()+30000).toISOString()};
   const poll=[...intervals.values()].find(x=>x.ms===4000);assert.ok(poll);
   poll.fn();await tick();await tick();
   assert.equal(node('accept').hidden,false);
   assert.match(node('status').textContent,/Videollamada entrante/);
+  assert.equal(played,12);assert.ok(vibrations>0);assert.equal(node('test-ring').disabled,true);
   node('diag').onclick();await tick();
   assert.match(node('diagout').textContent,/Invitación recibida/);
   assert.match(node('diagout').textContent,/canal conectado/);
@@ -116,4 +127,67 @@ test('ordinary media and Academy playback never pause streams in a call', async(
  assert.deepEqual(all.map(m=>m.paused),[false,false,true,false]);
  runInNewContext(academyPause,context);
  assert.deepEqual(all.map(m=>m.paused),[false,false,true,true]);
+});
+
+test('after offline, network and foreground signals share one ICE restart and watchdog',async()=>{
+ const nodes=new Map(), listeners=new Map(), dl=new Map(), timers=new Map(), signals=[],saved=new Map();
+ let counter=0, pc, unblock, holdRestart;
+ function mock(k,v){saved.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
+ const win={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
+ const doc={hidden:false,visibilityState:'visible',body:{},addEventListener:(k,v)=>dl.set(k,v),removeEventListener:k=>dl.delete(k)};
+ const net={onLine:true,mediaDevices:{getUserMedia:async()=>({getTracks:()=>[],getVideoTracks:()=>[],getAudioTracks:()=>[]})}};
+ mock('window',win);mock('document',doc);mock('navigator',net);
+ mock('RTCPeerConnection',class{constructor(){pc=this;this.connectionState='new';this.restarts=0;}
+  addTrack(){} close(){this.connectionState='closed';}
+  restartIce(){this.restarts++;}
+  async createOffer(){return {sdp:'v=0'};}
+  async setLocalDescription(x){this.localDescription=x;}
+ });
+ mock('MutationObserver',class{observe(){}disconnect(){}});
+ mock('setInterval',()=>++counter);mock('clearInterval',()=>{});
+ mock('setTimeout',(fn,ms)=>{const n=++counter;timers.set(n,{fn,ms});return n;});mock('clearTimeout',n=>timers.delete(n));
+ const run=(ms)=>{const item=[...timers].find(([,x])=>x.ms===ms);assert.ok(item,'expected timer '+ms);timers.delete(item[0]);item[1].fn();};
+ const count=ms=>[...timers.values()].filter(x=>x.ms===ms).length;
+ const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null,play:async()=>{}});return nodes.get(sel);},dispatchEvent(){}};
+ const channel={on(){return this},subscribe(fn){fn('SUBSCRIBED');return this},async send({payload}){
+  signals.push(payload.kind);if(payload.kind==='restart'&&holdRestart)await holdRestart;return 'ok';
+ }};
+ const db={channel:()=>channel,removeChannel:async()=>{},from(table){
+   if(table==='gyste_blocks')return{select(){return this},eq:async()=>({data:[]})};
+   return{select(){return this},eq(){return this},gt(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null,error:null})};
+ }};
+ let ctl;
+ try{
+  ctl=mountGysteGroupCalls({db,host,uid,peer,valid:()=>true,externalInvite:{id,from:peer,expiresAt:Date.now()+45000,status:'pending',video:false}});
+  await nodes.get('[data-call-accept]').onclick();
+  pc.connectionState='connected';pc.onconnectionstatechange();
+  listeners.get('online')();assert.equal(count(2500),0);
+  net.onLine=false;pc.connectionState='disconnected';pc.onconnectionstatechange();assert.equal(count(2500),0);
+  net.onLine=true;listeners.get('online')();listeners.get('online')();dl.get('visibilitychange')();assert.equal(count(2500),1);
+  holdRestart=new Promise(r=>{unblock=r;});run(2500);await tick();
+  listeners.get('online')();pc.onconnectionstatechange();dl.get('visibilitychange')();
+  assert.equal(count(5000),0);assert.equal(signals.filter(x=>x==='restart').length,1);
+  unblock();holdRestart=null;await tick();assert.equal(pc.restarts,1);assert.equal(count(5000),1);
+  listeners.get('online')();assert.equal(count(5000),1,'the supervision timer is not duplicated');
+  run(5000);assert.equal(count(5000),1);run(5000);await tick();assert.equal(pc.restarts,2);
+  pc.connectionState='connected';pc.onconnectionstatechange();assert.equal(count(10000),0);
+  ctl.dispose();assert.equal(listeners.has('online'),false);
+ } finally {
+  ctl?.dispose();
+  for(const [k,d] of saved)d?Object.defineProperty(globalThis,k,d):delete globalThis[k];
+ }
+});
+
+test('same bounded three-pulse audio serves incoming calls and the user test',async()=>{
+ const {playCallTone,RING_REPEAT_MS}=await import('../gyste-call-ring-v01.mjs');
+ const starts=[],stops=[],levels=[],nodes=new Set();
+ const ctx={state:'running',currentTime:3,destination:{},createOscillator(){return {frequency:{},connect(){},disconnect(){},start(t){starts.push(t)},stop(t){stops.push(t)}};},createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime:(v)=>levels.push(v),linearRampToValueAtTime(){}}};}};
+ assert.equal(playCallTone(ctx,nodes,true),true);
+ assert.equal(nodes.size,6);assert.deepEqual(starts.map(x=>Math.round(x*100)),[300,300,342,342,384,384]);
+ assert.ok(Math.abs(levels.reduce((sum,v)=>sum+v,0)/3-.94)<1e-10);
+ assert.ok(Math.max(...stops)<3+RING_REPEAT_MS/1000);
+ assert.equal(playCallTone(ctx,nodes,true),false);
+ for(const osc of nodes)osc.onended();
+ assert.equal(nodes.size,0);
+ ctx.state='suspended';assert.equal(playCallTone(ctx,nodes,true),false);
 });
