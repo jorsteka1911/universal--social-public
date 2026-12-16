@@ -1,5 +1,5 @@
 export const editorialEntries=[
- {topic:"Ciencia del océano",title:"¿Cómo nacen las olas del mar?",body:"El viento empuja la superficie y le transmite energía al agua. Esa energía puede viajar por el océano mucho después de que la ola salga de la zona donde se formó. ¿En qué playa te gusta observar el oleaje?",source:"NOAA",href:"https://oceanservice.noaa.gov/facts/wavesinocean.html"},
+ {topic:"Ciencia del océano",title:"¿Cómo nacen las olas del mar?",body:"El viento empuja la superficie y le transmite energía al agua. Esa energía puede viajar por el océano mucho después de que la ola salga de la zona donde se formó. ¿En qué playa te gusta observar el oleaje?",source:"NOAA",href:"https://oceanservice.noaa.gov/facts/wavesinocean.html",readMore:"/ciencia-mar.html",readLabel:"Leer: agua de mar e isotonicidad"},
  {topic:"Calistenia desde cero",title:"Fuerza sin saltos: sentarse y levantarse",body:"Usa una silla firme, sin ruedas. Con los pies apoyados, levántate despacio y vuelve a sentarte con control. Empieza con pocas repeticiones, sin forzarte. ¿Qué movimiento te gustaría aprender después?",source:"NHS",href:"https://www.nhs.uk/live-well/exercise/strength-exercises/"},
  {topic:"Espiritualidad",title:"¿Qué significa para ti el «yo superior»?",body:"Para algunas personas, los ángeles y arcángeles son figuras de su fe. Otras usan «yo superior» como una metáfora. Podemos hablar del llamado «doble cuántico» como creencia espiritual, no como hecho demostrado por la física. Para hoy: ¿qué decisión tomaría la versión más serena de ti?"}
 ];
@@ -24,6 +24,7 @@ export function mountStarterEditorial(host){
   const card=el(d,"article","","post");card.setAttribute("data-gyste-starter-editorial","");
   card.append(el(d,"small","Equipo GYSTE · "+p.topic,"muted"),el(d,"h3",p.title),el(d,"p",p.body,"bodytext"));
   if(p.href){const source=el(d,"a","Fuente: "+p.source);source.href=p.href;source.target="_blank";source.rel="noopener noreferrer";card.append(source);}
+  if(p.readMore){const more=el(d,"a",p.readLabel,"gyste-science-link");more.href=p.readMore;card.append(more);}
   return card;
  });
  host.replaceChildren(...fragments);return true;

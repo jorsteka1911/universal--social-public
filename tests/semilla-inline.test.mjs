@@ -122,3 +122,20 @@ test('the coastal editorial links to wave science, not a medical recommendation'
  assert.equal(editorialEntries[0].href,'https://oceanservice.noaa.gov/facts/wavesinocean.html');
  assert.doesNotMatch(JSON.stringify(editorialEntries[0]),/deshidrat|beb[aei]|isotón/i);
 });
+
+test('the in-app ocean article distinguishes evidence, interviews and safe intended uses',async()=>{
+ const {editorialEntries}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {readFile}=await import('node:fs/promises');
+ const path=editorialEntries[0].readMore;
+ assert.equal(path,'/ciencia-mar.html');
+ const html=await readFile(new URL('..'+path,import.meta.url),'utf8');
+ for(const id of ['diferencias','evidencia','historia','seguridad']){
+  assert.ok(html.includes('id="'+id+'"'));
+  assert.ok(html.includes('href="#'+id+'"'));
+ }
+ for(const source of ['PMC6449982','PMC11051008','María Teresa Ilari','Ángel Gracia','WHO','CDC']){
+  assert.ok(html.toLowerCase().includes(source.toLowerCase()),source);
+ }
+ assert.match(html,/Diluirla reduce la concentración de sales, pero no la vuelve potable ni estéril/);
+ assert.doesNotMatch(html,/<script\b|<iframe\b|<link[^>]+https?:/i);
+});
