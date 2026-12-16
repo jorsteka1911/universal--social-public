@@ -1,0 +1,6 @@
+# GYSTE · Aviso de llamada al estar en Inicio
+Candidato separado. Cuando el destinatario tiene GYSTE abierto, se consulta la última invitación de llamada pendiente y vigente bajo las reglas existentes del servidor. Se muestra un aviso in-app **Abrir llamada** sin aceptar, cambiar vista automáticamente ni pedir acceso al micrófono. Si ya hay una llamada activa o el mismo chat ya tiene motor montado, el aviso no compite con él.
+
+La lectura usa la sesión actual, coincidencia explícita de destinatario, expiración en servidor y una solicitud a la vez. No se toca Supabase ni las políticas de acceso, los avisos push, los avisos de Android, el timbre ni el protocolo. Al cambiar de sesión o salir de primer plano no se presenta la respuesta anterior. El chat comprueba de nuevo que siga pendiente. Si el usuario está escribiendo, se respeta su confirmación. Este cambio no garantiza una llamada con GYSTE cerrada.
+
+Pendiente validar en dos teléfonos: destinatario en Inicio, en otro chat, con pantalla bloqueada y con servicio push desactivado; verificar que el aviso no se duplique y que la llamada no se acepte hasta pulsar Aceptar. El aviso in-app es visual, no se modifica separadamente el audio de llamada.

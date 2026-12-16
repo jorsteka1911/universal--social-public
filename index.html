@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-16-r138">
+<meta name="gyste-build" content="2026-12-16-r139">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -144,6 +144,10 @@ main.wrap{padding-top:15px;padding-bottom:22px}
 .call-panel [data-call-end],.call-panel [data-call-reject]{border-color:#a95862;color:#ffd2d7;background:#482a37}
 .call-panel [data-call-accept]{border-color:var(--mint);color:var(--mint)}
 .call-panel button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.gyste-incoming-banner{position:fixed;bottom:calc(68px + env(safe-area-inset-bottom));left:8px;right:8px;max-width:440px;margin:auto;z-index:90;background:var(--panel);color:var(--txt);padding:13px;border:1px solid var(--mint);border-radius:14px;box-shadow:0 6px 26px #0009}
+.gyste-incoming-banner .actions{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+.gyste-incoming-banner button{min-height:44px}
+
 .post{box-shadow:0 5px 16px #0002}
 .posthead{align-items:center;color:var(--muted)}
 .posthead-left{display:flex;gap:10px;align-items:center;min-width:0}
@@ -1020,7 +1024,7 @@ if(next!=="stories")stopStoryTimer();
 if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
 if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=readHomeFeedPreference(me?.id===session?.user?.id?me?.id:null);const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
 if(next!=="messages")chatUser=null;
-tab=next;notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
+tab=next;syncGysteIncoming();notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
 }
 function revealPostComposer(focusText=false){
  const panel=document.getElementById("composer");if(!panel)return false;
@@ -5167,9 +5171,9 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
-gysteFaultScope(s?.user?.id||null);session=s;
+gysteFaultScope(s?.user?.id||null);session=s;syncGysteIncoming();
 if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
-  recoveryUserId=s.user.id;bootEpoch++;me=null;
+  recoveryUserId=s.user.id;bootEpoch++;me=null;syncGysteIncoming();
   recoveryView();
   return;
 }
@@ -5207,6 +5211,42 @@ document.addEventListener("play",e=>{if(e.target instanceof HTMLMediaElement&&!e
 for(const event of ["play","playing","waiting","stalled","pause","ended","error","emptied","seeking"])document.addEventListener(event,observeVideoTiming,true);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaTimings=new WeakMap();else void refreshUnreadBadges();});
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
+let gysteIncoming=null;
+function syncGysteIncoming(){gysteIncoming?.sync();}
+void import("/gyste-incoming-foreground.mjs").then(({createIncomingForeground,readIncomingInvite})=>{
+ let banner=null,pageOpen=true;
+ const visible=()=>pageOpen&&document.visibilityState==="visible";
+ const currentUid=()=>me?.id&&me.id===session?.user?.id&&!recoveryUserId?me.id:null;
+ gysteIncoming=createIncomingForeground({
+  context:()=>({uid:currentUid(),visible:visible(),online:navigator.onLine!==false,
+    busy:gysteCallSlot?.controller?.busy()===true,
+    excludeCaller:tab==="messages"&&gysteCallSlot?.peer===chatUser&&gysteCallSlot?.host?.isConnected?chatUser:null}),
+  read:(uid,now,signal)=>readIncomingInvite(db,uid,now,signal),
+  render:(value,open,dismiss)=>{
+   banner?.remove();banner=null;if(!value)return;
+   const box=document.createElement("aside");box.id="gyste-incoming-foreground";
+   box.className="gyste-incoming-banner";
+   const label=document.createElement("strong");label.setAttribute("role","status");label.textContent=value.video?"Videollamada entrante":"Llamada de voz entrante";
+   const actions=document.createElement("div");actions.className="actions";
+   const a=document.createElement("button"), b=document.createElement("button");
+   a.type=b.type="button";a.className="primary";b.className="secondary";a.textContent="Abrir llamada";b.textContent="Ocultar aviso";
+   a.onclick=open;b.onclick=dismiss;actions.append(a,b);box.append(label,actions);document.body.append(box);banner=box;
+  },
+  route:intent=>{
+   const uid=currentUid();
+   if(!uid||!visible()||!confirmNavigationDraft(true)||currentUid()!==uid||Date.now()>=intent.expiresAt)return false;
+   try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify(intent));}catch{return false;}
+   chatUser=intent.from;goTab("messages",null,true);return true;
+  }
+ });
+ const poll=()=>void gysteIncoming.poll();
+ setInterval(poll,8000);document.addEventListener("visibilitychange",poll);
+ window.addEventListener("online",poll);window.addEventListener("offline",syncGysteIncoming);
+ window.addEventListener("pagehide",()=>{pageOpen=false;syncGysteIncoming();});
+ window.addEventListener("pageshow",()=>{pageOpen=true;poll();});
+ poll();
+}).catch(()=>{});
+
 setInterval(()=>void gystePollNotices(),8000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gystePollNotices();});
 async function gysteFlushReceipts(){try{const reg=await navigator.serviceWorker?.getRegistration("/");const sw=reg?.active||reg?.waiting||reg?.installing;sw?.postMessage({type:"GYSTE_FLUSH_RECEIPTS"});}catch{}}
