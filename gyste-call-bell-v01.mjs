@@ -1,5 +1,6 @@
 export const PHONE_BELL_URL="/audio-gyste/timbre-telefonico.mp3";
 export const PHONE_BELL_REPEAT_MS=3200;
+export const PHONE_RINGBACK_LEVEL=.4;
 const byContext=new WeakMap();
 
 // Preload only in a local AudioContext. No microphone, notifications or network call signaling.
@@ -17,13 +18,17 @@ export function preparePhoneBell(ctx,fetchAudio=globalThis.fetch){
  }).catch(error=>{if(byContext.get(ctx)===state)byContext.delete(ctx);throw error;});
  return state.promise;
 }
-export function playPhoneBell(ctx,nodes){
+export function playPhoneBell(ctx,nodes,incoming=true){
  const buffer=ctx&&byContext.get(ctx)?.buffer;
  if(!buffer||ctx.state!=="running"||nodes.size)return false;
  const source=ctx.createBufferSource();
- source.buffer=buffer;source.connect(ctx.destination);
+ source.buffer=buffer;
+ const out=incoming?null:ctx.createGain();
+ if(out){out.gain.value=PHONE_RINGBACK_LEVEL;source.connect(out);out.connect(ctx.destination);}
+ else source.connect(ctx.destination);
  nodes.add(source);
- source.onended=()=>{nodes.delete(source);source.disconnect();};
- try{source.start();}catch(error){nodes.delete(source);source.disconnect();throw error;}
+ const cleanup=()=>{nodes.delete(source);source.disconnect();out?.disconnect();};
+ source.onended=cleanup;
+ try{source.start();}catch(error){cleanup();throw error;}
  return true;
 }

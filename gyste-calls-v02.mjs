@@ -90,24 +90,14 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(!ringing())return;
   if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
   if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
-  if(call.phase==="incoming"){
-   if(playPhoneBell(ringContext,ringNodes)||bellLoad)return;
-   const ctx=ringContext,c=call;
-   bellLoad=preparePhoneBell(ctx).then(()=>{
-    if(alive()&&call===c&&ringing()&&ringContext===ctx)playPhoneBell(ctx,ringNodes);
-   }).catch(()=>{/* la vibración sigue disponible; no vuelve al pitido */}).finally(()=>{bellLoad=null;});
-   return;
-  }
-  const t=ringContext.currentTime;
-  // Two bright, high-RMS pulses; combined peak <= 0.94, no digital clipping.
-  for(const offset of [0,0.56])for(const [hz,type,level] of [[660,"square",0.48],[1000,"sine",0.46]]){
-   const at=t+offset,o=ringContext.createOscillator(),g=ringContext.createGain();
-   o.type=type;o.frequency.value=hz;o.connect(g);g.connect(ringContext.destination);
-   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+0.025);g.gain.setValueAtTime(level,at+0.40);g.gain.linearRampToValueAtTime(0,at+0.46);
-   ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(at);o.stop(at+0.47);
-  }
+  const incoming=call.phase==="incoming";
+  if(playPhoneBell(ringContext,ringNodes,incoming)||bellLoad)return;
+  const ctx=ringContext,c=call;
+  bellLoad=preparePhoneBell(ctx).then(()=>{
+   if(alive()&&call===c&&ringing()&&ringContext===ctx)playPhoneBell(ctx,ringNodes,call.phase==="incoming");
+  }).catch(()=>{/* la vibración sigue disponible para quien recibe */}).finally(()=>{bellLoad=null;});
  }catch{}}
- function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},call.phase==="incoming"?PHONE_BELL_REPEAT_MS:1800);}}else stopRing();}
+ function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},PHONE_BELL_REPEAT_MS);}}else stopRing();}
  function ui(){
   syncRing();
   const c=call;const busy=!!c||opening||ending;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;

@@ -18,7 +18,7 @@ test('both the live incoming engine and the public test use the credited bell mo
  const demo=await readFile(new URL('../prueba-timbre.html',import.meta.url),'utf8');
  const asset=await readFile(new URL('..'+PHONE_BELL_URL,import.meta.url));
  const attribution=await readFile(new URL('../audio-gyste/timbre-telefonico.LICENSE.txt',import.meta.url),'utf8');
- assert.match(call,/call\.phase==="incoming"[\s\S]{0,80}playPhoneBell/);
+ assert.match(call,/playPhoneBell\(ringContext,ringNodes,incoming\)/);
  assert.match(demo,/playPhoneBell\(ctx,nodes\)/);
  assert.ok(asset.length<28000&&asset.length>14000);assert.match(attribution,/CianMcCann/);
  assert.match(attribution,/creativecommons\.org\/licenses\/by-sa\/3\.0/);
@@ -52,4 +52,19 @@ test('a live incoming invitation rings the recorded asset through the currently 
   assert.equal(nodes.get("[data-call-accept]").hidden,false);
   mounted.dispose();mounted=null;assert.equal(stops,1);
  }finally{mounted?.dispose();for(const [k,d] of saved)d?Object.defineProperty(globalThis,k,d):delete globalThis[k];}
+});
+
+test('outgoing waiting audio uses the same bell at reduced gain, with no synthetic beep',async()=>{
+ const {PHONE_RINGBACK_LEVEL}=await import('../gyste-call-bell-v01.mjs');
+ let levelNode,disconnected=0;
+ const source={connect(out){levelNode=out;},disconnect(){disconnected++;},start(){}};
+ const ctx={state:"running",destination:{},decodeAudioData:async()=>({duration:2.377}),
+  createBufferSource:()=>source,createGain:()=>({gain:{value:1},connect(){},disconnect(){disconnected++;}}),
+  createOscillator(){throw Error("Oscillators are not the ringback");}};
+ await preparePhoneBell(ctx,async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(16)}));
+ const nodes=new Set();assert.equal(playPhoneBell(ctx,nodes,false),true);
+ assert.equal(levelNode.gain.value,PHONE_RINGBACK_LEVEL);assert.equal(PHONE_RINGBACK_LEVEL,.4);
+ source.onended();assert.equal(disconnected,2);assert.equal(nodes.size,0);
+ const call=await readFile(new URL('../gyste-calls-v02.mjs',import.meta.url),'utf8');
+ assert.doesNotMatch(call,/createOscillator/);
 });
