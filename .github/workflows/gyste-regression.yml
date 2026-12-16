@@ -61,3 +61,6 @@ jobs:
 
       - name: Verify recovered private call invitations
         run: node --test tests/call-invite-recovery.test.mjs
+
+      - name: Verify founder dashboard session isolation
+        run: node --test tests/founder-session.test.mjs
