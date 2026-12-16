@@ -1,3 +1,4 @@
+const MAX_CANDIDATES=5;
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export async function readIncomingInvite(db, uid, now, signal) {
@@ -5,11 +6,11 @@ export async function readIncomingInvite(db, uid, now, signal) {
     .select("call_id,caller_id,recipient_id,video,status,expires_at")
     .eq("recipient_id",uid).eq("status","pending")
     .gt("expires_at",new Date(now).toISOString())
-    .order("created_at",{ascending:false}).limit(1);
+    .order("created_at",{ascending:false}).limit(MAX_CANDIDATES);
   if(signal&&typeof query.abortSignal==="function")query=query.abortSignal(signal);
-  const {data,error}=await query.maybeSingle();
+  const {data,error}=await query;
   if(error)throw error;
-  return data;
+  return Array.isArray(data)?data:[];
 }
 
 export function createIncomingForeground({read,render,route,context,now=Date.now,
@@ -45,16 +46,19 @@ export function createIncomingForeground({read,render,route,context,now=Date.now
     const controller=new AbortController();inflight=controller;
     const owner=uid,version=epoch;
     try{
-      const data=await read(owner,now(),controller.signal);
+      const rows=await read(owner,now(),controller.signal);
       const latest=sync();
       if(controller.signal.aborted||uid!==owner||epoch!==version||
         !latest.visible||!latest.online||latest.busy)return;
-      const time=now(),expiresAt=Date.parse(data?.expires_at??"");
+      const time=now();
       for(const [id,expiry] of dismissed)if(expiry<=time)dismissed.delete(id);
-      if(!data||data.recipient_id!==owner||data.status!=="pending"||
-        !UUID.test(data.call_id??"")||!UUID.test(data.caller_id??"")||
-        data.caller_id===owner||data.caller_id===latest.excludeCaller||
-        typeof data.video!=="boolean"||!(expiresAt>time)||dismissed.has(data.call_id)){show(null);return;}
+      const data=(Array.isArray(rows)?rows:[]).slice(0,MAX_CANDIDATES).find(row=>
+        row&&row.recipient_id===owner&&row.status==="pending"&&
+        UUID.test(row.call_id??"")&&UUID.test(row.caller_id??"")&&
+        row.caller_id!==owner&&row.caller_id!==latest.excludeCaller&&
+        typeof row.video==="boolean"&&Date.parse(row.expires_at??"")>time&&!dismissed.has(row.call_id));
+      if(!data){show(null);return;}
+      const expiresAt=Date.parse(data.expires_at);
       if(active?.callId===data.call_id)return;
       show(Object.freeze({callId:data.call_id,from:data.caller_id,video:data.video,expiresAt,
         accept:false,reject:false}));
