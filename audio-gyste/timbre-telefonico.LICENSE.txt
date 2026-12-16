@@ -1,0 +1,6 @@
+Timbre telefónico GYSTE — grabación de campana mecánica de teléfono
+Original: “Model 500 Telephone British ring.ogg”, © CianMcCann.
+Fuente: https://commons.wikimedia.org/wiki/File:Model_500_Telephone_British_ring.ogg
+Original SHA-1: f1baddd95a56fd6c072bbfe6c72f8b0beaddd62d
+Cambios: recorte y repetición para cadencia de doble campanada, filtrado, normalización, formato MP3 mono.
+Licencia de esta adaptación: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0), https://creativecommons.org/licenses/by-sa/3.0/.

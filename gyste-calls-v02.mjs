@@ -1,4 +1,5 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. No TURN. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
+import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs';
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {createCallSignalGate} from './gyste-call-signal-gate.mjs';
 import {planIceRecovery,nextFacing,summarizeStats,diagLines,supervisionDelayMs,planWatchdog,createOperationLock,inviteDeadline,inviteRemainingMs,answerDecision,externalInviteDecision} from './gyste-call-reconnect-v01.mjs';
@@ -76,7 +77,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(blockTimer)return;
   blockTimer=setInterval(()=>{if(call!==c){clearInterval(blockTimer);blockTimer=null;return;}void checkBlockedLegs(c);},BLOCK_WATCH_INTERVAL_MS);
  }
- let ringContext=null,ringTimer=null,ringNodes=new Set();
+ let ringContext=null,ringTimer=null,ringNodes=new Set(),bellLoad=null;
  const ringing=()=>call?.phase==="incoming"||(call?.phase==="outgoing"&&!!call.stream);
  function unlockRing(){try{
   const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
@@ -89,16 +90,24 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(!ringing())return;
   if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
   if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
-  const incoming=call.phase==="incoming",t=ringContext.currentTime;
+  if(call.phase==="incoming"){
+   if(playPhoneBell(ringContext,ringNodes)||bellLoad)return;
+   const ctx=ringContext,c=call;
+   bellLoad=preparePhoneBell(ctx).then(()=>{
+    if(alive()&&call===c&&ringing()&&ringContext===ctx)playPhoneBell(ctx,ringNodes);
+   }).catch(()=>{/* la vibración sigue disponible; no vuelve al pitido */}).finally(()=>{bellLoad=null;});
+   return;
+  }
+  const t=ringContext.currentTime;
   // Two bright, high-RMS pulses; combined peak <= 0.94, no digital clipping.
-  for(const offset of [0,0.56])for(const [hz,type,level] of (incoming?[[960,"square",0.48],[1440,"sine",0.46]]:[[660,"square",0.48],[1000,"sine",0.46]])){
+  for(const offset of [0,0.56])for(const [hz,type,level] of [[660,"square",0.48],[1000,"sine",0.46]]){
    const at=t+offset,o=ringContext.createOscillator(),g=ringContext.createGain();
    o.type=type;o.frequency.value=hz;o.connect(g);g.connect(ringContext.destination);
    g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(level,at+0.025);g.gain.setValueAtTime(level,at+0.40);g.gain.linearRampToValueAtTime(0,at+0.46);
    ringNodes.add(o);o.onended=()=>{ringNodes.delete(o);o.disconnect();g.disconnect();};o.start(at);o.stop(at+0.47);
   }
  }catch{}}
- function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},1800);}}else stopRing();}
+ function syncRing(){if(ringing()){if(ringTimer===null){unlockRing();ringPulse();ringTimer=setInterval(()=>{if(ringContext?.state!=="running")unlockRing();ringPulse();},call.phase==="incoming"?PHONE_BELL_REPEAT_MS:1800);}}else stopRing();}
  function ui(){
   syncRing();
   const c=call;const busy=!!c||opening||ending;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
@@ -488,7 +497,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  }
  const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
- const armRing=()=>{unlockRing();};document.addEventListener("pointerdown",armRing,{capture:true});
+ const armRing=()=>{unlockRing();if(ringContext)void preparePhoneBell(ringContext).catch(()=>{});};document.addEventListener("pointerdown",armRing,{capture:true});
  const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
