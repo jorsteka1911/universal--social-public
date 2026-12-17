@@ -204,7 +204,7 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
    await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,data});
   }else{
    const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"Llamada entrante";
-   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Aceptar"},{action:"reject",title:"Rechazar"}],data});
+   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Abrir llamada"},{action:"reject",title:"Rechazar"}],data});
   }
  }else{
   const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"GYSTE";
@@ -218,6 +218,20 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
   await enqueueReceipt({noticeId:data.noticeId,deviceId:p.deviceId,token:tokens.received,state:"received",uid:p.uid});
  }
 })());});
+// No force navigation: it can discard a draft. Older tabs do not respond to
+// V2, so open an ordinary call link instead of guessing they consumed it.
+function deliverCallToWindow(existing,intent){
+ return new Promise(resolve=>{
+  let channel,timer;
+  const finish=queued=>{clearTimeout(timer);channel?.port1.close();resolve(queued);};
+  try{
+   channel=new MessageChannel();
+   timer=setTimeout(()=>finish(false),700);
+   channel.port1.onmessage=e=>finish(e.data?.queued===true);
+   existing.postMessage({type:"GYSTE_CALL_INTENT_V2",call:intent},[channel.port2]);
+  }catch{finish(false);}
+ });
+}
 self.addEventListener("notificationclick",event=>{
  const data=event.notification.data||{};
  event.notification.close();
@@ -240,20 +254,21 @@ self.addEventListener("notificationclick",event=>{
   // Verificación de cuenta (ERROR 007): si la cuenta activa ya no es
   // la del aviso, el destino concreto NO se abre: se va a avisos.
   const dest=sameAccount&&data.dest?data.dest:{type:"notices"};
-  const action=event.action||"";
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const existing=windows.find(c=>{try{const u=new URL(c.url);return u.origin===self.location.origin&&["/","/index.html"].includes(u.pathname);}catch{return false;}});
-  if(dest.type==="call"){
-   const intent={callId:dest.callId,from:dest.from,video:dest.video,expiresAt:dest.expiresAt,noticeId:dest.noticeId,accept:action==="accept",reject:action==="reject"};
-   if(existing){await existing.focus();existing.postMessage({type:"GYSTE_CALL_INTENT",call:intent});return;}
+  if(dest.type==="call"&&dest.expiresAt>Date.now()){
+   const intent={callId:dest.callId,from:dest.from,recipientId:data.uid,expiresAt:dest.expiresAt,reject:event.action==="reject"};
+   if(existing){
+    try{const focused=await existing.focus();if(await deliverCallToWindow(focused||existing,intent))return;}catch{}
+   }
+   if(intent.expiresAt<=Date.now())return;
    const url=new URL("/",self.location.origin);
    url.searchParams.set("llamada",intent.callId);
    url.searchParams.set("de",intent.from);
-   url.searchParams.set("video",intent.video?"1":"0");
+   url.searchParams.set("para",intent.recipientId);
+   url.searchParams.set("video",dest.video?"1":"0");
    url.searchParams.set("expira",String(intent.expiresAt));
-   if(intent.noticeId)url.searchParams.set("aviso",intent.noticeId);
-   if(intent.accept)url.searchParams.set("aceptar","1");
-   if(intent.reject)url.searchParams.set("rechazar","1");
+   // Neither an old page on the cold path nor a link can auto-answer.
    return self.clients.openWindow(url.href);
   }
   if(dest.type==="chat"){
