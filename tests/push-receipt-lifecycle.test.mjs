@@ -335,7 +335,7 @@ for(const state of ['stay','navigate','detach']){
  test(`call setup does not continue on a stale chat after the asynchronous V2 check (${state})`,async()=>{
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   const start=html.indexOf('async function gysteVerifyWarmCallInvitation('),end=html.indexOf('function gysteOpenWarmPushCall(',start);
-  const a=html.indexOf('const callOptions={db,uid,peer:target,host:callPanel'),b=html.indexOf('callPanel.addEventListener("gyste-call-start"',a);
+  const a=html.indexOf('const callOptions={db,uid,peer:target,host:callPanel'),b=html.indexOf('gysteBindInvitePersistence({db,host:callPanel',a);
   assert.ok(start>=0&&end>start&&a>=0&&b>a);
   const row=liveRow(),panel={isConnected:true};
   let active=true;
