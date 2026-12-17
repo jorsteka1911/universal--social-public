@@ -1708,6 +1708,7 @@ function beginBootReads(client,uid,readFollowing,readSpaces){
 }
 async function boot(){
 const expectedUid=session?.user?.id,epoch=++bootEpoch;
+gystePushReadyUid=null;
 let gysteNewUser102=false;
 if(!expectedUid){me=null;return authView();}
 const current=()=>epoch===bootEpoch&&session?.user?.id===expectedUid;
@@ -1748,16 +1749,18 @@ applySpacesResult(spacesResult);
 try{const activeDevice=await pushDeviceStore();if(activeDevice&&activeDevice.uid!==user.id)await pushDeviceStore(true,null);}catch{}
 if(!active())return;
 if(new URLSearchParams(location.search).get("avisos")==="1"){tab="notifications";const url=new URL(location.href);url.searchParams.delete("avisos");history.replaceState(null,"",url.href);}
-const callParams=new URLSearchParams(location.search),callIdParam=callParams.get("llamada"),callFromParam=callParams.get("de"),callExpParam=Number(callParams.get("expira"));
-if(callIdParam&&callFromParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callIdParam)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callFromParam)){
- try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:callIdParam,from:callFromParam,video:callParams.get("video")==="1",noticeId:callParams.get("aviso")||null,expiresAt:Number.isFinite(callExpParam)&&callExpParam>0?callExpParam:0,accept:callParams.get("aceptar")==="1",reject:callParams.get("rechazar")==="1"}));}catch{}
- chatUser=callFromParam;tab="messages";
- const url=new URL(location.href);["llamada","de","video","expira","aviso","aceptar","rechazar"].forEach(k=>url.searchParams.delete(k));history.replaceState(null,"",url.href);
+const callParams=new URLSearchParams(location.search);
+if(callParams.has("llamada")){
+ if(!gystePendingPushCall)gysteQueuePushCall({callId:callParams.get("llamada"),from:callParams.get("de"),recipientId:callParams.get("para"),expiresAt:Number(callParams.get("expira"))});
+ const url=new URL(location.href);["llamada","de","para","video","expira","aviso","aceptar","rechazar"].forEach(k=>url.searchParams.delete(k));history.replaceState(null,"",url.href);
 }
+gystePushReadyUid=user.id;
+const openedPushCall=await gysteRoutePushCall(true);
+if(!active())return;
 const chatParam=new URLSearchParams(location.search).get("chat");
-if(chatParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatParam)){chatUser=chatParam;tab="messages";const url=new URL(location.href);url.searchParams.delete("chat");history.replaceState(null,"",url.href);}
+if(!openedPushCall&&chatParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatParam)){chatUser=chatParam;tab="messages";const url=new URL(location.href);url.searchParams.delete("chat");history.replaceState(null,"",url.href);}
 const requestedPost=new URLSearchParams(location.search).get("post");
-if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
+if(!openedPushCall&&requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
 else if(tab==="feed"&&!sharedPostId&&!selectedSpaceId)homeFilter=readHomeFeedPreference(user.id);
 await renderTab();
  if(active()&&tab==="feed"&&!sharedPostId){
@@ -5048,14 +5051,8 @@ async function messagesView(page=0){
  const callPanel=document.getElementById("gyste-chat-calls");
  if(!gysteCallReplacePlaceholder(callPanel)){
  const callOptions={db,uid,peer:target,host:callPanel,valid:()=>me?.id===uid&&session?.user?.id===uid&&(valid()||gysteCallSlot?.host===callPanel&&gysteCallSlot.controller?.busy())};
- try{const rawIntent=sessionStorage.getItem("gyste-call-intent-v1");if(rawIntent){const intent=JSON.parse(rawIntent);if(intent&&intent.from===target&&typeof intent.callId==="string"){callOptions.externalInvite={id:intent.callId,from:intent.from,video:intent.video===true,expiresAt:Number(intent.expiresAt)||0,autoAccept:intent.accept===true,autoReject:intent.reject===true};sessionStorage.removeItem("gyste-call-intent-v1");
- // Misión 1 (ERROR 004): antes de ofrecer la llamada se consulta la
- // invitación PERSISTIDA con la sesión normal: solo se ofrece
- // aceptar si en el servidor sigue "pending" y vigente. El aviso
- // push solo trajo el identificador; la autorización es la sesión
- // más esta fila (el vale de confirmación NO autoriza llamadas).
- try{const inviteRes=await db.from("gyste_call_invites").select("status,expires_at").eq("call_id",intent.callId).eq("recipient_id",uid).maybeSingle();const inviteRow=inviteRes?.data;if(inviteRow){callOptions.externalInvite.status=inviteRow.status;const expMs=Date.parse(inviteRow.expires_at);if(Number.isFinite(expMs))callOptions.externalInvite.expiresAt=expMs;}}catch{}
- }}}catch{}
+ const externalInvite=gysteTakePushCall(uid,target);
+ if(externalInvite)callOptions.externalInvite=externalInvite;
  callPanel.addEventListener("gyste-call-start",e=>{const d=e?.detail||{};if(d.peer===target&&typeof d.id==="string")void gysteCreateCallInvite(uid,target,d);});
  // Llamadas definitivas (r107): mantener el estado de la invitación
  // persistida MEDIANTE LOS RPC del servidor: el destinatario acepta
@@ -5197,6 +5194,51 @@ async function sendMessage(e){
  // No eliminar archivos tras una respuesta incierta: podrían pertenecer a un mensaje ya registrado.
  }finally{chatSendLocks.delete(key);controls.forEach((c,i)=>c.disabled=previous[i]);button.textContent="Enviar";if(committed&&active()){input.focus({preventScroll:true});const list=document.getElementById("chatlist");if(list){list.scrollTop=list.scrollHeight;requestAnimationFrame(()=>{if(active())list.scrollTop=list.scrollHeight;});}}}
 }
+const GYSTE_PUSH_CALL_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let gystePendingPushCall=null,gysteVerifiedPushCall=null,gystePushReadyUid=null,gystePushTicket=0;
+function gysteQueuePushCall(c,canReject=false){
+ const now=Date.now();
+ if(!c||typeof c.callId!=="string"||!GYSTE_PUSH_CALL_ID.test(c.callId)||typeof c.from!=="string"||!GYSTE_PUSH_CALL_ID.test(c.from)||
+    (c.recipientId!=null&&(typeof c.recipientId!=="string"||!GYSTE_PUSH_CALL_ID.test(c.recipientId)))||
+    !Number.isFinite(c.expiresAt)||c.expiresAt<=now||c.expiresAt>now+120000||
+    (c.recipientId&&session?.user?.id&&session.user.id!==c.recipientId))return false;
+ // Un solo aviso, solo en memoria; falta confirmar la fila de la sesión.
+ gystePendingPushCall={id:c.callId,from:c.from,recipientId:c.recipientId||null,expiresAt:c.expiresAt,reject:canReject&&c.reject===true,ticket:++gystePushTicket};
+ return true;
+}
+async function gysteRoutePushCall(duringBoot=false){
+ const uid=gystePushReadyUid,c=gystePendingPushCall,epoch=bootEpoch;
+ const active=()=>Boolean(uid&&bootEpoch===epoch&&gystePushReadyUid===uid&&session?.user?.id===uid&&me?.id===uid);
+ if(!c||!active())return false;
+ gystePendingPushCall=null;
+ if(c.expiresAt<=Date.now()||(c.recipientId&&uid!==c.recipientId)||c.from===uid)return false;
+ let row;
+ try{
+  const result=await db.from("gyste_call_invites").select("status,expires_at,video").eq("call_id",c.id).eq("caller_id",c.from).eq("recipient_id",uid).maybeSingle();
+  if(result?.error)return false;
+  row=result?.data;
+ }catch{return false;}
+ const expiresAt=Math.min(c.expiresAt,Date.parse(row?.expires_at));
+ if(!active()||c.ticket!==gystePushTicket||row?.status!=="pending"||typeof row.video!=="boolean"||!(expiresAt>Date.now()))return false;
+ if(c.reject){
+  try{const result=await db.rpc("gyste_call_invite_reject",{p_call_id:c.id});if(!result?.error)return false;}catch{}
+  // On rejection failure, offer the verified invite for manual action.
+  if(!active()||c.ticket!==gystePushTicket||expiresAt<=Date.now())return false;
+ }
+ if(gysteCallSlot?.controller?.busy()||(!duringBoot&&!confirmNavigationDraft(true)))return false;
+ gysteVerifiedPushCall={id:c.id,from:c.from,uid,video:row.video,expiresAt,status:"pending"};
+ chatUser=c.from;
+ if(duringBoot)tab="messages";else goTab("messages",null,true);
+ return true;
+}
+function gysteTakePushCall(uid,peer){
+ const c=gysteVerifiedPushCall;
+ if(!c)return null;
+ if(c.expiresAt<=Date.now()||c.uid!==uid){gysteVerifiedPushCall=null;return null;}
+ if(c.from!==peer)return null;
+ gysteVerifiedPushCall=null;
+ return {id:c.id,from:c.from,video:c.video,expiresAt:c.expiresAt,status:"pending",autoAccept:false,autoReject:false};
+}
 let recoveryUserId=null;
 async function start(){
 const timingStart=performance.now();
@@ -5218,9 +5260,12 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
+if(session?.user?.id&&session.user.id!==s?.user?.id){
+ gystePushReadyUid=null;gysteVerifiedPushCall=null;gystePendingPushCall=null;
+}
 gysteFaultScope(s?.user?.id||null);session=s;
 if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
-  recoveryUserId=s.user.id;bootEpoch++;me=null;
+  recoveryUserId=s.user.id;bootEpoch++;me=null;gystePushReadyUid=null;
   recoveryView();
   return;
 }
@@ -5266,7 +5311,14 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gyste
 navigator.serviceWorker?.addEventListener("message",e=>{
  if(e.data?.type==="GYSTE_OPEN_NOTICES"&&me&&session)goTab("notifications");
  if(e.data?.type==="GYSTE_OPEN_CHAT"&&me&&session&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.data.from||"")){chatUser=e.data.from;goTab("messages",null,true);}
- if(e.data?.type==="GYSTE_CALL_INTENT"&&me&&session){const c=e.data.call||{};if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.callId||"")&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.from||"")){try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:c.callId,from:c.from,video:c.video===true,noticeId:c.noticeId||null,expiresAt:Number(c.expiresAt)||0,accept:c.accept===true,reject:c.reject===true}));}catch{}chatUser=c.from;goTab("messages",null,true);}}
+ if(e.data?.type==="GYSTE_CALL_INTENT"||e.data?.type==="GYSTE_CALL_INTENT_V2"){
+  // Acknowledge queueing, not delivery, acceptance or a successful call.
+  let ownWorker=false;
+  try{const u=new URL(e.source?.scriptURL);ownWorker=u.origin===location.origin&&u.pathname==="/sw.js";}catch{}
+  const queued=gysteQueuePushCall(e.data.call,ownWorker);
+  if(e.ports?.[0]){try{e.ports[0].postMessage({queued});}catch{}}
+  if(queued)void gysteRoutePushCall();
+ }
 });
 void gysteFlushReceipts();
 window.addEventListener("pagehide",stopVoiceCapture);
