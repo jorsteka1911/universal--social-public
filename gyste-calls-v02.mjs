@@ -157,7 +157,12 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // it never hears "group-v2", so detect it and say why instead of
   // leaving the user in "Llamando…" until the 45 s timer.
   ch.on("broadcast",{event:"call"},({payload})=>{serial=serial.then(()=>{if(!payload||payload.from!==other||payload.to!==uid)return;versionNotice();if(call&&call.phase!=="active"&&(other===peer||call.legs.has(other)||call.owner===other))finish(VERSION_MSG,true);}).catch(()=>{});});
-  ch.subscribe(s=>{if(!alive()||channels.get(other)!==state)return;state.ready=s==="SUBSCRIBED";state.closed=s==="CLOSED";if(state.ready){state.settle?.(true);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l&&["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){if(state.closed)state.settle?.(false);if(call?.legs.has(other)){const l=call.legs.get(other);if(s!=="CLOSED"&&call.phase==="active"&&l.pc.connectionState==="connected"){say("Audio y vídeo conectados; recuperando señalización…");}else leaveLeg(other,"Conexión interrumpida");}}ui();});
+  ch.subscribe(s=>{if(!alive()||channels.get(other)!==state)return;state.ready=s==="SUBSCRIBED";state.closed=s==="CLOSED";if(state.ready){state.settle?.(true);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l&&["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){if(state.closed)state.settle?.(false);if(call?.legs.has(other)){const l=call.legs.get(other);if(!state.closed&&call.phase==="active"&&l.pc.connectionState==="connected"){
+     say("Audio y vídeo conectados; recuperando señalización…");
+    }else if(!state.closed&&call.phase==="active"&&["disconnected","failed"].includes(l.pc.connectionState)){
+     // Do not bypass bounded ICE recovery when both paths drop at once.
+     say("Conexión interrumpida. Reconectando…");scheduleRecovery(call,l);
+    }else leaveLeg(other,"Conexión interrumpida");}}ui();});
   return state;
  }
  // Realtime retries a transient subscription error. Never reuse a rejected
