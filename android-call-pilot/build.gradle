@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+android {
+    namespace 'app.gyste.callpilot'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.gyste.callpilot'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0-pilot'
+    }
+    sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/ringtone'))
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+tasks.register('copyGysteRingtone', Copy) {
+    from('../audio-gyste/timbre-telefonico-r140.mp3') { rename { 'gyste_ring.mp3' } }
+    from('../audio-gyste/timbre-telefonico.LICENSE.txt') { rename { 'gyste_ring_license.txt' } }
+    into(layout.buildDirectory.dir('generated/ringtone/raw'))
+}
+tasks.named('preBuild').configure { dependsOn('copyGysteRingtone') }
