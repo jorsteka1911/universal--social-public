@@ -1700,6 +1700,7 @@ function choosePendingLogout(count){
 
 // Start independent reads together, but never render them before server identity validation.
 let bootEpoch=0;
+let gysteWarmCallReadyUid=null;
 function beginBootReads(client,uid,readFollowing,readSpaces){
  const auth=Promise.resolve().then(()=>client.auth.getUser());
  const preload=Promise.all([
@@ -1711,6 +1712,7 @@ function beginBootReads(client,uid,readFollowing,readSpaces){
 }
 async function boot(){
 const expectedUid=session?.user?.id,epoch=++bootEpoch;
+gysteWarmCallReadyUid=null;
 let gysteNewUser102=false;
 if(!expectedUid){me=null;return authView();}
 const current=()=>epoch===bootEpoch&&session?.user?.id===expectedUid;
@@ -1763,6 +1765,7 @@ const requestedPost=new URLSearchParams(location.search).get("post");
 if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
 else if(tab==="feed"&&!sharedPostId&&!selectedSpaceId)homeFilter=readHomeFeedPreference(user.id);
 await renderTab();
+ if(active())gysteWarmCallReadyUid=user.id;
  if(active()&&tab==="feed"&&!sharedPostId){
   let wdone105=false,wpend105=gysteNewUser102;try{wdone105=!!localStorage.getItem("gyste-welcome-v1:"+user.id);if(!wpend105)wpend105=!!localStorage.getItem("gyste-welcome-pending-v1:"+user.id);}catch{}
   if(wpend105&&!wdone105){
@@ -5051,7 +5054,7 @@ async function messagesView(page=0){
  const callPanel=document.getElementById("gyste-chat-calls");
  if(!gysteCallReplacePlaceholder(callPanel)){
  const callOptions={db,uid,peer:target,host:callPanel,valid:()=>me?.id===uid&&session?.user?.id===uid&&(valid()||gysteCallSlot?.host===callPanel&&gysteCallSlot.controller?.busy())};
- try{const rawIntent=sessionStorage.getItem("gyste-call-intent-v1");if(rawIntent){const intent=JSON.parse(rawIntent);if(intent&&intent.from===target&&typeof intent.callId==="string"){callOptions.externalInvite={id:intent.callId,from:intent.from,video:intent.video===true,expiresAt:Number(intent.expiresAt)||0,autoAccept:intent.accept===true,autoReject:intent.reject===true};sessionStorage.removeItem("gyste-call-intent-v1");
+ try{const rawIntent=sessionStorage.getItem("gyste-call-intent-v1");if(rawIntent){const intent=JSON.parse(rawIntent);if(intent&&(!intent.uid||intent.uid===uid)&&intent.from===target&&typeof intent.callId==="string"){callOptions.externalInvite={id:intent.callId,from:intent.from,video:intent.video===true,expiresAt:Number(intent.expiresAt)||0,autoAccept:intent.accept===true,autoReject:intent.reject===true};sessionStorage.removeItem("gyste-call-intent-v1");
  // Misión 1 (ERROR 004): antes de ofrecer la llamada se consulta la
  // invitación PERSISTIDA con la sesión normal: solo se ofrece
  // aceptar si en el servidor sigue "pending" y vigente. El aviso
@@ -5221,6 +5224,7 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
+if(gysteWarmCallReadyUid!==s?.user?.id||event==="PASSWORD_RECOVERY")gysteWarmCallReadyUid=null;
 gysteFaultScope(s?.user?.id||null);session=s;
 if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
   recoveryUserId=s.user.id;bootEpoch++;me=null;
@@ -5266,7 +5270,30 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gyste
 async function gysteFlushReceipts(){try{const reg=await navigator.serviceWorker?.getRegistration("/");const sw=reg?.active||reg?.waiting||reg?.installing;sw?.postMessage({type:"GYSTE_FLUSH_RECEIPTS"});}catch{}}
 window.addEventListener("online",()=>void gysteFlushReceipts());
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)void gysteFlushReceipts();});
+// Answer only for a trusted Service Worker and the session actually rendered.
+function gysteOpenWarmPushCall(event){
+ const port=event.ports?.[0],call=event.data?.call;
+ if(!port)return;
+ const reply=state=>{try{port.postMessage({state});}catch{}finally{port.close();}};
+ try{
+  const workerURL=new URL(event.source?.scriptURL);
+  if(workerURL.origin!==location.origin||workerURL.pathname!=="/sw.js")return reply("unready");
+  const uid=session?.user?.id;
+  if(uid&&uid!==call?.recipientId)return reply("foreign");
+  const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if(!uid||gysteWarmCallReadyUid!==uid||me?.id!==uid||!id.test(call?.callId||"")||!id.test(call?.from||"")||call.from===uid||
+     !Number.isFinite(call.expiresAt)||call.expiresAt<=Date.now()||gysteCallSlot?.controller?.busy())return reply("unready");
+  const draft=navigationDraftState(true);
+  if(draft.busy||draft.text||draft.files)return reply("unready");
+  sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({uid,callId:call.callId,from:call.from,video:call.video===true,noticeId:call.noticeId||null,expiresAt:call.expiresAt,accept:call.accept===true,reject:call.reject===true}));
+  chatUser=call.from;
+  goTab("messages",null,true);
+ }catch{return reply("unready");}
+ // This says only that the client accepted navigation; not that the call connected.
+ reply("opened");
+}
 navigator.serviceWorker?.addEventListener("message",e=>{
+ if(e.data?.type==="GYSTE_CALL_INTENT_V2"){gysteOpenWarmPushCall(e);return;}
  if(e.data?.type==="GYSTE_OPEN_NOTICES"&&me&&session)goTab("notifications");
  if(e.data?.type==="GYSTE_OPEN_CHAT"&&me&&session&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.data.from||"")){chatUser=e.data.from;goTab("messages",null,true);}
  if(e.data?.type==="GYSTE_CALL_INTENT"&&me&&session){const c=e.data.call||{};if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.callId||"")&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.from||"")){try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:c.callId,from:c.from,video:c.video===true,noticeId:c.noticeId||null,expiresAt:Number(c.expiresAt)||0,accept:c.accept===true,reject:c.reject===true}));}catch{}chatUser=c.from;goTab("messages",null,true);}}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { MessageChannel } from 'node:worker_threads';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 
 const script=readFileSync(process.env.GYSTE_SW_UNDER_TEST || new URL('../sw.js',import.meta.url),'utf8');
@@ -17,7 +18,7 @@ async function reached(predicate){
  assert.fail('Timed out waiting for mocked worker');
 }
 
-function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevice={uid,deviceId,preview:false}}={}){
+function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply='opened',wait=0,activeDevice={uid,deviceId,preview:false}}={}){
  const listeners=new Map(),shown=[],posts=[],opened=[],messages=[];
  const origin="https://gyste.example";
  const stores=new Map([
@@ -44,14 +45,14 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevi
     matchAll:async ()=>{
      if(failClient==='enumerate')throw Error('window enumeration failed');
      return warm?[{url:origin+'/',focus:async()=>{if(failClient==='focus')throw Error('tab no longer open');},
-      postMessage:m=>{if(failClient==='post')throw Error('tab no longer accepts messages');messages.push(m);}}]:[];
+      postMessage:(m,ports)=>{if(failClient==='post')throw Error('tab no longer accepts messages');messages.push(m);if(!ports?.[0])return;const p=ports[0];if(warmReply)setTimeout(()=>{p.postMessage({state:warmReply});p.close();},wait);else p.close();}}]:[];
     },
     openWindow:async url=>{opened.push(url);},
    },
    registration:{
    showNotification:async (...args)=>{shown.push(args);},
   }},
-  indexedDB:{open:()=>request(()=>db)}, URL, AbortController,
+  indexedDB:{open:()=>request(()=>db)}, URL, AbortController, MessageChannel,
   setTimeout:shortTimeout?(fn,ms)=>setTimeout(fn,Math.min(ms,25)):setTimeout,clearTimeout,
   fetch:async (_url,{body,signal})=>{
    const args=JSON.parse(body);posts.push(args);return await response(args,signal);
@@ -73,6 +74,7 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevi
    dest:{type:'call',callId,from:caller,video:false,expiresAt:Date.now()+20000,noticeId:first,...destPatch},...dataPatch,
   }}}),
   retry:()=>emit('message',{data:{type:'GYSTE_FLUSH_RECEIPTS'}}),
+  changeDevice(value){stores.get('settings').set('active',value);},
   posts,shown,opened,messages,pending:stores.get('pending'),dead:stores.get('dead'),
  };
 }
@@ -139,7 +141,8 @@ for(const warm of [false,true]){
    assert.equal(done,false,'waitUntil ended before the opened receipt finished');
    assert.equal(w.posts[0].receiptKind,'opened');
    if(warm){
-    assert.equal(w.messages[0].type,'GYSTE_CALL_INTENT');
+    assert.equal(w.messages[0].type,'GYSTE_CALL_INTENT_V2');
+    assert.equal(w.messages[0].call.recipientId,uid);
     assert.equal(w.messages[0].call.reject,true);
     assert.equal(w.messages[0].call.callId,callId);
    }else{
@@ -200,3 +203,78 @@ test('message keeps the exact private chat path after a stale tab throws',async(
  assert.equal(w.opened[0],`https://gyste.example/?chat=${caller}`);
  assert.equal(w.messages.length,0);
 });
+for(const warmReply of ['', 'unready']){
+ test(`unready or old tab falls back without replaying a call action (${warmReply||'no ACK'})`,async()=>{
+  const w=worker(()=>({status:200}),{warm:true,warmReply,shortTimeout:true});
+  await w.click('accept');
+  assert.equal(w.messages.length,1);
+  assert.equal(w.opened.length,1);
+  const url=new URL(w.opened[0]);
+  assert.equal(url.searchParams.get('llamada'),callId);
+  assert.equal(url.searchParams.get('de'),caller);
+  assert.equal(url.searchParams.has('aceptar'),false);
+  assert.equal(url.searchParams.has('rechazar'),false);
+  assert.equal(url.searchParams.has('para'),false);
+ });
+}
+test('a different account focused in the old tab opens notices only',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'foreign'});
+ await w.click('reject');
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+ assert.equal(w.posts[0].deviceId,deviceId);
+});
+test('a device change while waiting for ACK hides the private URL',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'',shortTimeout:true});
+ const running=w.click('accept');
+ await reached(()=>w.messages.length===1);
+ w.changeDevice({uid,deviceId:second,preview:false});
+ await running;
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+});
+test('an invite that expires during the wait opens notices only',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'',shortTimeout:true});
+ await w.click('accept',{expiresAt:Date.now()+20});
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+});
+
+function app({ready=true,signed=uid,source='https://gyste.example/sw.js',draft={},busy=false,storageFails=false,exp=Date.now()+20000}={}){
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const start=html.indexOf('function gysteOpenWarmPushCall('),end=html.indexOf('navigator.serviceWorker?.addEventListener("message",e=>{',start);
+ assert.ok(start>=0&&end>start,'app must expose the actual warm handler in its entry point');
+ const actions=[],stored=[],replies=[];
+ const box={URL,Date,location:{origin:'https://gyste.example'},chatUser:null,
+  session:signed?{user:{id:signed}}:null,me:signed?{id:signed}:null,
+  gysteWarmCallReadyUid:ready?signed:null,gysteCallSlot:busy?{controller:{busy:()=>true}}:null,
+  navigationDraftState:()=>draft,sessionStorage:{setItem:(k,v)=>{if(storageFails)throw Error('no storage');stored.push([k,JSON.parse(v)]);}},
+  goTab:(...args)=>actions.push(args),
+  event:{source:{scriptURL:source},data:{call:{callId,from:caller,recipientId:uid,video:true,expiresAt:exp,accept:true}},
+   ports:[{postMessage:m=>replies.push(m.state),close(){}}]}
+ };
+ runInNewContext(html.slice(start,end)+'\ngysteOpenWarmPushCall(event);',box);
+ return {actions,stored,replies};
+}
+test('the real app listener acknowledges only after storing and routing an exact session-bound call',()=>{
+ const x=app();
+ assert.deepEqual(x.actions,[['messages',null,true]]);
+ assert.deepEqual(x.replies,['opened']);
+ assert.equal(x.stored[0][1].uid,uid);
+ assert.equal(x.stored[0][1].callId,callId);
+ assert.equal(x.stored[0][1].accept,true);
+});
+for(const [description,options,status] of [
+ ['boot in progress',{ready:false},'unready'],
+ ['no current session',{signed:null},'unready'],
+ ['different account',{signed:second},'foreign'],
+ ['other worker',{source:'https://tracker.example/sw.js'},'unready'],
+ ['expired',{exp:Date.now()-1},'unready'],
+ ['draft',{draft:{text:true}},'unready'],
+ ['live call',{busy:true},'unready'],
+ ['storage blocked',{storageFails:true},'unready'],
+]){
+ test(`warm handler does not acknowledge navigation or remove state: ${description}`,()=>{
+  const x=app(options);
+  assert.deepEqual(x.actions,[]);
+  assert.deepEqual(x.replies,[status]);
+  assert.deepEqual(x.stored,[]);
+ });
+}

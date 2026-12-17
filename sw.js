@@ -261,7 +261,7 @@ self.addEventListener("notificationclick",event=>{
   try{
    const dest=sameDevice?data.dest:null;
    const live=dest?.type!=="call"||(Number.isFinite(dest.expiresAt)&&dest.expiresAt>Date.now());
-   await openPushDestination(dest&&live?dest:{type:"notices"},event.action||"");
+   await openPushDestination(dest&&live?dest:{type:"notices"},event.action||"",sameDevice?active:null);
   }finally{
    await openedReceipt;
   }
@@ -278,21 +278,50 @@ async function deliverPushToWindow(client,message){
    return false;
   }
 }
-async function openPushDestination(dest,action){
+async function deliverWarmCallToWindow(client,intent){
+ if(!client)return {state:"unready",sent:false};
+ try{
+  const focused=await client.focus();
+  return await new Promise(resolve=>{
+   let channel,timer,sent=false,done=false;
+   const finish=state=>{
+    if(done)return;
+    done=true;clearTimeout(timer);channel?.port1.close();
+    if(!sent)channel?.port2.close();
+    resolve({state,sent});
+   };
+   try{
+    channel=new MessageChannel();
+    timer=setTimeout(()=>finish("unready"),650);
+    channel.port1.onmessage=e=>finish(e.data?.state==="opened"?"opened":e.data?.state==="foreign"?"foreign":"unready");
+    (focused||client).postMessage({type:"GYSTE_CALL_INTENT_V2",call:intent},[channel.port2]);
+    sent=true;
+   }catch{finish("unready");}
+  });
+ }catch{return {state:"unready",sent:false};}
+}
+async function openPushDestination(dest,action,device){
   let windows=[];
   try{windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});}catch{}
   const existing=windows.find(c=>{try{const u=new URL(c.url);return u.origin===self.location.origin&&["/","/index.html"].includes(u.pathname);}catch{return false;}});
   if(dest.type==="call"){
-   const intent={callId:dest.callId,from:dest.from,video:dest.video,expiresAt:dest.expiresAt,noticeId:dest.noticeId,accept:action==="accept",reject:action==="reject"};
-   if(await deliverPushToWindow(existing,{type:"GYSTE_CALL_INTENT",call:intent}))return;
+   const intent={callId:dest.callId,from:dest.from,recipientId:device?.uid,video:dest.video,expiresAt:dest.expiresAt,noticeId:dest.noticeId,accept:action==="accept",reject:action==="reject"};
+   const delivery=await deliverWarmCallToWindow(existing,intent);
+   if(delivery.state==="opened")return;
+   const active=await readPushDevice();
+   if(delivery.state==="foreign"||intent.expiresAt<=Date.now()||!active||active.uid!==device?.uid||active.deviceId!==device?.deviceId){
+    return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);
+   }
    const url=new URL("/",self.location.origin);
    url.searchParams.set("llamada",intent.callId);
    url.searchParams.set("de",intent.from);
    url.searchParams.set("video",intent.video?"1":"0");
    url.searchParams.set("expira",String(intent.expiresAt));
    if(intent.noticeId)url.searchParams.set("aviso",intent.noticeId);
-   if(intent.accept)url.searchParams.set("aceptar","1");
-   if(intent.reject)url.searchParams.set("rechazar","1");
+   // If a tab may have acted but did not answer, the second window
+   // shows the invitation without replaying an automatic action.
+   if(!delivery.sent&&intent.accept)url.searchParams.set("aceptar","1");
+   if(!delivery.sent&&intent.reject)url.searchParams.set("rechazar","1");
    return self.clients.openWindow(url.href);
   }
   if(dest.type==="chat"){
