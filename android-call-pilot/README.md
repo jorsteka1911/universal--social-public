@@ -4,7 +4,7 @@ App separada `app.gyste.callpilot`, Android 8 o posterior. Es **una simulación 
 
 ## Construcción
 
-Con JDK 17+ y Android SDK 35: `cd android-call-pilot && gradle assembleDebug`. Usa AGP 8.7.3 y Gradle 8.9 o posterior compatible. Resultado: `build/outputs/apk/debug/android-call-pilot-debug.apk` (el nombre exacto de Gradle depende del módulo). El sonido se copia desde el MP3 ya publicado con su [atribución CC BY-SA](../audio-gyste/timbre-telefonico.LICENSE.txt). El flujo alternativo con SDK y herramientas sin Gradle se explica en `build-sdk.sh`.
+Con JDK 17+ y Android SDK 35: `cd android-call-pilot && gradle assembleDebug`. Usa AGP 8.7.3 y Gradle 8.9 o posterior compatible. Resultado: `build/outputs/apk/debug/android-call-pilot-debug.apk` (el nombre exacto de Gradle depende del módulo). El sonido se copia desde el MP3 ya publicado junto con su atribución completa, también visible en **Créditos del timbre**. Consulta la [atribución CC BY-SA](../audio-gyste/timbre-telefonico.LICENSE.txt). El flujo alternativo con SDK y herramientas sin Gradle se explica en `build-sdk.sh`.
 
 ## Prueba física, sin auriculares
 

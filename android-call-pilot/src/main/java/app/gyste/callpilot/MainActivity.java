@@ -15,6 +15,11 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.ScrollView;
+import android.text.util.Linkify;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
     private TextView status;
@@ -37,6 +42,7 @@ public final class MainActivity extends Activity {
         addButton(layout, "Simular llamada ahora", v -> simulate(0));
         addButton(layout, "Simular llamada en 10 segundos", v -> simulate(10_000));
         addButton(layout, "Cancelar prueba", v -> { CallAlert.stop(this); status.setText("Prueba cancelada."); });
+        addButton(layout, "Créditos del timbre", v -> showAttribution());
         ScrollView scroll = new ScrollView(this);
         scroll.addView(layout);
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -74,6 +80,23 @@ public final class MainActivity extends Activity {
         } else {
             startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
         }
+    }
+
+    private void showAttribution() {
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getResources().openRawResource(R.raw.gyste_ring_license), StandardCharsets.UTF_8))) {
+            for (String line; (line = reader.readLine()) != null;) text.append(line).append('\n');
+        } catch (IOException ignored) {
+            text.append("Campana Model 500, CianMcCann. Adaptación CC BY-SA 3.0.");
+        }
+        TextView credits = line(this, text.toString(), 16);
+        credits.setPadding(24, 8, 24, 8);
+        Linkify.addLinks(credits, Linkify.WEB_URLS);
+        ScrollView wrap = new ScrollView(this);
+        wrap.addView(credits);
+        new android.app.AlertDialog.Builder(this).setTitle("Créditos del timbre")
+                .setView(wrap).setPositiveButton("Cerrar", null).show();
     }
 
     private void addButton(LinearLayout layout, String label, View.OnClickListener click) {

@@ -18,8 +18,8 @@ android {
     }
 }
 tasks.register('copyGysteRingtone', Copy) {
-    from('../audio-gyste/timbre-telefonico-r140.mp3')
+    from('../audio-gyste/timbre-telefonico-r140.mp3') { rename { 'gyste_ring.mp3' } }
+    from('../audio-gyste/timbre-telefonico.LICENSE.txt') { rename { 'gyste_ring_license.txt' } }
     into(layout.buildDirectory.dir('generated/ringtone/raw'))
-    rename { 'gyste_ring.mp3' }
 }
 tasks.named('preBuild').configure { dependsOn('copyGysteRingtone') }

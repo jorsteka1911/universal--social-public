@@ -11,6 +11,7 @@ out=build/sdk-pilot
 mkdir -p "$out"/{res/raw,generated,classes,dex}
 cp -R src/main/res/. "$out/res/"
 cp ../audio-gyste/timbre-telefonico-r140.mp3 "$out/res/raw/gyste_ring.mp3"
+cp ../audio-gyste/timbre-telefonico.LICENSE.txt "$out/res/raw/gyste_ring_license.txt"
 "$ANDROID_BUILD_TOOLS/aapt2" compile --dir "$out/res" -o "$out/resources.zip"
 sed '1s/<manifest /<manifest package="app.gyste.callpilot" /' src/main/AndroidManifest.xml > "$out/AndroidManifest.xml"
 "$ANDROID_BUILD_TOOLS/aapt2" link -I "$ANDROID_PLATFORM_JAR" --manifest "$out/AndroidManifest.xml" \
