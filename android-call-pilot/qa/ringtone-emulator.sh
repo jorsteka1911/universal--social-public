@@ -14,6 +14,8 @@ finish() {
     d dumpsys notification >"$temp/notification.log" || true
     grep -E 'mSoundNotificationKey|gyste.callpilot|gyste_incoming_pilot' "$temp/notification.log" | tail -28 || true
     d dumpsys power | grep -E 'mWakefulness=|Display Power:' || true
+    d run-as "$pkg" cat shared_prefs/pilot.xml || true
+    d logcat -d -t 200 -v brief AndroidRuntime:E NotificationService:V Ringtone:V '*:S' | tail -35 || true
   fi
   rm -rf "$temp"
 }
@@ -27,6 +29,8 @@ d cmd statusbar collapse
 d cmd notification set_dnd off
 d input keyevent KEYCODE_WAKEUP
 d wm dismiss-keyguard
+d wm size 480x900
+d wm density 160
 d am start -W -n "$pkg/.MainActivity"
 
 function tap_label() {
@@ -51,6 +55,19 @@ PY
   d input tap "$x" "$y"
 }
 
+schedule_verified() {
+  local elapsed
+  tap_label 'Simular llamada en 10 segundos'
+  elapsed=$((SECONDS+4))
+  while ((SECONDS < elapsed)); do
+    if d run-as "$pkg" cat shared_prefs/pilot.xml 2>/dev/null | grep -q '<string name="scheduled">'; then
+      printf 'PASS: pilot persisted its scheduled invitation before leaving foreground\n'
+      return 0
+    fi
+    sleep .25
+  done
+  fail 'The test button did not schedule an invitation'
+}
 snapshot() { d dumpsys notification --noredact >"$temp/notification.log"; }
 active_pilot_records() {
   awk '/Notification List:/{active=1; next} active && /^  [^ ]/ && !/NotificationRecord/{exit} active && /NotificationRecord.*pkg=app[.]gyste[.]callpilot/{print}' "$temp/notification.log"
@@ -147,7 +164,8 @@ wait_for_ring_stop() {
 snapshot
 [[ "$(sound_key)" != *"|$pkg|"* ]] || fail 'Unexpected existing sound'
 capture_pcm silence
-tap_label 'Simular llamada en 10 segundos'
+d am start -W -n "$pkg/.MainActivity"
+schedule_verified
 d input keyevent KEYCODE_HOME
 wait_for_home
 background_key=$(wait_for_ring)
@@ -161,7 +179,7 @@ printf 'PASS: Android cleared the background alert at its deadline\n'
 d input keyevent KEYCODE_WAKEUP
 d wm dismiss-keyguard
 d am start -W -n "$pkg/.MainActivity"
-tap_label 'Simular llamada en 10 segundos'
+schedule_verified
 d input keyevent KEYCODE_HOME
 d input keyevent KEYCODE_SLEEP
 wait_for_sleep
