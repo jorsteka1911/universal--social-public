@@ -11,23 +11,32 @@ import android.widget.TextView;
 import java.net.URI;
 import java.util.UUID;
 
-/** Non-exported notification tap. Never connects media, accepts or relays an auth token. */
+/** Non-exported notification action. Never connects media, accepts or relays an auth token. */
 public final class NativeOpenCallActivity extends Activity {
     private static final String ACTION = "app.gyste.callpilot.OPEN_VERIFIED_CALL";
+    private static final String DECLINE = "app.gyste.callpilot.DECLINE_VERIFIED_CALL";
     private static final String RECIPIENT = "call_recipient";
     private TextView status;
-    private int visit;
+    private volatile int visit;
     private boolean handedOff;
 
-    private static Uri key(UUID callId, UUID recipient) {
-        return Uri.parse("gyste-native://open/" + recipient + "/" + callId);
+    private static Uri key(UUID callId, UUID recipient, boolean decline) {
+        return Uri.parse("gyste-native://" + (decline ? "decline" : "open") + "/" + recipient + "/" + callId);
     }
 
     static PendingIntent intent(Context app, UUID callId, UUID recipient) {
+        return actionIntent(app, callId, recipient, false);
+    }
+
+    static PendingIntent declineIntent(Context app, UUID callId, UUID recipient) {
+        return actionIntent(app, callId, recipient, true);
+    }
+
+    private static PendingIntent actionIntent(Context app, UUID callId, UUID recipient, boolean decline) {
         return PendingIntent.getActivity(app, 0,
-                new Intent(app, NativeOpenCallActivity.class).setAction(ACTION)
+                new Intent(app, NativeOpenCallActivity.class).setAction(decline ? DECLINE : ACTION)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        .setData(key(callId, recipient))
+                        .setData(key(callId, recipient, decline))
                         .putExtra(NativeIncomingAlert.EXTRA, callId.toString())
                         .putExtra(RECIPIENT, recipient.toString()),
                 PendingIntent.FLAG_IMMUTABLE);
@@ -48,8 +57,10 @@ public final class NativeOpenCallActivity extends Activity {
         final Intent command = getIntent();
         final UUID call = NativePushHint.uuid(command.getStringExtra(NativeIncomingAlert.EXTRA));
         final UUID recipient = NativePushHint.uuid(command.getStringExtra(RECIPIENT));
-        if (handedOff || call == null || recipient == null || !ACTION.equals(command.getAction())
-                || !key(call, recipient).equals(command.getData())) {
+        final boolean decline = DECLINE.equals(command.getAction());
+        if (handedOff || call == null || recipient == null
+                || (decline ? !BuildConfig.GYSTE_NATIVE_DECLINE_CONFIGURED : !ACTION.equals(command.getAction()))
+                || !key(call, recipient, decline).equals(command.getData())) {
             finish();
             return;
         }
@@ -60,6 +71,15 @@ public final class NativeOpenCallActivity extends Activity {
         }
         status.setText("Comprobando la llamada…");
         new Thread(() -> {
+            if (decline) {
+                boolean confirmed = pending.decline(() -> visit == request);
+                runOnUiThread(() -> {
+                    if (visit != request || isFinishing() || isDestroyed()) return;
+                    if (confirmed) { handedOff = true; finish(); }
+                    else status.setText("No se confirmó el rechazo. Puedes revisar la llamada en GYSTE.");
+                });
+                return;
+            }
             URI verified = pending.resolve();
             runOnUiThread(() -> {
                 if (visit != request || isFinishing() || isDestroyed()) return;

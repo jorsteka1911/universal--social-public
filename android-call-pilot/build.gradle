@@ -16,6 +16,7 @@ def publicInputs = inputSpecs.collectEntries { name, spec ->
     [(name): value]
 }
 def remoteConfigured = publicInputs.values().every { !it.isEmpty() }
+def safeDecline = remoteConfigured && providers.gradleProperty('gysteNativeDecline').orElse('false').get() == 'true'
 if (!remoteConfigured && publicInputs.values().any { !it.isEmpty() }) {
     throw new GradleException('Remote QA requires every public setting; unset all for the offline APK.')
 }
@@ -40,6 +41,7 @@ android {
             debug {
                 applicationIdSuffix '.nativeqa'
                 buildConfigField 'boolean', 'GYSTE_REMOTE_CONFIGURED', String.valueOf(remoteConfigured)
+                buildConfigField 'boolean', 'GYSTE_NATIVE_DECLINE_CONFIGURED', String.valueOf(safeDecline)
                 publicInputs.each { name, value -> buildConfigField 'String', name, '"' + value + '"' }
             }
         }

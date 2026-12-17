@@ -17,23 +17,26 @@ public final class NativeCallRuntime {
     private final Context app;
     private final SessionProvider sessions;
     private final IncomingCallReceiver.InvitationSource source;
+    private final SupabaseInvitationQuery query;
     private final ActionProvider actions;
     private Lease lease;
 
     private NativeCallRuntime(Context context, SessionProvider sessions,
-            IncomingCallReceiver.InvitationSource source, ActionProvider actions) {
+            SupabaseInvitationQuery query, ActionProvider actions) {
         app = context.getApplicationContext();
         this.sessions = Objects.requireNonNull(sessions);
-        this.source = Objects.requireNonNull(source);
+        this.query = Objects.requireNonNull(query);
+        this.source = new AuthenticatedInvitationSource(query);
         this.actions = actions;
     }
 
-    /** Reinstall every process start. Null actions means the alert can only be muted. */
+    /** Reinstall every process start. Null actions leaves verified open plus the build-gated decline or local silence. */
     public static synchronized void configure(Context app, URI trustedSupabaseOrigin,
             String publishableKey, SessionProvider sessions, ActionProvider actions) {
         if (installed != null) NativeIncomingAlert.clear(installed.app);
-        installed = new NativeCallRuntime(app, sessions, new AuthenticatedInvitationSource(
-                new SupabaseInvitationQuery(trustedSupabaseOrigin, publishableKey)), actions);
+
+        installed = new NativeCallRuntime(app, sessions,
+                new SupabaseInvitationQuery(trustedSupabaseOrigin, publishableKey), actions);
     }
 
     /** Call on every successful login, logout or account switch, before showing that account's UI. */
@@ -99,6 +102,19 @@ public final class NativeCallRuntime {
             }
         }
         boolean stillValid() { return current() && link() != null; }
+
+        boolean decline(BooleanSupplier foreground) {
+            return NativeCallDecline.run(BuildConfig.GYSTE_NATIVE_DECLINE_CONFIGURED, call,
+                    session.account(), Clock.systemUTC(), this::current, foreground,
+                    exact -> runtime.source.read(session, exact),
+                    exact -> {
+                        String token = session.accessToken();
+                        return current() && foreground.getAsBoolean()
+                                && runtime.query.requestNativeDecline(token, exact);
+                    },
+                    exact -> NativeIncomingAlert.cancel(runtime.app, exact));
+        }
+
     }
 
     private Lease leaseFor(UUID recipientId) {

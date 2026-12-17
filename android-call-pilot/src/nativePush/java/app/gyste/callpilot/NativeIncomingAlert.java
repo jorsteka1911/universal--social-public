@@ -78,7 +78,12 @@ final class NativeIncomingAlert {
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Aceptar", actions.accept()).build());
         } else {
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Abrir llamada", open).build());
-            builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Silenciar", silence).build());
+            if (BuildConfig.GYSTE_NATIVE_DECLINE_CONFIGURED) {
+                PendingIntent decline = NativeOpenCallActivity.declineIntent(app, id, recipient);
+                builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Rechazar", decline).build());
+            } else {
+                builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Silenciar", silence).build());
+            }
         }
         long left = AlertWindow.remaining(deadline, System.currentTimeMillis(), Long.MAX_VALUE, 0);
         if (left <= 0) return;

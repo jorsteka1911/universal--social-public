@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/** Read-only call lookup with the project's public key and the signed-in user's token. */
+/** Exact lookup and versioned decline with the project's public key and the signed-in user's token. */
 public final class SupabaseInvitationQuery implements AuthenticatedInvitationSource.UserScopedQuery {
     private static final Pattern PROJECT_HOST = Pattern.compile("[a-z0-9]{20}\\.supabase\\.co");
     private static final Pattern PUBLIC_KEY = Pattern.compile("sb_publishable_[a-zA-Z0-9_-]{1,256}");
@@ -51,6 +51,33 @@ public final class SupabaseInvitationQuery implements AuthenticatedInvitationSou
         this.origin = "https://" + host;
         this.publicKey = publishableKey;
         this.connections = Objects.requireNonNull(connections);
+    }
+
+    /**
+     * Native-only RPC name: a missing version cannot fall back to the older web transition.
+     * HTTP success must still be confirmed by an exact authorized terminal row.
+     */
+    public boolean requestNativeDecline(String userAccessToken, UUID invitationId) throws IOException {
+        if (invitationId == null || userAccessToken == null || userAccessToken.length() > 8192
+                || !BEARER.matcher(userAccessToken).matches()) throw new IOException("Invalid decline request");
+        byte[] body = ("{\"p_call_id\":\"" + invitationId + "\"}").getBytes(StandardCharsets.US_ASCII);
+        URL url = URI.create(origin + "/rest/v1/rpc/gyste_native_call_invite_reject_v1").toURL();
+        HttpsURLConnection connection = connections.open(url);
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(CONNECT_MS);
+            connection.setReadTimeout(READ_MS);
+            connection.setUseCaches(false);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("apikey", publicKey);
+            connection.setRequestProperty("Authorization", "Bearer " + userAccessToken);
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(body.length);
+            try (var stream = connection.getOutputStream()) { stream.write(body); }
+            int status = connection.getResponseCode();
+            return status == 200 || status == 204;
+        } finally { connection.disconnect(); }
     }
 
     @Override public List<IncomingCallReceiver.Invitation> read(String userAccessToken, String table, String columns,

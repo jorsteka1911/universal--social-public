@@ -42,3 +42,16 @@ deps=$(mktemp -d)
 npm install --prefix "$deps" --no-audit --no-fund playwright@1.62.1 @sparticuz/chromium@131.0.1
 NODE_PATH="$deps/node_modules" node tests/browser/native-call-handoff.cjs
 ```
+
+**Rechazar desde Android (solo preparación opt-in).** La opción solo está
+disponible con configuración remota completa y al añadir
+`-PgysteNativeDecline=true` a una compilación destinada a un entorno donde
+esté desplegado y probado el RPC autenticado y versionado
+`gyste_native_call_invite_reject_v1`. No se invoca jamás el RPC web antiguo
+como plan alternativo. Tras el toque se vuelve a verificar estado, cuenta y
+vencimiento; solo se considera confirmado si el servidor permite releer que
+esa misma invitación terminó efectivamente como `rejected`. Por defecto
+permanece **Silenciar**. **Abrir llamada** no se anuncia como aceptación
+nativa: la aceptación y medios siguen detrás de la sesión web verificada.
+
+RPC versionado respaldado por [#65](https://github.com/jorsteka1911/universal--social-public/pull/65), `dd27614ad41765ba147e411cbe8bf57721fd4689`. Debe verificarse su presencia, permisos y comportamiento en el mismo entorno antes de habilitar el botón.
