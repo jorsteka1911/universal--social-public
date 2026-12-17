@@ -1,0 +1,130 @@
+package app.gyste.callpilot;
+
+import android.app.PendingIntent;
+import android.content.Context;
+import app.gyste.calltransport.AuthenticatedInvitationSource;
+import app.gyste.calltransport.IncomingCallReceiver;
+import app.gyste.calltransport.SupabaseInvitationQuery;
+import java.net.URI;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+
+/** Bind only from trusted native app startup/auth. No intent/public IPC configuration. */
+public final class NativeCallRuntime {
+    private static NativeCallRuntime installed;
+    private final Context app;
+    private final SessionProvider sessions;
+    private final IncomingCallReceiver.InvitationSource source;
+    private final ActionProvider actions;
+    private Lease lease;
+
+    private NativeCallRuntime(Context context, SessionProvider sessions,
+            IncomingCallReceiver.InvitationSource source, ActionProvider actions) {
+        app = context.getApplicationContext();
+        this.sessions = Objects.requireNonNull(sessions);
+        this.source = Objects.requireNonNull(source);
+        this.actions = actions;
+    }
+
+    /** Reinstall every process start. Null actions means the alert can only be muted. */
+    public static synchronized void configure(Context app, URI trustedSupabaseOrigin,
+            String publishableKey, SessionProvider sessions, ActionProvider actions) {
+        if (installed != null) NativeIncomingAlert.clear(installed.app);
+        installed = new NativeCallRuntime(app, sessions, new AuthenticatedInvitationSource(
+                new SupabaseInvitationQuery(trustedSupabaseOrigin, publishableKey)), actions);
+    }
+
+    /** Call on every successful login, logout or account switch, before showing that account's UI. */
+    public static synchronized void sessionChanged() {
+        if (installed == null) return;
+        installed.lease = null;
+        NativeIncomingAlert.clear(installed.app);
+    }
+
+    static synchronized boolean isConfigured() { return installed != null; }
+
+    /** Long I/O runs on WorkManager, never the main/FCM callback thread. */
+    static void handle(NativePushHint hint, BooleanSupplier isStopped) {
+        if (hint == null || isStopped.getAsBoolean()) return;
+        final Lease work;
+        synchronized (NativeCallRuntime.class) {
+            if (installed == null) return;
+            work = installed.leaseFor(hint.recipientId());
+        }
+        if (work == null) return;
+        work.cancelled.set(isStopped);
+        try {
+            var result = work.receiver.receive(hint.fields());
+            if (result == IncomingCallReceiver.Result.CLOSED) {
+                // In-memory dedupe may be empty after process death. A verified terminal
+                // row still cancels the exact persisted Android notification.
+                work.runIfCurrent(() -> NativeIncomingAlert.cancel(work.runtime.app, hint.callId()));
+            }
+        } finally { work.cancelled.remove(); }
+    }
+
+    private Lease leaseFor(UUID recipientId) {
+        IncomingCallReceiver.Session current = currentSession();
+        if (lease != null && lease.session != current) {
+            lease = null;
+            NativeIncomingAlert.clear(app);
+        }
+        if (current == null || !recipientId.equals(current.account())) return null;
+        if (lease == null) lease = new Lease(this, current);
+        return lease;
+    }
+
+    private IncomingCallReceiver.Session currentSession() {
+        try { return sessions.currentSession(); }
+        catch (RuntimeException noSession) { return null; }
+    }
+
+    private static final class Lease implements IncomingCallReceiver.AlertSink {
+        final NativeCallRuntime runtime;
+        final IncomingCallReceiver.Session session;
+        final IncomingCallReceiver receiver;
+        final ThreadLocal<BooleanSupplier> cancelled = new ThreadLocal<>();
+
+        Lease(NativeCallRuntime runtime, IncomingCallReceiver.Session session) {
+            this.runtime = runtime;
+            this.session = session;
+            receiver = new IncomingCallReceiver(runtime.source, this, Clock.systemUTC());
+            receiver.replaceSession(session);
+        }
+        void runIfCurrent(Runnable runnable) {
+            synchronized (NativeCallRuntime.class) {
+                BooleanSupplier stopped = cancelled.get();
+                if (stopped != null && !stopped.getAsBoolean()
+                        && installed == runtime && runtime.lease == this && runtime.currentSession() == session) {
+                    // NotificationManager does not require the main thread. Finish this
+                    // bounded local operation BEFORE WorkManager releases the lifecycle.
+                    runnable.run();
+                }
+            }
+        }
+        @Override public void show(IncomingCallReceiver.Alert alert) {
+            runIfCurrent(() -> NativeIncomingAlert.show(runtime.app, alert, runtime.actions));
+        }
+        @Override public void cancel(UUID invitationId) {
+            runIfCurrent(() -> NativeIncomingAlert.cancel(runtime.app, invitationId));
+        }
+    }
+
+    @FunctionalInterface public interface SessionProvider {
+        /** Non-blocking, returns the SAME lease object on each read until sign-out/switch. */
+        IncomingCallReceiver.Session currentSession();
+    }
+
+    @FunctionalInterface public interface ActionProvider {
+        /**
+         * Optional verified native actions. Non-blocking; supply explicit immutable intents,
+         * unique per call. The action handler must re-read the authenticated invitation on
+         * its exact account, take explicit user action and use allowed RPCs; no auto-connect.
+         * With no provider the lab build can only mute, never fake a call answer.
+         */
+        CallActions forVerifiedInvitation(UUID callId);
+    }
+    public record CallActions(PendingIntent accept, PendingIntent decline) {}
+}
