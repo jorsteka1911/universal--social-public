@@ -2,6 +2,7 @@
 // Install Playwright in a test environment, not as a GYSTE production dependency.
 const assert=require("node:assert/strict");
 const fs=require("node:fs/promises");
+const {readFileSync}=require("node:fs");
 const http=require("node:http");
 const path=require("node:path");
 const { chromium }=require("playwright");
@@ -12,6 +13,8 @@ const marker="gyste-only-synthetic-token";
 const files=new Map([["/proyectos.html","proyectos.html"],["/jordaykat.html","jordaykat.html"],["/jordaykat-en-gyste.mjs","jordaykat-en-gyste.mjs"],["/jordaykat-studio.html","jordaykat-studio.html"]]);
 let mode="disabled";
 let healthChecks=[];
+const statusSource=readFileSync(path.join(root,"api/creative-status.js"));
+const statusHandler=import("data:text/javascript;base64,"+statusSource.toString("base64")).then(m=>m.default);
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==="/api/creative-status"){
@@ -21,11 +24,17 @@ const server=http.createServer(async(req,res)=>{
       if(mode==="broken"){
         res.writeHead(503);return res.end("{}");
       }
-      const on=mode==="enabled";
-      return res.end(JSON.stringify({schemaVersion:1,billingEnabled:false,assistantEmbed:{
-        available:on||mode==="unrecognized",reason:on?"enabled":"not_released",
-        href:"https://wrong-origin.invalid/"
-      }}));
+      if(mode==="unrecognized")return res.end(JSON.stringify({schemaVersion:1,billingEnabled:false,
+        assistantEmbed:{available:true,reason:"not_released",href:"https://wrong-origin.invalid/"}}));
+      const handler=await statusHandler;
+      if(mode==="unscoped")delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV=mode==="production"?"production":"preview";
+      process.env.GYSTE_JORDAYKAT_EMBED=mode==="disabled"?"0":"1";
+      return handler(req,{
+        setHeader:(key,value)=>res.setHeader(key,value),
+        status(code){res.statusCode=code;return this;},
+        json(value){return res.end(JSON.stringify(value));}
+      });
     }
     const file=files.get(req.url);
     if(!file){res.writeHead(404);return res.end();}
@@ -71,10 +80,10 @@ const server=http.createServer(async(req,res)=>{
       await page.locator("#out").getByText("-->",{exact:false}).waitFor();
       assert.equal(await page.getByRole("button",{name:"Guardar subtítulos"}).isEnabled(),true);
       assert.deepEqual(outbound,[]);
-      for(const scenario of ["broken","timeout","unrecognized"]){
+      for(const scenario of ["broken","timeout","unrecognized","production","unscoped"]){
         mode=scenario;
         await page.goto(local+"/jordaykat.html");
-        await page.getByRole("status").getByText(scenario==="unrecognized"?"El panel integrado no está habilitado":"No se pudo consultar la disponibilidad",{exact:false}).waitFor({timeout:4000});
+        await page.getByRole("status").getByText(["broken","timeout"].includes(scenario)?"No se pudo consultar la disponibilidad":"El panel integrado no está habilitado",{exact:false}).waitFor({timeout:4000});
         assert.equal(await start.isDisabled(),true);
         assert.equal(await direct.isVisible(),true);
         assert.equal(await page.getByRole("link",{name:"Volver a la red social"}).getAttribute("href"),"/");

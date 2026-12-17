@@ -14,20 +14,33 @@ test("security headers apply to success and errors",()=>{for(const method of ["G
 
 test("creative status restricts cross-origin embedding",()=>{for(const method of ["GET","POST"])assert.equal(request(method).headers["Cross-Origin-Resource-Policy"],"same-origin");});
 
-test("the optional assistant is released only by the explicit environment flag",()=>{
-  const key="GYSTE_JORDAYKAT_EMBED", before=process.env[key];
+test("the optional assistant requires preview and the explicit environment flag",()=>{
+  const keys=["VERCEL_ENV","GYSTE_JORDAYKAT_EMBED"];
+  const before=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
   try {
-    delete process.env[key];
+    delete process.env.VERCEL_ENV;
+    delete process.env.GYSTE_JORDAYKAT_EMBED;
     assert.deepEqual(request("GET").body.assistantEmbed,{available:false,reason:"not_released"});
-    process.env[key]="true";
+    process.env.GYSTE_JORDAYKAT_EMBED="1";
     assert.equal(request("GET").body.assistantEmbed.available,false);
-    process.env[key]="1";
+    for(const env of ["production","development","unknown"]){
+      process.env.VERCEL_ENV=env;
+      assert.deepEqual(request("GET").body.assistantEmbed,{available:false,reason:"not_released"});
+    }
+    process.env.VERCEL_ENV="preview";
+    delete process.env.GYSTE_JORDAYKAT_EMBED;
+    assert.equal(request("GET").body.assistantEmbed.available,false);
+    process.env.GYSTE_JORDAYKAT_EMBED="true";
+    assert.equal(request("GET").body.assistantEmbed.available,false);
+    process.env.GYSTE_JORDAYKAT_EMBED="1";
     const {body}=request("GET");
     assert.deepEqual(body.assistantEmbed,{available:true,reason:"enabled"});
     assert.equal(body.billingEnabled,false);
     assert.equal(body.sceneGeneration.available,false);
     assert.deepEqual(Object.keys(body.assistantEmbed).sort(),["available","reason"]);
   } finally {
-    if(before===undefined)delete process.env[key];else process.env[key]=before;
+    for(const key of keys){
+      if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key];
+    }
   }
 });

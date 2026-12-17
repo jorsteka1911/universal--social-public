@@ -10,9 +10,10 @@ export default function handler(req, res) {
     res.setHeader("Allow", "GET");
     return res.status(405).json({error:"method_not_allowed"});
   }
-  // Server-only release switch; preview stays closed until JORDAYKAT is validated.
+  // Server-only test switch. Never release embedding in production from this branch.
   // Never connect to the assistant or process a GYSTE session in this handler.
-  const embedEnabled = process.env.GYSTE_JORDAYKAT_EMBED === "1";
+  const embedEnabled = process.env.VERCEL_ENV === "preview" &&
+    process.env.GYSTE_JORDAYKAT_EMBED === "1";
   return res.status(200).json({
     schemaVersion: 1,
     sceneGeneration: {available:false, reason:"provider_not_connected"},
