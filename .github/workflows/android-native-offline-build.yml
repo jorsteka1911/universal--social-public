@@ -60,6 +60,8 @@ jobs:
           yes | "$tools/sdkmanager" --licenses > /dev/null
           set -o pipefail
           "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          unset GYSTE_QA_SUPABASE_ORIGIN GYSTE_QA_SUPABASE_KEY GYSTE_QA_FIREBASE_APP_ID \
+            GYSTE_QA_FIREBASE_API_KEY GYSTE_QA_FIREBASE_PROJECT_ID GYSTE_QA_FIREBASE_SENDER_ID
           gradle --no-daemon -PgysteNativePush=true assembleDebug assembleDebugAndroidTest
           "$tools/apkanalyzer" manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk
@@ -90,3 +92,30 @@ jobs:
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           bash native-decline-os-fixture.sh build/outputs/apk/debug/*-debug.apk build/outputs/apk/androidTest/debug/*-debug-androidTest.apk
+      - name: Retain the tested offline APK
+        working-directory: android-call-pilot
+        shell: bash
+        env:
+          GYSTE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/gyste-offline-apk"
+          mkdir -p "$bundle"
+          cp build/outputs/apk/debug/*-debug.apk "$bundle/GYSTE-piloto-offline.apk"
+          {
+            printf 'checkout_commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'pr_head_commit=%s\n' "${GYSTE_PR_HEAD_SHA:-not-a-pr}"
+            printf 'package=app.gyste.callpilot.nativeqa\n'
+            printf 'variant=debug-offline (no Firebase, no Supabase, no real calls)\n'
+          } > "$bundle/BUILD.txt"
+          cd "$bundle"
+          sha256sum GYSTE-piloto-offline.apk | tee SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Upload the tested offline APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: GYSTE-Android-piloto-offline
+          path: ${{ runner.temp }}/gyste-offline-apk/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
