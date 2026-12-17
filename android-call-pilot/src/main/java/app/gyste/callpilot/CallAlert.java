@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import java.util.Map;
 import java.util.UUID;
 
 /** Local-only prototype. No registration, network transport, account or media permissions. */
@@ -26,7 +27,9 @@ final class CallAlert {
     static final String ACCEPT = "accept";
     static final String FIRE = "local_pilot_fire";
     static final String DECLINE = "decline";
-    static final long DURATION = 30_000L;
+    private static final long DEMO_DURATION = 30_000L;
+    private static final String SEEN = "shown_call:";
+    private static final int MAX_SEEN = 64;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable queued;
     private static Runnable timeout;
@@ -63,7 +66,9 @@ final class CallAlert {
         stop(app);
         String id = UUID.randomUUID().toString();
         long due = SystemClock.elapsedRealtime() + delay;
-        state(app).edit().putString("scheduled", id).putLong("due", due).apply();
+        long deadline = System.currentTimeMillis() + delay + DEMO_DURATION;
+        state(app).edit().putString("scheduled", id).putLong("due", due)
+                .putLong("scheduled_deadline", deadline).apply();
         // Fast path while the process runs; the inexact alarm can recover after a normal
         // close or loss of the process. Both paths consume the same once-only ID.
         queued = () -> fireScheduled(app, id);
@@ -75,7 +80,8 @@ final class CallAlert {
     static void fireScheduled(Context context, String id) {
         SharedPreferences prefs = state(context);
         if (id == null || !id.equals(prefs.getString("scheduled", null))) return;
-        long remaining = prefs.getLong("due", 0) - SystemClock.elapsedRealtime();
+        long due = prefs.getLong("due", 0);
+        long remaining = due - SystemClock.elapsedRealtime();
         if (remaining > 0) {
             // Handler uptime cannot normally reach here early, but keep the alarm path guarded.
             if (queued != null) MAIN.removeCallbacks(queued);
@@ -83,20 +89,21 @@ final class CallAlert {
             MAIN.postDelayed(queued, remaining);
             return;
         }
+        long deadline = prefs.getLong("scheduled_deadline", 0);
         clearSchedule(context, prefs);
-        if (remaining < -120_000L || !canNotify(context)) return;
-        show(context.getApplicationContext(), id);
+        showUntil(context.getApplicationContext(), id, deadline, due + DEMO_DURATION);
     }
 
     static boolean active(Context context, String id) {
         SharedPreferences prefs = state(context);
-        return id != null && id.equals(prefs.getString("active", null))
-                && SystemClock.elapsedRealtime() < prefs.getLong("until", 0);
+        return AlertWindow.matches(id, prefs.getString("active", null))
+                && AlertWindow.remaining(prefs.getLong("deadline", 0), System.currentTimeMillis(),
+                        prefs.getLong("until", 0), SystemClock.elapsedRealtime()) > 0;
     }
 
     static void complete(Context context, String id, String action) {
         if (!active(context, id)) return;
-        stop(context);
+        dismiss(context, id);
         state(context).edit().putString("last_action", action).apply();
     }
 
@@ -104,7 +111,7 @@ final class CallAlert {
         if (queued != null) MAIN.removeCallbacks(queued);
         queued = null;
         String scheduled = prefs.getString("scheduled", null);
-        prefs.edit().remove("scheduled").remove("due").apply();
+        prefs.edit().remove("scheduled").remove("due").remove("scheduled_deadline").apply();
         if (scheduled != null) {
             PendingIntent alarm = broadcast(context, scheduled, FIRE);
             context.getSystemService(AlarmManager.class).cancel(alarm);
@@ -115,19 +122,50 @@ final class CallAlert {
     static void stop(Context context) {
         SharedPreferences prefs = state(context);
         clearSchedule(context, prefs);
-        if (timeout != null) MAIN.removeCallbacks(timeout);
-        timeout = null;
-        String old = prefs.getString("active", null);
-        prefs.edit().remove("active").remove("until").apply();
-        if (old != null) {
-            manager(context).cancel(old, 1);
-            context.sendBroadcast(new Intent(COMPLETED).setPackage(context.getPackageName()).putExtra(EXTRA, old));
-        }
+
+        dismiss(context, prefs.getString("active", null));
     }
 
-    private static void show(Context context, String id) {
-        state(context).edit().putString("active", id)
-                .putLong("until", SystemClock.elapsedRealtime() + DURATION).apply();
+    // Main-thread sink for an exact, already verified invitation. Never dismiss a
+    // different alert or extend its deadline on a retry.
+    static void dismiss(Context context, String id) {
+        SharedPreferences prefs = state(context);
+        if (!AlertWindow.matches(id, prefs.getString("active", null))) return;
+        if (timeout != null) MAIN.removeCallbacks(timeout);
+        timeout = null;
+        prefs.edit().remove("active").remove("until").remove("deadline").apply();
+        manager(context).cancel(id, 1);
+        context.sendBroadcast(new Intent(COMPLETED).setPackage(context.getPackageName()).putExtra(EXTRA, id));
+    }
+
+    // Future caller: pass the authenticated #49 Alert UUID and original Instant
+    // converted to epoch milliseconds. This method does not authenticate by itself.
+    static void showUntil(Context context, String id, long deadline) {
+        showUntil(context, id, deadline, Long.MAX_VALUE);
+    }
+
+    private static void showUntil(Context context, String id, long deadline, long scheduledCap) {
+        if (!canNotify(context)) return;
+        final long elapsed = SystemClock.elapsedRealtime();
+        final long wall = System.currentTimeMillis();
+        final long duration = AlertWindow.remaining(deadline, wall, scheduledCap, elapsed);
+        if (duration == 0) return;
+        final long until = elapsed + duration;
+        final SharedPreferences prefs = state(context);
+        if (!AlertWindow.canShow(id, prefs.getString("active", null), prefs.contains(SEEN + id))) return;
+        int outstanding = 0;
+        SharedPreferences.Editor seen = prefs.edit();
+        for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+            if (!entry.getKey().startsWith(SEEN)) continue;
+            if (!(entry.getValue() instanceof Long) || (Long) entry.getValue() <= wall)
+                seen.remove(entry.getKey());
+            else
+                outstanding++;
+        }
+        seen.apply();
+        // Fail closed rather than evict a still-valid ID and allow a retry to ring twice.
+        if (outstanding >= MAX_SEEN) return;
+
         Intent ui = new Intent(context, CallActivity.class).setData(uri(id, "show")).putExtra(EXTRA, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent screen = PendingIntent.getActivity(context, 0, ui, PendingIntent.FLAG_IMMUTABLE);
@@ -141,7 +179,6 @@ final class CallAlert {
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_CALL)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setTimeoutAfter(DURATION)
                 .setContentIntent(screen)
                 .setDeleteIntent(decline);
         if (Build.VERSION.SDK_INT < 34 || manager(context).canUseFullScreenIntent()) {
@@ -154,11 +191,29 @@ final class CallAlert {
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Rechazar", decline).build())
                     .addAction(new Notification.Action.Builder(R.drawable.ic_call, "Aceptar", answer).build());
         }
-        Notification notification = builder.build();
+        // All three expiry consumers use the same end: the button guard, Android's
+        // notification timeout, and the main-thread cleanup while the process lives.
+        long left = AlertWindow.remaining(deadline, System.currentTimeMillis(),
+                until, SystemClock.elapsedRealtime());
+        if (left == 0) return;
+        dismiss(context, prefs.getString("active", null));
+        left = AlertWindow.remaining(deadline, System.currentTimeMillis(),
+                until, SystemClock.elapsedRealtime());
+        if (left == 0) return;
+        if (!prefs.edit().putString("active", id).putLong("until", until)
+                .putLong("deadline", deadline).putLong(SEEN + id, deadline).commit()) {
+            dismiss(context, id);
+            return;
+        }
+        left = AlertWindow.remaining(deadline, System.currentTimeMillis(),
+                until, SystemClock.elapsedRealtime());
+        if (left == 0) { dismiss(context, id); return; }
+        Notification notification = builder.setTimeoutAfter(left).build();
         notification.flags |= Notification.FLAG_INSISTENT;
         manager(context).notify(id, 1, notification);
-        timeout = () -> { if (id.equals(state(context).getString("active", null))) stop(context); };
-        MAIN.postDelayed(timeout, DURATION);
+        timeout = () -> dismiss(context, id);
+        MAIN.postDelayed(timeout, AlertWindow.remaining(deadline, System.currentTimeMillis(),
+                until, SystemClock.elapsedRealtime()));
     }
 
     private static PendingIntent broadcast(Context context, String id, String action) {
