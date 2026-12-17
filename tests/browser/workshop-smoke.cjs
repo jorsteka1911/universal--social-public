@@ -32,7 +32,7 @@ const fixture=`
 const s=http.createServer((req,res)=>{
  const u=new URL(req.url,'http://127.0.0.1');const name=u.pathname==='/'?(process.env.APP_HTML||'index.html'):u.pathname.slice(1);
  if(!/^(?:semilla-demo-media\/|galeria-gyste\/|taller-gyste\/)?[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$/.test(name)||!fs.existsSync(name)){res.writeHead(404);res.end();return;}
- res.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':name.endsWith('.mp4')?'video/mp4':name.endsWith('.webp')?'image/webp':name.endsWith('.svg')?'image/svg+xml':'application/octet-stream');const bytes=fs.readFileSync(name);res.setHeader('Accept-Ranges','bytes');
+ res.setHeader('content-type',name.endsWith('.html')?'text/html':name.endsWith('.js')||name.endsWith('.mjs')?'text/javascript':name.endsWith('.mp4')?'video/mp4':name.endsWith('.webp')?'image/webp':name.endsWith('.svg')?'image/svg+xml':name.endsWith('.vtt')?'text/vtt':'application/octet-stream');const bytes=fs.readFileSync(name);res.setHeader('Accept-Ranges','bytes');
  const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');
  if(range){
   const first=Number(range[1]),last=Math.min(bytes.length-1,range[2]?Number(range[2]):bytes.length-1);
@@ -136,15 +136,15 @@ const s=http.createServer((req,res)=>{
  assert.equal(await photo.evaluate(async el=>{await el.decode();return el.naturalWidth;}),850);
  assert.ok(await archive.getByText('La Habana Vieja, Cuba · Fotografía histórica de archivo',{exact:true}).isVisible());
  assert.ok((await archive.getByRole('link',{name:'Ficha de archivo'}).getAttribute('href')).includes('90711079'));
- await p.getByRole('button',{name:'Ver las lecciones',exact:true}).tap();await p.locator('#gyste-taller-abierto h2').waitFor();assert.equal(await p.locator('#gyste-taller-abierto [data-taller-lesson]').count(),8);await p.locator('#gyste-taller-abierto summary').first().click();assert.ok(await p.getByRole('heading',{name:'Dibuja una taza con tres formas'}).isVisible());
- const titles=['dibujo-taza','dibujo-sombra','pintura-tonos','pintura-paisaje','madera-patron','madera-mosaico','cuero-diseno-papel'];
+ await p.getByRole('button',{name:'Ver las lecciones',exact:true}).tap();await p.locator('#gyste-taller-abierto h2').waitFor();assert.equal(await p.locator('#gyste-taller-abierto [data-taller-lesson]').count(),10);await p.locator('#gyste-taller-abierto summary').first().click();assert.ok(await p.getByRole('heading',{name:'Dibuja una taza con tres formas'}).isVisible());
+ const titles=['dibujo-casa','dibujo-taza','dibujo-sombra','pintura-tonos','pintura-paisaje','madera-patron','madera-mosaico','cuero-diseno-papel'];
  const workshopSection=p.locator('#gyste-taller-abierto');
  assert.equal(await workshopSection.locator('video').count(),0);
  for(const title of titles){
   const ctl=workshopSection.locator('[data-workshop-demo="'+title+'"]');
   const course=ctl.locator('xpath=ancestor::details').first();
   if(!await course.evaluate(el=>el.open))await course.locator('summary').first().tap();
-  if(title!=='dibujo-taza')assert.ok(!requests.some(u=>u.includes(title+'.mp4')));
+  if(title!=='dibujo-casa')assert.ok(!requests.some(u=>u.includes(title+'-voz.mp4')));
   await ctl.getByRole('button',{name:/Ver demostración/}).tap();
   await verifyMovingVideo(ctl.locator('video'));
   await ctl.getByRole('button',{name:'Cerrar vídeo'}).tap();
@@ -163,6 +163,24 @@ const s=http.createServer((req,res)=>{
  assert.ok(!requests.some(u=>u.includes('cuero-marcapaginas.mp4')));
  await leather.getByRole('button',{name:/Ver demostración de 16 s/}).tap();
  await verifyMovingVideo(leather.locator('video'));
+ const film=workshopSection.locator('[data-workshop-demo="cuero-punzon-y-puntada"]');
+ const filmDetails=film.locator('xpath=ancestor::details').first();
+ await filmDetails.locator('summary').first().tap();
+ assert.ok(!requests.some(u=>u.includes('cuero-punzon-y-puntada-voz.mp4')));
+ const filmButton=film.getByRole('button',{name:/Ver demostración filmada/});
+ await filmButton.tap();
+ const filmVideo=film.locator('video');
+ assert.match(await filmVideo.getAttribute('aria-label'),/filmada, narrada y subtitulada/);
+ await p.waitForFunction(()=>{const v=document.querySelector('[data-workshop-demo="cuero-punzon-y-puntada"] video');return v?.currentTime>0.6&&!v.muted&&v.webkitAudioDecodedByteCount>0;});
+ await verifyMovingVideo(filmVideo);
+ assert.equal(await filmVideo.evaluate(v=>v.duration),35.4);
+ assert.equal(await filmVideo.locator('track').count(),0);
+ await film.getByRole('button',{name:'Cerrar vídeo'}).tap();
+ assert.equal(await filmVideo.count(),0);
+ assert.ok(await filmButton.isVisible());
+ await filmDetails.getByText('Fuentes y créditos del vídeo',{exact:true}).tap();
+ assert.match(await filmDetails.getByRole('link',{name:/Vlada Karpovich/}).getAttribute('href'),/4452757/);
+ assert.match(await filmDetails.getByRole('link',{name:/cottonbro studio/}).getAttribute('href'),/6661923/);
  await p.getByRole('button',{name:'Más secciones',exact:true}).tap();
  await p.locator('#quick-menu-dialog [data-tab=history]').tap();
  for(const [title,w] of [['Paseo del Prado, La Habana, hacia 1900',800],['Malecón, La Habana, hacia 1905',820]]){
@@ -183,7 +201,7 @@ const s=http.createServer((req,res)=>{
  assert.ok(await p.getByRole('heading',{name:'Qué beneficios se han estudiado',exact:true}).isVisible());
  await p.getByRole('link',{name:'Volver a Inicio'}).tap();await p.waitForURL(origin+'/');
  assert.deepEqual(errors,[]);
- console.log('HOME + all 8 workshop demos: frame change, no early media downloads, player close, drawing diagrams, fiction gallery, archive, mock backend.');
+ console.log('HOME + all 10 workshop demos: frame change, no early media downloads, player close, drawing diagrams, fiction gallery, archive, mock backend.');
 
  }catch(e){console.error(e);process.exitCode=1;}finally{await b.close();s.close();}
 })();
