@@ -30,7 +30,15 @@ let gysteCallSlot=null, draft={};
 const navigated=[];
 function goTab(next) { tab=next; navigated.push({tab,chatUser}); }
 function navigationDraftState() {return draft;}
+let modeUnderTest="ready";
+// Install before the app binds its default listener, so a suspended delivery
+// really reaches that exact handler only after the dispatch deadline.
+navigator.serviceWorker.addEventListener("message",e=>{
+ if(modeUnderTest!=="late"||e.data?.type!=="GYSTE_CALL_INTENT_V2")return;
+ e.stopImmediatePropagation();setTimeout(()=>gysteOpenWarmPushCall(e),800);
+});
 window.runCase=async function(mode){
+ modeUnderTest=mode;
  const baseline={uid,deviceId};
  const store=async(device)=>new Promise((resolve,reject)=>{
   const request=indexedDB.open("gyste-push-device-v2",1);
@@ -51,10 +59,6 @@ window.runCase=async function(mode){
  await navigator.serviceWorker.register("/sw.js");
  await navigator.serviceWorker.ready;
  if(!navigator.serviceWorker.controller) await new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}));
- if(mode==="late")navigator.serviceWorker.addEventListener("message",e=>{
-  if(e.data?.type!=="GYSTE_CALL_INTENT_V2")return;
-  e.stopImmediatePropagation();setTimeout(()=>gysteOpenWarmPushCall(e),800);
- },true);
  const result=await new Promise(resolve=>{
   const channel=new MessageChannel();
   channel.port1.onmessage=event=>{channel.port1.close();resolve(event.data);};

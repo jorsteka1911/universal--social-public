@@ -289,3 +289,44 @@ test('a synchronous navigation that never selects the chat restores the former s
  assert.equal(x.finalSaved,null);
  assert.equal(x.chatUser,null);
 });
+
+function verifyV2({row,error=null,change=false,hang=false}={}){
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const start=html.indexOf('async function gysteVerifyWarmCallInvitation('),end=html.indexOf('function gysteOpenWarmPushCall(',start);
+ assert.ok(start>=0&&end>start);
+ let active=true;
+ const filters=[],db={from(table){
+  assert.equal(table,'gyste_call_invites');
+  const q={select(){return q;},eq(col,val){filters.push([col,val]);return q;},
+   maybeSingle(){return hang?new Promise(()=>{}):Promise.resolve().then(()=>{if(change)active=false;return {data:row,error};});}};
+  return q;
+ }};
+ const context={AbortController,Date,clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,Math.min(ms,25)),db,uid,caller,isCurrent:()=>active,intent:{uid,callId,from:caller,video:true,expiresAt:Date.now()+20000,accept:true}};
+ const result=runInNewContext(html.slice(start,end)+'\ngysteVerifyWarmCallInvitation(db,intent,uid,caller,isCurrent)',context);
+ return {result,filters};
+}
+const liveRow=()=>({call_id:callId,caller_id:caller,recipient_id:uid,status:'pending',video:false,expires_at:new Date(Date.now()+12000).toISOString()});
+test('V2 requires the exact authenticated pending row and trusts server media type',async()=>{
+ const {result,filters}=verifyV2({row:liveRow()});
+ assert.deepEqual(filters,[['call_id',callId],['caller_id',caller],['recipient_id',uid]]);
+ const confirmed=await result;
+ assert.equal(confirmed.id,callId);
+ assert.equal(confirmed.video,false);
+ assert.equal(confirmed.autoAccept,true);
+ assert.equal(confirmed.expiresAt<=Date.now()+12000,true);
+});
+for(const [desc,options] of [
+ ['no row',{}],
+ ['rejected query',{row:liveRow(),error:{message:'unavailable'}}],
+ ['different recipient',{row:{...liveRow(),recipient_id:second}}],
+ ['different caller',{row:{...liveRow(),caller_id:second}}],
+ ['different call',{row:{...liveRow(),call_id:second}}],
+ ['already rejected',{row:{...liveRow(),status:'rejected'}}],
+ ['expired at the server',{row:{...liveRow(),expires_at:new Date(Date.now()-1000).toISOString()}}],
+ ['session changed during lookup',{row:liveRow(),change:true}],
+ ['query never settles',{hang:true}],
+]){
+ test(`V2 never returns an automatic action for unconfirmed server state: ${desc}`,async()=>{
+  assert.equal(await verifyV2(options).result,null);
+ });
+}
