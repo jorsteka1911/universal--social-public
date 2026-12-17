@@ -23,15 +23,10 @@ public final class DeviceEnrollment {
         return id.equals(sessions.installation(expected));
     }
 
-    /** Revoke before logout/account switch. Always log out locally, even if offline or revoke fails. */
+    /** Invalidate and clear locally first; revoke the exact retired installation even after a switch. */
     public synchronized void revokeAndClear() throws Exception {
-        try {
-            var current = sessions.currentSession();
-            UUID id = current == null ? null : sessions.installation(current);
-            if (id != null) registry.revoke(current.accessToken(), id);
-        } finally {
-            sessions.clear();
-        }
+        var retired = sessions.retireCurrent();
+        if (retired != null) registry.revoke(retired.bearer, retired.installation);
     }
 
     public interface UserScopedRegistry {

@@ -36,11 +36,13 @@ public final class EnrollmentTest {
         UUID id;
         int registrations, revocations;
         boolean failRevoke;
+        Runnable duringRevoke = () -> {};
         @Override public void register(String access, UUID installation, String token) {
             registrations++; bearer = access; target = token; id = installation;
         }
         @Override public void revoke(String access, UUID installation) {
             revocations++; bearer = access; id = installation;
+            duringRevoke.run();
             if (failRevoke) throw new IllegalStateException("synthetic network failure");
         }
     }
@@ -98,6 +100,8 @@ public final class EnrollmentTest {
         rejects(first::accessToken,"old bearer denied after switch");
         check(!device.enroll(first,FCM) && !sessions.rotate(first,A,T2,expires), "stale enrollment and refresh denied");
         registry.failRevoke = true;
+        registry.duringRevoke = () -> check(sessions.currentSession() == null && disk.last == null,
+                "logout invalidates lease before waiting for remote revoke");
         rejects(device::revokeAndClear,"network failure surfaced");
         check(registry.revocations == 1 && sessions.currentSession() == null && disk.last == null, "local logout survives revoke failure");
         rejects(second::accessToken,"stale worker blocked");

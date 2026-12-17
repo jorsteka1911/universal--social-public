@@ -64,6 +64,24 @@ public final class NativeCallLeaseStore {
                 ? old.installation : null;
     }
 
+    /** Capture the revocation scope and invalidate the current lease before any network waits. */
+    synchronized Retirement retireCurrent() throws Exception {
+        Lease old = loadOnce();
+        Retirement info = old != null && usable(old.account, old.token, old.expiresAt)
+                ? new Retirement(old.installation, old.token) : null;
+        clear();
+        return info;
+    }
+
+    static final class Retirement {
+        final UUID installation;
+        final String bearer;
+        Retirement(UUID installation, String bearer) {
+            this.installation = installation;
+            this.bearer = bearer;
+        }
+    }
+
     private Lease loadOnce() {
         if (!restored) {
             restored = true;
