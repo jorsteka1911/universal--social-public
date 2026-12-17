@@ -49,14 +49,14 @@ public final class NativeCallRuntime {
     static synchronized boolean isConfigured() { return installed != null; }
 
     /** Long I/O runs on WorkManager, never the main/FCM callback thread. */
-    static void handle(NativePushHint hint, BooleanSupplier isStopped) {
-        if (hint == null || isStopped.getAsBoolean()) return;
+    static IncomingCallReceiver.Result handle(NativePushHint hint, BooleanSupplier isStopped) {
+        if (hint == null || isStopped.getAsBoolean()) return IncomingCallReceiver.Result.IGNORED;
         final Lease work;
         synchronized (NativeCallRuntime.class) {
-            if (installed == null) return;
+            if (installed == null) return IncomingCallReceiver.Result.IGNORED;
             work = installed.leaseFor(hint.recipientId());
         }
-        if (work == null) return;
+        if (work == null) return IncomingCallReceiver.Result.IGNORED;
         work.cancelled.set(isStopped);
         try {
             var result = work.receiver.receive(hint.fields());
@@ -65,6 +65,7 @@ public final class NativeCallRuntime {
                 // row still cancels the exact persisted Android notification.
                 work.runIfCurrent(() -> NativeIncomingAlert.cancel(work.runtime.app, hint.callId()));
             }
+            return result;
         } finally { work.cancelled.remove(); }
     }
 

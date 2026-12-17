@@ -41,6 +41,8 @@ jobs:
           java -cp "$scratch" app.gyste.callpilot.NativeCallHandoffTest
           javac --release 17 -cp "$scratch" -d "$scratch" "$base/java/app/gyste/callpilot/NativeCallDecline.java" "$base/test/app/gyste/callpilot/NativeCallDeclineTest.java"
           java -cp "$scratch" app.gyste.callpilot.NativeCallDeclineTest
+          javac --release 17 -cp "$scratch" -d "$scratch" "$base/java/app/gyste/callpilot/NativeCallRetry.java" "$base/test/app/gyste/callpilot/NativeCallRetryTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativeCallRetryTest
       - name: Compile the debug pilot without remote configuration
         working-directory: android-call-pilot
         run: |
