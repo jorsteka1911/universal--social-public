@@ -33,6 +33,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1.0-pilot'
+        if (nativePushLab) testInstrumentationRunner 'app.gyste.callpilot.NativeDeclineOsProbe'
     }
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/ringtone'))
     if (nativePushLab) {
@@ -48,6 +49,7 @@ android {
         sourceSets.debug.java.srcDirs 'src/nativePush/java', '../android-call-transport/src',
                 '../android-call-enrollment/src', '../android-call-enrollment/android-src', '../android-call-auth/src'
         sourceSets.debug.manifest.srcFile 'src/nativePush/AndroidManifest.xml'
+        sourceSets.androidTest.java.srcDir 'src/nativePush/androidTest/java'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

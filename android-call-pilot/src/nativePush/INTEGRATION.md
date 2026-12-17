@@ -55,3 +55,5 @@ permanece **Silenciar**. **Abrir llamada** no se anuncia como aceptación
 nativa: la aceptación y medios siguen detrás de la sesión web verificada.
 
 RPC versionado respaldado por [#65](https://github.com/jorsteka1911/universal--social-public/pull/65), `dd27614ad41765ba147e411cbe8bf57721fd4689`. Debe verificarse su presencia, permisos y comportamiento en el mismo entorno antes de habilitar el botón.
+
+La prueba Android 35 del workflow de APK usa la variante depurada sin red ni Firebase y exige emulador y pantalla dormida. Crea dos notificaciones reales del sistema, comprueba el identificador de sonido r140 y simula una respuesta de servidor fallida (ambas quedan) seguida de resultado confirmado (se retira solo la invitación exacta). No es una pulsación física ni audio registrado ni entrega FCM. La clase de instrumentación solo se construye para el APK de pruebas.

@@ -58,6 +58,29 @@ jobs:
           yes | "$tools/sdkmanager" --licenses > /dev/null
           set -o pipefail
           "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
-          gradle --no-daemon -PgysteNativePush=true assembleDebug
+          gradle --no-daemon -PgysteNativePush=true assembleDebug assembleDebugAndroidTest
           "$tools/apkanalyzer" manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk
+      - name: Verify native decline effect on disposable Android 35
+        if: github.event.repository.private == false
+        working-directory: android-call-pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
+          "$tools/sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          printf 'no\n' | "$tools/avdmanager" create avd --force -n gyste-native-qa -k 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd gyste-native-qa -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics >"$RUNNER_TEMP/gyste-native-emulator.log" 2>&1 &
+          trap 'tail -20 "$RUNNER_TEMP/gyste-native-emulator.log"; adb emu kill || true' EXIT
+          timeout 160 adb wait-for-device
+          for i in $(seq 1 80); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r' || true)" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          bash native-decline-os-fixture.sh build/outputs/apk/debug/*-debug.apk build/outputs/apk/androidTest/debug/*-debug-androidTest.apk
