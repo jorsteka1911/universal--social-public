@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src https://jordaykat-memory-lab.vercel.app; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>JORDAYKAT AI en GYSTE</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;color:#eaf3ff;background:#081726;font:16px/1.6 system-ui,sans-serif}
+    main{max-width:900px;margin:auto;padding:20px}h1{line-height:1.15;font-size:clamp(2rem,7vw,3rem)}
+    h2{line-height:1.25}a{color:#ace1ff}p{max-width:650px}.panel{margin:20px 0;padding:16px;border:1px solid #39576c;border-radius:16px;background:#13283c}
+    .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center} .button,button{display:inline-block;padding:10px 14px;min-height:44px;border-radius:10px;border:none;background:#ace1ff;color:#081726;font:inherit;font-weight:650;text-align:center;text-decoration:none}
+    button{cursor:pointer} button:disabled{opacity:.68;cursor:default} :focus-visible{outline:2px solid white;outline-offset:3px}
+    iframe{width:100%;height:min(75vh,720px);min-height:380px;border:1px solid #39576c;border-radius:10px;background:#fff;margin-top:12px}
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/proyectos.html#jordaykat">← Volver a proyectos de GYSTE</a>
+    <h1>JORDAYKAT AI</h1>
+    <p>Un asistente independiente de la red social. Usa tu cuenta de JORDAYKAT; no introduzcas aquí tus credenciales de GYSTE.</p>
+    <section class="panel" aria-labelledby="independiente">
+      <h2 id="independiente">Abrir JORDAYKAT por separado</h2>
+      <p>La beta independiente usa actualmente memoria temporal. No confíes en que conserve una conversación importante.</p>
+      <a class="button" id="assistant-direct" href="https://jordaykat-memory-lab.vercel.app/" target="_blank" rel="noopener noreferrer">Abrir JORDAYKAT AI en otra pestaña</a>
+    </section>
+    <section class="panel" aria-labelledby="integracion">
+      <h2 id="integracion">Usar el asistente dentro de GYSTE</h2>
+      <p>La ventana integrada es opcional. GYSTE no envía tu sesión, publicaciones ni conversaciones a JORDAYKAT.</p>
+      <div class="actions">
+        <button id="assistant-start" type="button" disabled>Abrir panel integrado</button>
+        <button id="assistant-close" type="button" hidden>Cerrar panel</button>
+      </div>
+      <p id="assistant-status" role="status">Si el panel integrado no está disponible, utiliza el enlace de arriba.</p>
+      <div id="assistant-panel"></div>
+      <noscript><p>El panel integrado necesita JavaScript. Puedes seguir usando los otros enlaces.</p></noscript>
+    </section>
+    <p><a href="/jordaykat-studio.html">Abrir el Estudio local de guiones y subtítulos</a></p>
+    <p><a href="/">Volver a la red social</a></p>
+  </main>
+  <script type="module" src="/jordaykat-en-gyste.mjs"></script>
+</body>
+</html>
