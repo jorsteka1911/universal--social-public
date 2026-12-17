@@ -1,0 +1,43 @@
+name: GYSTE Android native offline pilot
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-native-offline-build.yml'
+      - 'android-call-pilot/**'
+      - 'android-call-enrollment/**'
+      - 'android-call-auth/**'
+      - 'android-call-transport/**'
+      - 'audio-gyste/timbre-telefonico*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Validate isolated contracts
+        run: |
+          bash android-call-transport/test.sh
+          bash android-call-enrollment/test.sh
+          bash android-call-auth/test.sh
+          scratch=$(mktemp -d)
+          base=android-call-pilot/src/nativePush
+          javac --release 17 -d "$scratch" "$base/java/app/gyste/callpilot/NativePushHint.java" "$base/test/app/gyste/callpilot/NativePushHintTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativePushHintTest
+      - name: Compile the debug pilot without remote configuration
+        working-directory: android-call-pilot
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon -PgysteNativePush=true assembleDebug
+          apkanalyzer manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk

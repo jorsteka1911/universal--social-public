@@ -2,6 +2,26 @@ plugins {
     id 'com.android.application' version '8.7.3'
 }
 def nativePushLab = providers.gradleProperty('gysteNativePush').map { it == 'true' }.getOrElse(false)
+def inputSpecs = [
+    GYSTE_SUPABASE_ORIGIN:      ['GYSTE_QA_SUPABASE_ORIGIN',      /https:\/\/[a-z0-9]{20}\.supabase\.co/],
+    GYSTE_SUPABASE_KEY:         ['GYSTE_QA_SUPABASE_KEY',         /sb_publishable_[a-zA-Z0-9_-]{1,256}/],
+    GYSTE_FIREBASE_APP_ID:      ['GYSTE_QA_FIREBASE_APP_ID',      /1:[0-9]{4,24}:android:[a-f0-9]{8,64}/],
+    GYSTE_FIREBASE_API_KEY:     ['GYSTE_QA_FIREBASE_API_KEY',     /AIza[a-zA-Z0-9_-]{20,100}/],
+    GYSTE_FIREBASE_PROJECT_ID:  ['GYSTE_QA_FIREBASE_PROJECT_ID',  /[a-z][a-z0-9-]{4,29}/],
+    GYSTE_FIREBASE_SENDER_ID:   ['GYSTE_QA_FIREBASE_SENDER_ID',   /[0-9]{4,24}/]
+]
+def publicInputs = inputSpecs.collectEntries { name, spec ->
+    def value = nativePushLab ? providers.environmentVariable(spec[0]).orElse('').get() : ''
+    if (!value.isEmpty() && !(value ==~ spec[1])) throw new GradleException("Invalid public QA setting: " + spec[0])
+    [(name): value]
+}
+def remoteConfigured = publicInputs.values().every { !it.isEmpty() }
+if (!remoteConfigured && publicInputs.values().any { !it.isEmpty() }) {
+    throw new GradleException('Remote QA requires every public setting; unset all for the offline APK.')
+}
+if (remoteConfigured && publicInputs.GYSTE_FIREBASE_APP_ID.split(':')[1] != publicInputs.GYSTE_FIREBASE_SENDER_ID) {
+    throw new GradleException('Firebase app ID and sender ID belong to different project numbers.')
+}
 android {
     namespace 'app.gyste.callpilot'
     compileSdk 35
@@ -14,7 +34,14 @@ android {
     }
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/ringtone'))
     if (nativePushLab) {
-        sourceSets.debug.java.srcDirs += ['src/nativePush/java', '../android-call-transport/src']
+        buildFeatures { buildConfig true }
+        buildTypes.debug {
+            applicationIdSuffix '.nativeqa'
+            buildConfigField 'boolean', 'GYSTE_REMOTE_CONFIGURED', String.valueOf(remoteConfigured)
+            publicInputs.each { name, value -> buildConfigField 'String', name, '"' + value + '"' }
+        }
+        sourceSets.debug.java.srcDirs 'src/nativePush/java', '../android-call-transport/src',
+                '../android-call-enrollment/src', '../android-call-enrollment/android-src', '../android-call-auth/src'
         sourceSets.debug.manifest.srcFile 'src/nativePush/AndroidManifest.xml'
     }
     compileOptions {
@@ -25,6 +52,9 @@ android {
 if (nativePushLab) {
     dependencies {
         debugImplementation 'com.google.firebase:firebase-messaging:24.1.2'
+        debugImplementation 'com.google.firebase:firebase-common:21.0.0'
+        debugImplementation 'com.google.android.gms:play-services-tasks:18.2.0'
+        debugImplementation 'com.google.android.gms:play-services-basement:18.3.0'
         debugImplementation 'androidx.work:work-runtime:2.10.1'
     }
 }
