@@ -41,7 +41,45 @@ public final class NativeDeclineOsProbe extends Instrumentation {
             if ((find(notices, id) != null) == present) return;
             SystemClock.sleep(80);
         }
-        throw new AssertionError(present ? "Local alert never appeared" : "Alert remained after verified decline");
+        throw new AssertionError(present ? "Local alert never appeared" : "Alert remained after verified terminal result");
+    }
+
+    private static void verifyRestoredAlertDismissed(Context app, NotificationManager notices,
+            UUID surviving, UUID recipient, UUID caller, IncomingCallReceiver.Status terminal) {
+        UUID id = UUID.randomUUID(), wrongRecipient = UUID.randomUUID();
+        Instant expires = Instant.now().plusSeconds(25);
+        NativeIncomingAlert.show(app, new IncomingCallReceiver.Alert(id, false, expires), recipient, null);
+        try {
+            waitFor(notices, id, true);
+            // The alert lives in Android now. Use a fresh receiver (no memory of posting it).
+            var row = new java.util.concurrent.atomic.AtomicReference<>(new IncomingCallReceiver.Invitation(
+                    id, caller, wrongRecipient, terminal, false, expires));
+            AtomicInteger cancelled = new AtomicInteger();
+            var receiver = new IncomingCallReceiver((session, exact) -> id.equals(exact) ? row.get() : null,
+                    new IncomingCallReceiver.AlertSink() {
+                        @Override public void show(IncomingCallReceiver.Alert ignored) {
+                            throw new AssertionError("Terminal result must not produce an alert");
+                        }
+                        @Override public void cancel(UUID exact) {
+                            cancelled.incrementAndGet();
+                            NativeIncomingAlert.cancel(app, exact);
+                        }
+                    }, Clock.systemUTC());
+            receiver.replaceSession(new IncomingCallReceiver.Session(recipient, () -> "fixture-only"));
+            var hint = new NativePushHint(id, recipient).fields();
+            must(receiver.receive(hint) == IncomingCallReceiver.Result.IGNORED && cancelled.get() == 0,
+                    "mismatched recipient attempted to dismiss a notification");
+            waitFor(notices, id, true);
+            row.set(new IncomingCallReceiver.Invitation(id, caller, recipient, terminal, false, expires));
+            must(receiver.receive(hint) == IncomingCallReceiver.Result.CLOSED && cancelled.get() == 1,
+                    "verified " + terminal + " did not dismiss exactly once");
+            must(receiver.receive(hint) == IncomingCallReceiver.Result.DUPLICATE && cancelled.get() == 1,
+                    "duplicate terminal result must not dismiss again");
+            waitFor(notices, id, false);
+            waitFor(notices, surviving, true);
+        } finally {
+            NativeIncomingAlert.cancel(app, id);
+        }
     }
 
     @Override public void onStart() {
@@ -88,8 +126,11 @@ public final class NativeDeclineOsProbe extends Instrumentation {
             must(confirmed && reads.get() == 2, "server terminal result was not rechecked");
             waitFor(notices, first, false);
             waitFor(notices, other, true);
+            verifyRestoredAlertDismissed(app, notices, other, recipient, caller, IncomingCallReceiver.Status.ACCEPTED);
+            verifyRestoredAlertDismissed(app, notices, other, recipient, caller, IncomingCallReceiver.Status.CANCELLED);
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE PASS: display asleep; active notifications used r140; "
-                    + "synthetic failure preserved both; confirmed exact decline canceled only the target. No FCM or acoustic verification.\n");
+                    + "synthetic failure preserved both; verified rejection, acceptance and cancellation removed only the target, "
+                    + "including a receiver with no previous state. No FCM, call media or acoustic verification.\n");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE FAIL: " + failure + "\n");

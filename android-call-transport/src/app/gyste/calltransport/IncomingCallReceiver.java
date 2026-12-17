@@ -75,7 +75,9 @@ public final class IncomingCallReceiver {
                     // Once closed, a late pending lookup for the same ID cannot reopen it.
                     tracked.put(callId, new Entry(true, now.plusMillis(RETAIN_MS)));
                 }
-                if (old != null) sink.cancel(callId);
+                // The device notification can outlive this process and its in-memory map.
+                // This row is already authenticated and exact; cancel even after recreation.
+                sink.cancel(callId);
                 return Result.CLOSED;
             }
             if (authoritative.expiresAt().isAfter(now.plusMillis(MAX_REMAINING_MS))) return Result.IGNORED;
