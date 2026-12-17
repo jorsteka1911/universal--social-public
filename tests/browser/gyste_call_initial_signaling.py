@@ -128,13 +128,14 @@ def run(case, url, chromium):
         page.goto(url+"/__call_fixture")
         actual=page.evaluate(SCENARIO,dict(path=path,loss=loss,speed=550))
         browser.close()
-        connected=min(actual["audio"], default=0)>=4
-        assert connected==expected,(case,actual)
-        assert actual["rawSame"],(case,actual)
+    connected=min(actual["audio"], default=0)>=4
+    assert connected==expected,(case,actual)
+    assert actual["rawSame"],(case,actual)
     assert max(actual["remoteApplies"], default=0) <= 1,(case,actual)
     if expected:
         assert actual["remoteApplies"] == [1,1],(case,actual)
-        return {"variant":path,"dropped":loss,"connected":connected,**actual}
+    assert actual["server"] == ("pending" if loss == "accept-ack" and not expected else "accepted"),(case,actual)
+    return {"variant":path,"dropped":loss,"connected":connected,**actual}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
