@@ -292,9 +292,11 @@ async function deliverWarmCallToWindow(client,intent){
    };
    try{
     channel=new MessageChannel();
-    timer=setTimeout(()=>finish("unready"),650);
+    const ackMs=650;
+    timer=setTimeout(()=>finish("unready"),ackMs);
     channel.port1.onmessage=e=>finish(e.data?.state==="opened"?"opened":e.data?.state==="foreign"?"foreign":"unready");
-    (focused||client).postMessage({type:"GYSTE_CALL_INTENT_V2",call:intent},[channel.port2]);
+    // A suspended tab must not perform an automatic action after fallback.
+    (focused||client).postMessage({type:"GYSTE_CALL_INTENT_V2",call:{...intent,dispatchDeadlineAt:Date.now()+ackMs}},[channel.port2]);
     sent=true;
    }catch{finish("unready");}
   });

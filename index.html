@@ -5275,20 +5275,32 @@ function gysteOpenWarmPushCall(event){
  const port=event.ports?.[0],call=event.data?.call;
  if(!port)return;
  const reply=state=>{try{port.postMessage({state});}catch{}finally{port.close();}};
+ const key="gyste-call-intent-v1";
+ let prevIntent=null,prevChat=null,staged=false;
  try{
   const workerURL=new URL(event.source?.scriptURL);
   if(workerURL.origin!==location.origin||workerURL.pathname!=="/sw.js")return reply("unready");
   const uid=session?.user?.id;
   if(uid&&uid!==call?.recipientId)return reply("foreign");
   const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const now=Date.now();
   if(!uid||gysteWarmCallReadyUid!==uid||me?.id!==uid||!id.test(call?.callId||"")||!id.test(call?.from||"")||call.from===uid||
-     !Number.isFinite(call.expiresAt)||call.expiresAt<=Date.now()||gysteCallSlot?.controller?.busy())return reply("unready");
+     !Number.isFinite(call.expiresAt)||call.expiresAt<=now||!Number.isFinite(call.dispatchDeadlineAt)||call.dispatchDeadlineAt<=now||call.dispatchDeadlineAt>now+700||gysteCallSlot?.controller?.busy())return reply("unready");
   const draft=navigationDraftState(true);
   if(draft.busy||draft.text||draft.files)return reply("unready");
-  sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({uid,callId:call.callId,from:call.from,video:call.video===true,noticeId:call.noticeId||null,expiresAt:call.expiresAt,accept:call.accept===true,reject:call.reject===true}));
+  prevIntent=sessionStorage.getItem(key);prevChat=chatUser;
+  sessionStorage.setItem(key,JSON.stringify({uid,callId:call.callId,from:call.from,video:call.video===true,noticeId:call.noticeId||null,expiresAt:call.expiresAt,accept:call.accept===true,reject:call.reject===true}));
+  staged=true;
   chatUser=call.from;
   goTab("messages",null,true);
- }catch{return reply("unready");}
+  if(tab!=="messages"||chatUser!==call.from)throw new Error("call route not selected");
+ }catch{
+  if(staged){
+   chatUser=prevChat;
+   try{if(prevIntent===null)sessionStorage.removeItem(key);else sessionStorage.setItem(key,prevIntent);}catch{}
+  }
+  return reply("unready");
+ }
  // This says only that the client accepted navigation; not that the call connected.
  reply("opened");
 }

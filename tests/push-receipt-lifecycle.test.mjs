@@ -237,21 +237,22 @@ test('an invite that expires during the wait opens notices only',async()=>{
  assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
 });
 
-function app({ready=true,signed=uid,source='https://gyste.example/sw.js',draft={},busy=false,storageFails=false,exp=Date.now()+20000}={}){
+function app({ready=true,signed=uid,source='https://gyste.example/sw.js',draft={},busy=false,storageFails=false,dropRoute=false,exp=Date.now()+20000,deadline=Date.now()+600}={}){
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const start=html.indexOf('function gysteOpenWarmPushCall('),end=html.indexOf('navigator.serviceWorker?.addEventListener("message",e=>{',start);
  assert.ok(start>=0&&end>start,'app must expose the actual warm handler in its entry point');
  const actions=[],stored=[],replies=[];
- const box={URL,Date,location:{origin:'https://gyste.example'},chatUser:null,
+ let lastSaved=null;
+ const box={URL,Date,tab:"feed",location:{origin:'https://gyste.example'},chatUser:null,
   session:signed?{user:{id:signed}}:null,me:signed?{id:signed}:null,
   gysteWarmCallReadyUid:ready?signed:null,gysteCallSlot:busy?{controller:{busy:()=>true}}:null,
-  navigationDraftState:()=>draft,sessionStorage:{setItem:(k,v)=>{if(storageFails)throw Error('no storage');stored.push([k,JSON.parse(v)]);}},
-  goTab:(...args)=>actions.push(args),
-  event:{source:{scriptURL:source},data:{call:{callId,from:caller,recipientId:uid,video:true,expiresAt:exp,accept:true}},
+  navigationDraftState:()=>draft,sessionStorage:{getItem:()=>lastSaved,removeItem:()=>{lastSaved=null;},setItem:(k,v)=>{if(storageFails)throw Error('no storage');stored.push([k,JSON.parse(v)]);lastSaved=v;}},
+  goTab:(...args)=>{actions.push(args);if(!dropRoute)box.tab=args[0];},
+  event:{source:{scriptURL:source},data:{call:{callId,from:caller,recipientId:uid,video:true,expiresAt:exp,dispatchDeadlineAt:deadline,accept:true}},
    ports:[{postMessage:m=>replies.push(m.state),close(){}}]}
  };
  runInNewContext(html.slice(start,end)+'\ngysteOpenWarmPushCall(event);',box);
- return {actions,stored,replies};
+ return {actions,stored,replies,finalSaved:lastSaved,chatUser:box.chatUser};
 }
 test('the real app listener acknowledges only after storing and routing an exact session-bound call',()=>{
  const x=app();
@@ -267,6 +268,8 @@ for(const [description,options,status] of [
  ['different account',{signed:second},'foreign'],
  ['other worker',{source:'https://tracker.example/sw.js'},'unready'],
  ['expired',{exp:Date.now()-1},'unready'],
+ ['suspended past acknowledgment deadline',{deadline:Date.now()-1},'unready'],
+ ['invalid deadline',{deadline:NaN},'unready'],
  ['draft',{draft:{text:true}},'unready'],
  ['live call',{busy:true},'unready'],
  ['storage blocked',{storageFails:true},'unready'],
@@ -278,3 +281,11 @@ for(const [description,options,status] of [
   assert.deepEqual(x.stored,[]);
  });
 }
+
+test('a synchronous navigation that never selects the chat restores the former state',()=>{
+ const x=app({dropRoute:true});
+ assert.deepEqual(x.actions,[['messages',null,true]]);
+ assert.deepEqual(x.replies,['unready']);
+ assert.equal(x.finalSaved,null);
+ assert.equal(x.chatUser,null);
+});

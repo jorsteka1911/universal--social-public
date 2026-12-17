@@ -25,10 +25,10 @@ FIXTURE = r"""
 const uid = "10000000-0000-4000-8000-000000000001";
 const deviceId = "10000000-0000-4000-8000-000000000002";
 const other = "10000000-0000-4000-8000-000000000005";
-let me={id:uid}, session={user:{id:uid}}, gysteWarmCallReadyUid=uid, chatUser=null;
+let me={id:uid}, session={user:{id:uid}}, gysteWarmCallReadyUid=uid, chatUser=null, tab="feed";
 let gysteCallSlot=null, draft={};
 const navigated=[];
-function goTab(tab) { navigated.push({tab,chatUser}); }
+function goTab(next) { tab=next; navigated.push({tab,chatUser}); }
 function navigationDraftState() {return draft;}
 window.runCase=async function(mode){
  const baseline={uid,deviceId};
@@ -47,15 +47,20 @@ window.runCase=async function(mode){
  gysteWarmCallReadyUid=mode==="unready"?null:uid;
  draft=mode==="draft"?{text:true}:{};
  me={id:mode==="foreign"?other:uid}; session={user:{id:me.id}};
- navigated.length=0;sessionStorage.clear();
+ navigated.length=0;sessionStorage.clear();tab="feed";
  await navigator.serviceWorker.register("/sw.js");
  await navigator.serviceWorker.ready;
  if(!navigator.serviceWorker.controller) await new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}));
+ if(mode==="late")navigator.serviceWorker.addEventListener("message",e=>{
+  if(e.data?.type!=="GYSTE_CALL_INTENT_V2")return;
+  e.stopImmediatePropagation();setTimeout(()=>gysteOpenWarmPushCall(e),800);
+ },true);
  const result=await new Promise(resolve=>{
   const channel=new MessageChannel();
   channel.port1.onmessage=event=>{channel.port1.close();resolve(event.data);};
   navigator.serviceWorker.controller.postMessage({type:"QA_GYSTE_WARM",mode},[channel.port2]);
  });
+ if(mode==="late")await new Promise(resolve=>setTimeout(resolve,300));
  return {...result,navigated:[...navigated],stored:JSON.parse(sessionStorage.getItem("gyste-call-intent-v1"))};
 };
 """
@@ -120,7 +125,7 @@ def test_browser():
         url = f"http://127.0.0.1:{http.server_port}/"
         browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM"),args=["--no-sandbox","--disable-dev-shm-usage"])
         for width in (320,390):
-            for mode in ("ready","unready","foreign","draft","legacy"):
+            for mode in ("ready","unready","foreign","draft","legacy","late"):
                 ctx=browser.new_context(viewport={"width":width,"height":844},has_touch=True)
                 page=ctx.new_page()
                 page.goto(url+("?legacy=1" if mode=="legacy" else ""))
