@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { MessageChannel } from 'node:worker_threads';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 
 const script=readFileSync(process.env.GYSTE_SW_UNDER_TEST || new URL('../sw.js',import.meta.url),'utf8');
@@ -17,7 +18,7 @@ async function reached(predicate){
  assert.fail('Timed out waiting for mocked worker');
 }
 
-function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevice={uid,deviceId,preview:false}}={}){
+function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply='opened',wait=0,activeDevice={uid,deviceId,preview:false}}={}){
  const listeners=new Map(),shown=[],posts=[],opened=[],messages=[];
  const origin="https://gyste.example";
  const stores=new Map([
@@ -44,14 +45,14 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevi
     matchAll:async ()=>{
      if(failClient==='enumerate')throw Error('window enumeration failed');
      return warm?[{url:origin+'/',focus:async()=>{if(failClient==='focus')throw Error('tab no longer open');},
-      postMessage:m=>{if(failClient==='post')throw Error('tab no longer accepts messages');messages.push(m);}}]:[];
+      postMessage:(m,ports)=>{if(failClient==='post')throw Error('tab no longer accepts messages');messages.push(m);if(!ports?.[0])return;const p=ports[0];if(warmReply)setTimeout(()=>{p.postMessage({state:warmReply});p.close();},wait);else p.close();}}]:[];
     },
     openWindow:async url=>{opened.push(url);},
    },
    registration:{
    showNotification:async (...args)=>{shown.push(args);},
   }},
-  indexedDB:{open:()=>request(()=>db)}, URL, AbortController,
+  indexedDB:{open:()=>request(()=>db)}, URL, AbortController, MessageChannel,
   setTimeout:shortTimeout?(fn,ms)=>setTimeout(fn,Math.min(ms,25)):setTimeout,clearTimeout,
   fetch:async (_url,{body,signal})=>{
    const args=JSON.parse(body);posts.push(args);return await response(args,signal);
@@ -73,6 +74,7 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevi
    dest:{type:'call',callId,from:caller,video:false,expiresAt:Date.now()+20000,noticeId:first,...destPatch},...dataPatch,
   }}}),
   retry:()=>emit('message',{data:{type:'GYSTE_FLUSH_RECEIPTS'}}),
+  changeDevice(value){stores.get('settings').set('active',value);},
   posts,shown,opened,messages,pending:stores.get('pending'),dead:stores.get('dead'),
  };
 }
@@ -139,7 +141,8 @@ for(const warm of [false,true]){
    assert.equal(done,false,'waitUntil ended before the opened receipt finished');
    assert.equal(w.posts[0].receiptKind,'opened');
    if(warm){
-    assert.equal(w.messages[0].type,'GYSTE_CALL_INTENT');
+    assert.equal(w.messages[0].type,'GYSTE_CALL_INTENT_V2');
+    assert.equal(w.messages[0].call.recipientId,uid);
     assert.equal(w.messages[0].call.reject,true);
     assert.equal(w.messages[0].call.callId,callId);
    }else{
@@ -200,3 +203,153 @@ test('message keeps the exact private chat path after a stale tab throws',async(
  assert.equal(w.opened[0],`https://gyste.example/?chat=${caller}`);
  assert.equal(w.messages.length,0);
 });
+for(const warmReply of ['', 'unready']){
+ test(`unready or old tab falls back without replaying a call action (${warmReply||'no ACK'})`,async()=>{
+  const w=worker(()=>({status:200}),{warm:true,warmReply,shortTimeout:true});
+  await w.click('accept');
+  assert.equal(w.messages.length,1);
+  assert.equal(w.opened.length,1);
+  const url=new URL(w.opened[0]);
+  assert.equal(url.searchParams.get('llamada'),callId);
+  assert.equal(url.searchParams.get('de'),caller);
+  assert.equal(url.searchParams.has('aceptar'),false);
+  assert.equal(url.searchParams.has('rechazar'),false);
+  assert.equal(url.searchParams.has('para'),false);
+ });
+}
+test('a different account focused in the old tab opens notices only',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'foreign'});
+ await w.click('reject');
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+ assert.equal(w.posts[0].deviceId,deviceId);
+});
+test('a device change while waiting for ACK hides the private URL',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'',shortTimeout:true});
+ const running=w.click('accept');
+ await reached(()=>w.messages.length===1);
+ w.changeDevice({uid,deviceId:second,preview:false});
+ await running;
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+});
+test('an invite that expires during the wait opens notices only',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,warmReply:'',shortTimeout:true});
+ await w.click('accept',{expiresAt:Date.now()+20});
+ assert.deepEqual(w.opened,['https://gyste.example/?avisos=1']);
+});
+
+function app({ready=true,signed=uid,source='https://gyste.example/sw.js',draft={},busy=false,storageFails=false,dropRoute=false,exp=Date.now()+20000,deadline=Date.now()+600}={}){
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const start=html.indexOf('function gysteOpenWarmPushCall('),end=html.indexOf('navigator.serviceWorker?.addEventListener("message",e=>{',start);
+ assert.ok(start>=0&&end>start,'app must expose the actual warm handler in its entry point');
+ const actions=[],stored=[],replies=[];
+ let lastSaved=null;
+ const box={URL,Date,tab:"feed",location:{origin:'https://gyste.example'},chatUser:null,
+  session:signed?{user:{id:signed}}:null,me:signed?{id:signed}:null,
+  gysteWarmCallReadyUid:ready?signed:null,gysteCallSlot:busy?{controller:{busy:()=>true}}:null,
+  navigationDraftState:()=>draft,sessionStorage:{getItem:()=>lastSaved,removeItem:()=>{lastSaved=null;},setItem:(k,v)=>{if(storageFails)throw Error('no storage');stored.push([k,JSON.parse(v)]);lastSaved=v;}},
+  goTab:(...args)=>{actions.push(args);if(!dropRoute)box.tab=args[0];},
+  event:{source:{scriptURL:source},data:{call:{callId,from:caller,recipientId:uid,video:true,expiresAt:exp,dispatchDeadlineAt:deadline,accept:true}},
+   ports:[{postMessage:m=>replies.push(m.state),close(){}}]}
+ };
+ runInNewContext(html.slice(start,end)+'\ngysteOpenWarmPushCall(event);',box);
+ return {actions,stored,replies,finalSaved:lastSaved,chatUser:box.chatUser};
+}
+test('the real app listener acknowledges only after storing and routing an exact session-bound call',()=>{
+ const x=app();
+ assert.deepEqual(x.actions,[['messages',null,true]]);
+ assert.deepEqual(x.replies,['opened']);
+ assert.equal(x.stored[0][1].uid,uid);
+ assert.equal(x.stored[0][1].callId,callId);
+ assert.equal(x.stored[0][1].accept,true);
+});
+for(const [description,options,status] of [
+ ['boot in progress',{ready:false},'unready'],
+ ['no current session',{signed:null},'unready'],
+ ['different account',{signed:second},'foreign'],
+ ['other worker',{source:'https://tracker.example/sw.js'},'unready'],
+ ['expired',{exp:Date.now()-1},'unready'],
+ ['suspended past acknowledgment deadline',{deadline:Date.now()-1},'unready'],
+ ['invalid deadline',{deadline:NaN},'unready'],
+ ['draft',{draft:{text:true}},'unready'],
+ ['live call',{busy:true},'unready'],
+ ['storage blocked',{storageFails:true},'unready'],
+]){
+ test(`warm handler does not acknowledge navigation or remove state: ${description}`,()=>{
+  const x=app(options);
+  assert.deepEqual(x.actions,[]);
+  assert.deepEqual(x.replies,[status]);
+  assert.deepEqual(x.stored,[]);
+ });
+}
+
+test('a synchronous navigation that never selects the chat restores the former state',()=>{
+ const x=app({dropRoute:true});
+ assert.deepEqual(x.actions,[['messages',null,true]]);
+ assert.deepEqual(x.replies,['unready']);
+ assert.equal(x.finalSaved,null);
+ assert.equal(x.chatUser,null);
+});
+
+function verifyV2({row,error=null,change=false,hang=false}={}){
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const start=html.indexOf('async function gysteVerifyWarmCallInvitation('),end=html.indexOf('function gysteOpenWarmPushCall(',start);
+ assert.ok(start>=0&&end>start);
+ let active=true;
+ const filters=[],db={from(table){
+  assert.equal(table,'gyste_call_invites');
+  const q={select(){return q;},eq(col,val){filters.push([col,val]);return q;},
+   maybeSingle(){return hang?new Promise(()=>{}):Promise.resolve().then(()=>{if(change)active=false;return {data:row,error};});}};
+  return q;
+ }};
+ const context={AbortController,Date,clearTimeout,setTimeout:(fn,ms)=>setTimeout(fn,Math.min(ms,25)),db,uid,caller,isCurrent:()=>active,intent:{uid,callId,from:caller,video:true,expiresAt:Date.now()+20000,accept:true}};
+ const result=runInNewContext(html.slice(start,end)+'\ngysteVerifyWarmCallInvitation(db,intent,uid,caller,isCurrent)',context);
+ return {result,filters};
+}
+const liveRow=()=>({call_id:callId,caller_id:caller,recipient_id:uid,status:'pending',video:false,expires_at:new Date(Date.now()+12000).toISOString()});
+test('V2 requires the exact authenticated pending row and trusts server media type',async()=>{
+ const {result,filters}=verifyV2({row:liveRow()});
+ assert.deepEqual(filters,[['call_id',callId],['caller_id',caller],['recipient_id',uid]]);
+ const confirmed=await result;
+ assert.equal(confirmed.id,callId);
+ assert.equal(confirmed.video,false);
+ assert.equal(confirmed.autoAccept,true);
+ assert.equal(confirmed.expiresAt<=Date.now()+12000,true);
+});
+for(const [desc,options] of [
+ ['no row',{}],
+ ['rejected query',{row:liveRow(),error:{message:'unavailable'}}],
+ ['different recipient',{row:{...liveRow(),recipient_id:second}}],
+ ['different caller',{row:{...liveRow(),caller_id:second}}],
+ ['different call',{row:{...liveRow(),call_id:second}}],
+ ['already rejected',{row:{...liveRow(),status:'rejected'}}],
+ ['expired at the server',{row:{...liveRow(),expires_at:new Date(Date.now()-1000).toISOString()}}],
+ ['session changed during lookup',{row:liveRow(),change:true}],
+ ['query never settles',{hang:true}],
+]){
+ test(`V2 never returns an automatic action for unconfirmed server state: ${desc}`,async()=>{
+  assert.equal(await verifyV2(options).result,null);
+ });
+}
+
+for(const state of ['stay','navigate','detach']){
+ test(`call setup does not continue on a stale chat after the asynchronous V2 check (${state})`,async()=>{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const start=html.indexOf('async function gysteVerifyWarmCallInvitation('),end=html.indexOf('function gysteOpenWarmPushCall(',start);
+  const a=html.indexOf('const callOptions={db,uid,peer:target,host:callPanel'),b=html.indexOf('callPanel.addEventListener("gyste-call-start"',a);
+  assert.ok(start>=0&&end>start&&a>=0&&b>a);
+  const row=liveRow(),panel={isConnected:true};
+  let active=true;
+  const incoming=JSON.stringify({uid,callId,from:caller,video:true,expiresAt:Date.now()+20000,accept:true});
+  const context={AbortController,clearTimeout,setTimeout,Date,uid,target:caller,me:{id:uid},session:{user:{id:uid}},
+   valid:()=>active,gysteCallSlot:null,callPanel:panel,sessionStorage:{getItem:()=>incoming,removeItem(){}},
+   db:{from(){const builder={select:()=>builder,eq:()=>builder,maybeSingle:()=>Promise.resolve().then(()=>{
+    if(state==='navigate')active=false;
+    if(state==='detach')panel.isConnected=false;
+    return {data:row};
+   })};return builder;}}
+  };
+  const reached=await runInNewContext(html.slice(start,end)+'\n(async()=>{'+html.slice(a,b)+'\nreturn callOptions;})()',context);
+  if(state==='stay')assert.equal(reached?.externalInvite?.id,callId);
+  else assert.equal(reached,undefined,'stale setup must return before accessing new chat DOM');
+ });
+}
