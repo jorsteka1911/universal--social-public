@@ -5196,6 +5196,21 @@ async function sendMessage(e){
 }
 const GYSTE_PUSH_CALL_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let gystePendingPushCall=null,gysteVerifiedPushCall=null,gystePushReadyUid=null,gystePushTicket=0;
+const gysteSeenPushCalls=new Map();
+function gysteResetPushCallState(){
+ gystePushReadyUid=null;gysteVerifiedPushCall=null;gystePendingPushCall=null;
+ gystePushTicket++;gysteSeenPushCalls.clear();
+}
+async function gystePushQuery(query){
+ const controller=new AbortController();
+ let timer;
+ try{
+  return await Promise.race([
+   typeof query.abortSignal==="function"?query.abortSignal(controller.signal):query,
+   new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(null);},3500);})
+  ]);
+ }finally{clearTimeout(timer);}
+}
 function gysteQueuePushCall(c,canReject=false){
  const now=Date.now();
  if(!c||typeof c.callId!=="string"||!GYSTE_PUSH_CALL_ID.test(c.callId)||typeof c.from!=="string"||!GYSTE_PUSH_CALL_ID.test(c.from)||
@@ -5212,20 +5227,27 @@ async function gysteRoutePushCall(duringBoot=false){
  if(!c||!active())return false;
  gystePendingPushCall=null;
  if(c.expiresAt<=Date.now()||(c.recipientId&&uid!==c.recipientId)||c.from===uid)return false;
+ const seenKey=uid+":"+c.id+":"+(c.reject?"reject":"open");
+ if(gysteSeenPushCalls.get(seenKey)>Date.now())return false;
+ const remember=expiresAt=>{
+  gysteSeenPushCalls.set(seenKey,expiresAt);
+  if(gysteSeenPushCalls.size>16)gysteSeenPushCalls.delete(gysteSeenPushCalls.keys().next().value);
+ };
  let row;
  try{
-  const result=await db.from("gyste_call_invites").select("status,expires_at,video").eq("call_id",c.id).eq("caller_id",c.from).eq("recipient_id",uid).maybeSingle();
+  const result=await gystePushQuery(db.from("gyste_call_invites").select("status,expires_at,video").eq("call_id",c.id).eq("caller_id",c.from).eq("recipient_id",uid).maybeSingle());
   if(result?.error)return false;
   row=result?.data;
  }catch{return false;}
  const expiresAt=Math.min(c.expiresAt,Date.parse(row?.expires_at));
  if(!active()||c.ticket!==gystePushTicket||row?.status!=="pending"||typeof row.video!=="boolean"||!(expiresAt>Date.now()))return false;
  if(c.reject){
-  try{const result=await db.rpc("gyste_call_invite_reject",{p_call_id:c.id});if(!result?.error)return false;}catch{}
-  // On rejection failure, offer the verified invite for manual action.
-  if(!active()||c.ticket!==gystePushTicket||expiresAt<=Date.now())return false;
+  remember(expiresAt);
+  try{const result=await gystePushQuery(db.rpc("gyste_call_invite_reject",{p_call_id:c.id}));if((!result||result.error)&&active())say("No se pudo confirmar el rechazo. Revisa tus avisos.",true);}catch{if(active())say("No se pudo confirmar el rechazo. Revisa tus avisos.",true);}
+  return false;
  }
  if(gysteCallSlot?.controller?.busy()||(!duringBoot&&!confirmNavigationDraft(true)))return false;
+ remember(expiresAt);
  gysteVerifiedPushCall={id:c.id,from:c.from,uid,video:row.video,expiresAt,status:"pending"};
  chatUser=c.from;
  if(duringBoot)tab="messages";else goTab("messages",null,true);
@@ -5260,12 +5282,10 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
-if(session?.user?.id&&session.user.id!==s?.user?.id){
- gystePushReadyUid=null;gysteVerifiedPushCall=null;gystePendingPushCall=null;
-}
+if(session?.user?.id&&session.user.id!==s?.user?.id)gysteResetPushCallState();
 gysteFaultScope(s?.user?.id||null);session=s;
 if(event==="PASSWORD_RECOVERY"&&s?.user?.id){
-  recoveryUserId=s.user.id;bootEpoch++;me=null;gystePushReadyUid=null;
+  recoveryUserId=s.user.id;bootEpoch++;me=null;gysteResetPushCallState();
   recoveryView();
   return;
 }
