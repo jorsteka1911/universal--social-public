@@ -22,7 +22,7 @@
 //    La cola es PERSISTENTE (IndexedDB propia,
 //    gyste-push-receipts-v1) y deduplicada por (noticeId, estado).
 //    Disparadores de vaciado (ERROR 005, los tres combinados):
-//    intento inmediato al encolar; evento sync del navegador si lo
+//    intento inmediato acotado y protegido por el evento push/clic; sync si lo
 //    ofrece; mensaje GYSTE_FLUSH_RECEIPTS de la app (la app lo manda
 //    al arrancar, al volver a primer plano y al volver la conexión —
 //    evento online de la ventana); y cualquier push o clic
@@ -93,8 +93,12 @@ async function enqueueReceipt(entry){
   await receiptTx(db,"readwrite",store=>store.put({key:entry.noticeId+":"+entry.state,noticeId:entry.noticeId,deviceId:entry.deviceId,token:entry.token,state:entry.state,uid:entry.uid||null,queuedAt:Date.now()}));
   db.close();
  }catch{}
- void flushReceipts();
- try{await self.registration.sync?.register("gyste-receipts");}catch{}
+ // Sin Sync, un worker sin pestañas puede finalizar cuando termine
+ // waitUntil. Incluye el intento de entrega de este recibo en ese plazo.
+ await Promise.all([
+  flushReceipts(entry.noticeId+":"+entry.state),
+  (async()=>{try{await self.registration.sync?.register("gyste-receipts");}catch{}})()
+ ]);
 }
 // --- Prueba de posesión (ERROR 003): la clave privada del
 // dispositivo (ECDSA P-256, NO extraíble) la genera la app al
@@ -137,25 +141,41 @@ async function moveToDead(entry,reason){
  }catch{}
 }
 let receiptFlush=null;
-function flushReceipts(){
- if(receiptFlush)return receiptFlush;
+const RECEIPT_FLUSH_MS=3000;
+const RECEIPT_FETCH_MS=2000;
+function flushReceipts(preferredKey){
+ if(receiptFlush){
+  if(!preferredKey)return receiptFlush;
+  // Un vaciado en curso pudo leer la cola antes de insertar este recibo.
+  return receiptFlush.then(()=>flushReceipts(preferredKey));
+ }
  receiptFlush=(async()=>{
   try{
+   const deadline=Date.now()+RECEIPT_FLUSH_MS;
    const db=await receiptDb();
    const entries=await new Promise((resolve,reject)=>{const t=db.transaction("pending","readonly");const q=t.objectStore("pending").getAll();q.onsuccess=()=>resolve(q.result||[]);q.onerror=()=>reject(q.error);});
    db.close();
+   // Primero el aviso actual; no queda detrás de entregas antiguas sin conexión.
+   const preferred=preferredKey?entries.findIndex(e=>e.key===preferredKey):-1;
+   if(preferred>0)entries.unshift(...entries.splice(preferred,1));
+   if(preferredKey&&preferred<0)return;
    const privateKey=entries.length?await loadDevicePrivateKey():null;
    for(const e of entries){
+    if(Date.now()>=deadline)break;
     let status=0;
     const body={action:"receipt",noticeId:e.noticeId,deviceId:e.deviceId,receiptToken:e.token,receiptKind:e.state};
     if(privateKey){
      // Firma de posesión FRESCA, del instante del envío.
      try{const ts=Date.now();body.deviceTs=ts;body.deviceSig=await signReceipt(privateKey,e.noticeId,e.state,ts);}catch{}
     }
+    const remaining=deadline-Date.now();
+    if(remaining<=0)break;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),Math.min(RECEIPT_FETCH_MS,remaining));
     try{
-     const res=await fetch(PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+     const res=await fetch(PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:controller.signal});
      status=res.status;
-    }catch{status=0;}
+    }catch{status=0;}finally{clearTimeout(timer);}
     // 200: registrada (o duplicado inocuo) → sale de la cola.
     // 4xx (salvo 429): rechazo permanente → sale de la cola y queda
     // anotada como no confirmable (sin reintentos en bucle).
@@ -168,8 +188,7 @@ function flushReceipts(){
     }
    }
   }catch{}
-  receiptFlush=null;
- })();
+ })().finally(()=>{receiptFlush=null;});
  return receiptFlush;
 }
 self.addEventListener("sync",event=>{if(event.tag==="gyste-receipts")event.waitUntil(flushReceipts());});
