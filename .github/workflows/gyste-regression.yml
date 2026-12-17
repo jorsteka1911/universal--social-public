@@ -67,3 +67,6 @@ jobs:
 
       - name: Verify GYSTE inline examples and original starter content
         run: node --test tests/semilla-inline.test.mjs
+
+      - name: Verify warm call notification recovery
+        run: node --test tests/warm-call-intent.test.mjs
