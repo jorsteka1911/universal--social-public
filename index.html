@@ -4786,25 +4786,95 @@ async function gysteEnsureDeviceKey(){
   return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
  }finally{db.close();}
 }
-async function gysteCreateCallInvite(uid,target,detail){
- // Llamadas definitivas (r107): al empezar una llamada, crear el
- // aviso push para el destinatario MEDIANTE EL RPC del servidor
- // gyste_call_invite_create. El cliente YA NO inserta directamente
- // en gyste_notifications ni en gyste_call_invites: la tabla viva
- // no admite kind "call" por inserción de cliente (CHECK + RLS) y
- // la escritura directa quedó retirada. El RPC (SECURITY DEFINER)
- // comprueba can_contact y el bloqueo bilateral, crea la
- // notificación kind "call" y su invitación en UNA transacción y
- // sella expires_at con el RELOJ DEL SERVIDOR (inicio + 45 s): esa
- // es la caducidad única que la función push y la app respetan.
- // Sigue siendo best-effort y silencioso: si el RPC lo deniega
- // (bloqueo, contacto no permitido, ya hay una invitación viva) o
- // falla la red, la llamada sigue por su canal Realtime de siempre
- // y no se muestra ningún error por esto.
- try{
-  const {error}=await db.rpc("gyste_call_invite_create",{p_recipient_id:target,p_video:detail.video===true,p_call_id:detail.id});
-  if(error)return;
- }catch{}
+// Keep persistence independent from WebRTC, but order writes for each signed-in caller and contact.
+const gysteInviteWriteTails=new Map(),gysteInviteBoundHosts=new WeakSet();
+function gysteBindInvitePersistence({db,host,uid,peer,isSignedIn}){
+ if(gysteInviteBoundHosts.has(host))return;
+ gysteInviteBoundHosts.add(host);
+ const key=uid+":"+peer, outgoing=new Map();
+ const notice=host.querySelector("[data-call-persistence]");
+ let revision=0;
+ const signedIn=()=>isSignedIn()===true;
+ const visible=()=>signedIn()&&host.isConnected;
+ const begin=()=>{const rev=++revision;if(visible()&&notice)notice.textContent="";return rev;};
+ const show=(rev,message)=>{if(rev===revision&&visible()&&notice)notice.textContent=message;};
+ // Only log allowlisted codes, never database details, account identifiers or SDP.
+ function safeCode(error){return ["23505","23514","42501","22023","22P02","P0002","PGRST301","PGRST302"].includes(error?.code)?error.code:"unavailable";}
+ async function write(action,args){
+  if(!signedIn())return "session_changed";
+  try{
+   const controller=new AbortController();
+   let timer;
+   try{
+    let request=db.rpc("gyste_call_invite_"+action,args);
+    if(typeof request?.abortSignal==="function")request=request.abortSignal(controller.signal);
+    const outcome=await Promise.race([
+     Promise.resolve(request),
+     new Promise(resolve=>{timer=setTimeout(()=>{resolve(null);controller.abort();},8000);})
+    ]);
+    if(!signedIn())return "session_changed";
+    return outcome===null?"timeout":!outcome||typeof outcome!=="object"?"unavailable":outcome.error?safeCode(outcome.error):"ok";
+   }finally{clearTimeout(timer);}
+  }catch{return signedIn()?"unavailable":"session_changed";}
+ }
+ function enqueue(work){
+  const next=(gysteInviteWriteTails.get(key)||Promise.resolve()).then(work,work);
+  gysteInviteWriteTails.set(key,next);
+  const cleanup=()=>{if(gysteInviteWriteTails.get(key)===next)gysteInviteWriteTails.delete(key);};
+  void next.then(cleanup,cleanup);
+ }
+ function report(action,result,rev){
+  if(result==="session_changed")return;
+  // A cancelled, expired or accepted row cannot be cancelled by the caller again.
+  if(action==="cancel"&&result==="23514")return;
+  if(result==="ok")return;
+  console.warn("GYSTE: resultado del aviso de llamada",action,result);
+  if(action==="create"){
+   show(rev,result==="23505"?"El servidor no pudo registrar un aviso nuevo. Si el primer intento sigue pendiente, espera hasta 45 segundos y vuelve a llamar.":"No se pudo confirmar el aviso en el servidor. El otro teléfono podría no sonar si GYSTE está cerrada.");
+  }else if(action==="cancel"){
+   show(rev,"No se pudo confirmar la cancelación en el servidor. El aviso podría seguir visible hasta que caduque.");
+  }else{
+   show(rev,action==="accept"?"No se pudo confirmar la aceptación en el servidor. GYSTE seguirá intentando conectar.":"No se pudo confirmar el rechazo en el servidor. La invitación puede seguir visible hasta que caduque.");
+  }
+ }
+ const callId=e=>typeof e?.detail?.id==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(e.detail.id)?e.detail.id:null;
+ host.addEventListener("gyste-call-start",e=>{
+  const id=callId(e), d=e.detail;if(!id||d?.peer!==peer||!signedIn()||outgoing.has(id))return;
+  const record={started:false};outgoing.set(id,record);const rev=begin();
+  enqueue(async()=>{
+   if(outgoing.get(id)!==record||!signedIn())return;
+   record.started=true;
+   record.result=await write("create",{p_recipient_id:peer,p_video:d.video===true,p_call_id:id});
+   report("create",record.result,rev);
+  });
+ });
+ host.addEventListener("gyste-call-end",e=>{
+  const id=callId(e),record=outgoing.get(id);if(!record)return;
+  outgoing.delete(id);if(!record.started)return;
+  const rev=revision;
+  enqueue(async()=>{
+   if(record.result==="session_changed")return;
+   const args={p_call_id:id};
+   let result=await write("cancel",args);
+   // A timed-out create may still commit. Retry only the exact old ID,
+   // briefly and only when its outcome was uncertain; never cancel the pair.
+   if(record.result==="timeout"||record.result==="unavailable"){
+    for(const delay of [250,750,1500]){
+     if(result!=="P0002"||!signedIn())break;
+     await new Promise(resolve=>setTimeout(resolve,delay));
+     result=await write("cancel",args);
+    }
+   }
+   report("cancel",result,rev);
+  });
+ });
+ for(const action of ["accept","reject"]){
+  host.addEventListener(action==="accept"?"gyste-call-accepted":"gyste-call-rejected",e=>{
+   const id=callId(e);if(!id||!signedIn())return;
+   const rev=begin();
+   void write(action,{p_call_id:id}).then(result=>report(action,result,rev));
+  });
+ }
 }
 function pushKeyBytes(key){return Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),c=>c.charCodeAt(0));}
 async function gysteDisablePhonePush(){const state=await pushDeviceStore();await pushDeviceStore(true,null);const reg=await navigator.serviceWorker?.getRegistration("/");if(reg){for(const n of await reg.getNotifications())n.close();const sub=await reg.pushManager?.getSubscription();if(sub)await sub.unsubscribe();}if(state?.uid===session?.user?.id&&state.deviceId)await pushAPI({action:"unsubscribe",deviceId:state.deviceId});}
@@ -5203,7 +5273,7 @@ async function messagesView(page=0){
  if(personError){shell(`<p class="error">No se pudo cargar el perfil: ${esc(personError.message)}</p>`);return;}
  chatPeerProfile=person;
  const canCompose=chatContactAvailable(person);
- shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" tabindex="0" aria-label="Mensajes de la conversación" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><button type="button" class="secondary" id="chat-tail" aria-controls="chatlist" hidden>Ir al último mensaje ↓</button><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
+ shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><p class="muted" role="status" data-call-persistence></p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" tabindex="0" aria-label="Mensajes de la conversación" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><button type="button" class="secondary" id="chat-tail" aria-controls="chatlist" hidden>Ir al último mensaje ↓</button><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
  void presenceTick();
  document.getElementById("chat-open-profile").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("chat-profile-name").onclick=()=>openMemberProfile(requestedChat);
@@ -5227,19 +5297,7 @@ async function messagesView(page=0){
  try{const inviteRes=await db.from("gyste_call_invites").select("status,expires_at").eq("call_id",intent.callId).eq("recipient_id",uid).maybeSingle();const inviteRow=inviteRes?.data;if(inviteRow){callOptions.externalInvite.status=inviteRow.status;const expMs=Date.parse(inviteRow.expires_at);if(Number.isFinite(expMs))callOptions.externalInvite.expiresAt=expMs;}}catch{}
  }}}}catch{}
  if(!valid()||!callPanel.isConnected)return;
- callPanel.addEventListener("gyste-call-start",e=>{const d=e?.detail||{};if(d.peer===target&&typeof d.id==="string")void gysteCreateCallInvite(uid,target,d);});
- // Llamadas definitivas (r107): mantener el estado de la invitación
- // persistida MEDIANTE LOS RPC del servidor: el destinatario acepta
- // o rechaza (gyste_call_invite_accept / _reject) y quien llama
- // cancela (gyste_call_invite_cancel). La escritura directa sobre
- // gyste_call_invites quedó retirada (sin políticas de UPDATE para
- // el cliente): cada RPC verifica en el servidor quién llama
- // (auth.uid()) y que la invitación sigue pending y vigente.
- // Best-effort: un fallo aquí no afecta a la llamada en curso.
- const gysteSetInviteStatus=(callId,status)=>{try{const fn=status==="accepted"?"gyste_call_invite_accept":status==="rejected"?"gyste_call_invite_reject":status==="cancelled"?"gyste_call_invite_cancel":null;if(!fn)return;void db.rpc(fn,{p_call_id:callId}).then(()=>{},()=>{});}catch{}};
- callPanel.addEventListener("gyste-call-accepted",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"accepted");});
- callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
- callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
+ gysteBindInvitePersistence({db,host:callPanel,uid,peer:target,isSignedIn:()=>!gysteLogoutBusy&&me?.id===uid&&session?.user?.id===uid});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
  import("/gyste-calls-v02.mjs?v=20261217-ronda-ice").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
