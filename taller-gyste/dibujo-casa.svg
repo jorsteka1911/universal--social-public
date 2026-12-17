@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="450" viewBox="0 0 640 450" role="img" aria-labelledby="tit desc">
+ <title id="tit">Casa de frente dibujada con formas simples</title><desc id="desc">Pared rectangular, tejado triangular, dos ventanas divididas y puerta en la base.</desc>
+ <rect width="640" height="450" fill="#fbf7f0"/>
+ <g fill="none" stroke="#28333b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M170 220V368H470V220M143 223L320 73L497 223Z M280 368v-94h80v94 M198 252h52v53h-52Z M390 252h52v53h-52Z M224 252v53 M198 279h52 M416 252v53 M390 279h52"/>
+ <circle cx="345" cy="324" r="3"/>
+ </g>
+ <path d="M461 238v117m0-112 9-9m-9 24 9-9m-9 24 9-9m-9 24 9-9m-9 24 9-9m-9 24 9-9m-9 24 9-9m-9 24 9-9" opacity=".8" fill="none" stroke="#9e8c78"/>
+ <text x="320" y="412" text-anchor="middle" fill="#11675b" font-size="18" font-family="system-ui,sans-serif">Rectángulo · triángulo · detalles · luz</text>
+</svg>

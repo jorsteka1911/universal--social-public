@@ -30,7 +30,7 @@ test('editorial and starter lessons are real static copy, outside demo identitie
  const {editorialEntries,starterCourses}=await import('../gyste-contenido-inicial-v01.mjs');
  assert.equal(editorialEntries.length,3);
  assert.equal(starterCourses.length,4);
- assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),8);
+ assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),9);
  assert.ok(starterCourses.every(c=>c.lessons.every(l=>l.materials&&l.steps.length===3&&l.check)));
  assert.ok(editorialEntries.every(x=>!Object.hasOwn(x,'user_id')));
 });
@@ -95,21 +95,23 @@ test('Memoria del Mundo identifies the archival image separately from generated 
  assert.ok(f.length<80000);
 });
 
-test('all eight workshop lessons have unique small local MP4s, and both drawing lessons have diagrams',async()=>{
+test('all nine workshop lessons have local narrated MP4s, captions, and drawing diagrams',async()=>{
  const {starterCourses,workshopVideoPath}=await import('../gyste-contenido-inicial-v01.mjs');
  const {readFile}=await import('node:fs/promises');
  const lessons=starterCourses.flatMap(c=>c.lessons);
- assert.equal(lessons.length,8);
- assert.equal(new Set(lessons.map(l=>l.demo)).size,8);
+ assert.equal(lessons.length,9);
+ assert.equal(new Set(lessons.map(l=>l.demo)).size,9);
  for(const l of lessons){
   const media=workshopVideoPath(l.demo);
   assert.match(media,/^\/taller-gyste\/[a-z-]+\.mp4$/);
   const bytes=await readFile(new URL('..'+media,import.meta.url));
   assert.equal(bytes.subarray(4,8).toString(),'ftyp');
-  assert.ok(bytes.length<120000);
+  assert.ok(bytes.length<275000);
+  assert.ok(bytes.includes(Buffer.from("mp4a")));
+  assert.match(await readFile(new URL("../taller-gyste/"+l.demo+".vtt",import.meta.url),"utf8"),/^WEBVTT/);
   assert.ok(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'));
   if(l.demo.startsWith('dibujo-')){
-   const svg=await readFile(new URL('..'+media.replace('.mp4','.svg'),import.meta.url),'utf8');
+   const svg=await readFile(new URL('..'+media.replace('-voz.mp4','.svg'),import.meta.url),'utf8');
    assert.match(svg,/<svg\b/);assert.doesNotMatch(svg,/<script\b/i);
   }
  }
