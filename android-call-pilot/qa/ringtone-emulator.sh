@@ -92,6 +92,7 @@ capture_pcm() {
   [[ -n "${GYSTE_VIRTUAL_AUDIO_MONITOR:-}" ]] || return 0
   timeout --signal=INT 3 parec --device="$GYSTE_VIRTUAL_AUDIO_MONITOR" --format=s16le --rate=16000 --channels=1 --raw >"$temp/$mode.pcm" || rc=$?
   [[ "$rc" == 0 || "$rc" == 124 ]] || fail "Audio monitor failed ($rc)"
+  if [[ "$mode" != silence ]]; then pactl list short sink-inputs; fi
   python3 - "$temp/$mode.pcm" "$mode" <<'PY'
 import array, math, sys
 pcm=array.array('h')
