@@ -4808,10 +4808,82 @@ async function gysteCreateCallInvite(uid,target,detail){
 }
 function pushKeyBytes(key){return Uint8Array.from(atob(key.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(key.length/4)*4,"=")),c=>c.charCodeAt(0));}
 async function gysteDisablePhonePush(){const state=await pushDeviceStore();await pushDeviceStore(true,null);const reg=await navigator.serviceWorker?.getRegistration("/");if(reg){for(const n of await reg.getNotifications())n.close();const sub=await reg.pushManager?.getSubscription();if(sub)await sub.unsubscribe();}if(state?.uid===session?.user?.id&&state.deviceId)await pushAPI({action:"unsubscribe",deviceId:state.deviceId});}
-async function bindPhonePush(uid){const on=document.getElementById("push-phone-on"),off=document.getElementById("push-phone-off"),preview=document.getElementById("push-phone-preview"),status=document.getElementById("push-phone-status"),local=document.getElementById("push-phone-local");if(!on||!off||!preview||!status||!local)return;let busy=false;const valid=()=>me?.id===uid&&session?.user?.id===uid&&on.isConnected;const supports=window.isSecureContext&&"Notification" in window&&"PushManager" in window&&"serviceWorker" in navigator&&"indexedDB" in window; if(!supports){on.disabled=off.disabled=local.disabled=true;status.textContent="Este navegador no admite avisos con GYSTE cerrada. Abre GYSTE en Chrome de Android.";return;}
+async function bindPhonePush(uid){const on=document.getElementById("push-phone-on"),off=document.getElementById("push-phone-off"),preview=document.getElementById("push-phone-preview"),status=document.getElementById("push-phone-status"),local=document.getElementById("push-phone-local");if(!on||!off||!preview||!status||!local)return;let busy=false;const valid=()=>!gysteLogoutBusy&&me?.id===uid&&session?.user?.id===uid&&on.isConnected;const supports=window.isSecureContext&&"Notification" in window&&"PushManager" in window&&"serviceWorker" in navigator&&"indexedDB" in window; if(!supports){on.disabled=off.disabled=local.disabled=true;status.textContent="Este navegador no admite avisos con GYSTE cerrada. Abre GYSTE en Chrome de Android.";return;}
  try{const state=await pushDeviceStore();if(valid()&&state?.uid===uid){preview.checked=state.preview===true;const reg=await navigator.serviceWorker.getRegistration("/");const sub=await reg?.pushManager.getSubscription();if(valid())status.textContent=Notification.permission!=="granted"?"Revisa el permiso de notificaciones del teléfono.":!sub?"La suscripción del teléfono ya no existe. Pulsa Activar para recibir llamadas.":"Suscripción local presente. Pulsa Activar / Probar para confirmar el registro en el servidor.";}}catch{}
  local.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=local.disabled=true;try{if(Notification.permission!=="granted")throw Error("Concede primero el permiso de GYSTE en Chrome.");const ready=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error("Activa primero los avisos del teléfono.")),8000))]);if(!valid())return;await ready.showNotification("GYSTE · Prueba local",{body:"Este aviso comprueba los permisos de Android, sin pasar por el servidor.",tag:"gyste-local-test",data:{path:"/"}});if(valid())status.textContent="Chrome aceptó la prueba local. Baja la barra de notificaciones. Si está allí pero no aparece arriba de la pantalla, abre Ajustes → Aplicaciones → Chrome → Notificaciones → gyste-app.vercel.app y activa Mostrar en pantalla si existe. Si la prueba local aparece pero la del servidor no, informa al administrador."; }catch(e){if(valid())status.textContent="Prueba local: "+String(e.message||"error");}finally{busy=false;if(valid())on.disabled=off.disabled=local.disabled=false;}};
- on.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=true;let deviceId=null;const token=session.access_token;try{const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("Permiso no concedido. Habilita las notificaciones en los ajustes de Chrome.");if(!valid())return;status.textContent="Registrando este teléfono…";const reg=await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});await reg.update().catch(()=>{});const ready=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error("Recarga GYSTE y vuelve a intentar")),15000))]);const key=(await pushAPI(null)).publicKey;let sub=await ready.pushManager.getSubscription();if(sub){const existing=sub.options.applicationServerKey;if(!existing||Array.from(new Uint8Array(existing)).join(",")!==Array.from(pushKeyBytes(key)).join(",")){await sub.unsubscribe();sub=null;}}if(!sub)sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKeyBytes(key)});if(!valid())return;const old=await pushDeviceStore();deviceId=old?.uid===uid?old.deviceId:crypto.randomUUID();const show=preview.checked;await pushDeviceStore(true,{uid,deviceId,preview:show});const j=sub.toJSON();const devicePublicKey=await gysteEnsureDeviceKey().catch(()=>null);const result=await pushAPI({action:"subscribe",deviceId,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,preview:show,...(devicePublicKey?{devicePublicKey}:{})},token);if(!valid()){await pushAPI({action:"unsubscribe",deviceId},token).catch(()=>{});return;}status.textContent=result.accepted?"El servidor aceptó el aviso de prueba. Baja la barra de notificaciones. Si no aparece, pulsa Prueba local (Android) para distinguir la recepción del servidor de los permisos del teléfono.":"No se confirmó el envío.";}catch(e){if(deviceId&&me?.id===uid&&session?.user?.id===uid){const current=await pushDeviceStore().catch(()=>null);if(current?.uid===uid&&current.deviceId===deviceId){status.textContent="Registro pendiente de confirmar. Vuelve a pulsar Activar.";}}if(valid())status.textContent="No se pudo activar: "+String(e.message||"error");}finally{busy=false;if(valid())on.disabled=off.disabled=false;}};
+ on.onclick=async()=>{
+  if(busy||!valid())return;
+  busy=true;on.disabled=off.disabled=local.disabled=true;
+  const token=session.access_token;
+  let deviceId=null;
+  try{
+   const permission=await Notification.requestPermission();
+   if(permission!=="granted")throw Error("Permiso no concedido. Habilita las notificaciones en los ajustes de Chrome.");
+   if(!valid())return;
+   status.textContent="Registrando este teléfono…";
+   const reg=await navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"});
+   await reg.update().catch(()=>{});
+   const ready=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error("Recarga GYSTE y vuelve a intentar")),15000))]);
+   const appKey=pushKeyBytes((await pushAPI(null)).publicKey);
+   const subscribeLocal=()=>ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:appKey});
+   let sub=await ready.pushManager.getSubscription();
+   if(!valid())return;
+   if(sub){
+    const existing=sub.options.applicationServerKey;
+    if(!existing||Array.from(new Uint8Array(existing)).join(",")!==Array.from(appKey).join(",")){
+     await sub.unsubscribe();sub=null;
+    }
+   }
+   if(!valid())return;
+   if(!sub)sub=await subscribeLocal();
+   if(!valid())return;
+   const old=await pushDeviceStore();
+   if(!valid())return;
+   deviceId=old?.uid===uid&&old.deviceId?old.deviceId:crypto.randomUUID();
+   const show=preview.checked;
+   await pushDeviceStore(true,{uid,deviceId,preview:show});
+   const stillOwns=async()=>{
+    if(!valid())return false;
+    const active=await pushDeviceStore();
+    return valid()&&Notification.permission==="granted"&&active?.uid===uid&&active.deviceId===deviceId&&active.preview===show;
+   };
+   const devicePublicKey=await gysteEnsureDeviceKey().catch(()=>null);
+   if(!await stillOwns())return;
+   const registerSub=subscription=>{
+    const j=subscription.toJSON();
+    return pushAPI({action:"subscribe",deviceId,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,preview:show,...(devicePublicKey?{devicePublicKey}:{})},token);
+   };
+   const abandonStaleWrite=async result=>{
+    // A server write overtaking logout must not restore the old recipient.
+    // Do not clean up merely because the same account changed view or tab.
+    if(result?.code!=="subscription_expired"&&(gysteLogoutBusy||session?.user?.id!==uid)){
+     await pushAPI({action:"unsubscribe",deviceId},token).catch(()=>{});
+    }
+   };
+   let result=await registerSub(sub);
+   if(!await stillOwns()){await abandonStaleWrite(result);return;}
+   // The provider rejected this endpoint (404/410); the first test did
+   // not go out. Repair once on this explicit click, never on a generic
+   // failure, and keep the same account, device id and privacy setting.
+   if(result?.accepted===false&&result.code==="subscription_expired"){
+    status.textContent="La suscripción caducó. Renovando el registro de este teléfono…";
+    const current=await ready.pushManager.getSubscription();
+    if(!await stillOwns()||(current&&current.endpoint!==sub.endpoint))return;
+    if(current)await current.unsubscribe();
+    if(!await stillOwns())return;
+    const remaining=await ready.pushManager.getSubscription();
+    if(!await stillOwns()||remaining)return;
+    const replacement=await subscribeLocal();
+    if(!await stillOwns())return;
+    result=await registerSub(replacement);
+    if(!await stillOwns()){await abandonStaleWrite(result);return;}
+   }
+   status.textContent=result.accepted
+    ?"El servidor aceptó el aviso de prueba. Baja la barra de notificaciones. Si no aparece, pulsa Prueba local (Android) para distinguir la recepción del servidor de los permisos del teléfono."
+    :result.code==="subscription_expired"?"El proveedor volvió a rechazar este registro. Revisa el permiso de Chrome y usa Prueba local (Android).":"No se confirmó el envío.";
+  }catch(e){if(valid())status.textContent="No se pudo activar: "+String(e.message||"error");}
+  finally{busy=false;if(valid())on.disabled=off.disabled=local.disabled=false;}
+ };
  off.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=true;try{await gysteDisablePhonePush();if(valid())status.textContent="Avisos del teléfono desactivados.";}catch{if(valid())status.textContent="Avisos locales desactivados; no se pudo confirmar la baja del servidor.";}finally{busy=false;if(valid())on.disabled=off.disabled=false;}};
 }
 let gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};
