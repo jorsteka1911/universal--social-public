@@ -193,3 +193,16 @@ begin
 end;
 $function$
 ;
+
+-- Native clients can feature-detect the guarded contract. No fallback to a
+-- pre-migration legacy action if this authenticated-only entry point is absent.
+CREATE OR REPLACE FUNCTION public.gyste_native_call_invite_reject_v1(p_call_id uuid)
+RETURNS public.gyste_call_invites LANGUAGE sql SECURITY INVOKER
+SET search_path TO '' SET lock_timeout TO '3s'
+AS $function$
+  SELECT public.gyste_call_invite_reject(p_call_id);
+$function$;
+REVOKE ALL ON FUNCTION public.gyste_native_call_invite_reject_v1(uuid)
+  FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.gyste_native_call_invite_reject_v1(uuid)
+  TO authenticated;

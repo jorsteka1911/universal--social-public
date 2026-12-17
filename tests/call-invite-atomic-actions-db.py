@@ -133,3 +133,42 @@ with psycopg.connect(dsn, autocommit=True) as owner:
         expect(first,"P0002",lambda: action(first,"accept",str(uuid.uuid4())))
         assert status(owner,current)=="pending"
         print("PASS: lazy expiry + create, missing call, wrong actor, anonymous, helper and UPDATE access")
+
+        # Native versioned entry is available only to an authenticated recipient.
+        def native_reject(conn, call_id):
+            return conn.execute(
+                "SELECT status, updated_at FROM public.gyste_native_call_invite_reject_v1(%s)",
+                (call_id,)).fetchone()
+
+        native_call = make(owner, caller=str(uuid.uuid4()), recipient=b)
+        for role, uid in (("anon", b), ("service_role", b), ("authenticated", outsider),
+                          ("authenticated", ""), ("authenticated", a)):
+            actor(first, uid, role)
+            expect(first, "42501", lambda: native_reject(first,native_call))
+        auth, anon, service, definer = owner.execute("""
+            SELECT has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+                   has_function_privilege('anon', p.oid, 'EXECUTE'),
+                   has_function_privilege('service_role', p.oid, 'EXECUTE'),
+                   p.prosecdef
+            FROM pg_proc p
+            WHERE p.oid = 'public.gyste_native_call_invite_reject_v1(uuid)'::regprocedure
+        """).fetchone()
+        assert (auth, anon, service, definer) == (True, False, False, False)
+        actor(first,b)
+        assert action(first,"accept",native_call)[0] == "accepted"
+        actor(second,b)
+        losing = pool.submit(native_reject, second, native_call)
+        await_lock(owner, second_id)
+        first.commit()
+        expect(second,"23514",lambda: losing.result(timeout=3))
+        assert status(owner,native_call) == "accepted" and update_count(owner,native_call) == 1
+
+        native_call = make(owner, caller=str(uuid.uuid4()), recipient=b)
+        actor(first,b)
+        rejected = native_reject(first,native_call)
+        first.commit()
+        actor(second,b)
+        assert native_reject(second,native_call) == rejected and rejected[0] == "rejected"
+        second.commit()
+        assert update_count(owner,native_call) == 1
+        print("PASS: native reject ACL, losing reject vs accept, and idempotent native retry")
