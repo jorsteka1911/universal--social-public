@@ -68,6 +68,45 @@ capture_audio_evidence() {
 sound_key() {
   sed -n 's/^[[:space:]]*mSoundNotificationKey=//p' "$temp/notification.log" | tr -d '\r'
 }
+capture_pcm() {
+  local mode="$1" rc=0
+  [[ -n "${GYSTE_VIRTUAL_AUDIO_MONITOR:-}" ]] || return 0
+  timeout --signal=INT 3 parec --device="$GYSTE_VIRTUAL_AUDIO_MONITOR" --format=s16le --rate=16000 --channels=1 --raw >"$temp/$mode.pcm" || rc=$?
+  [[ "$rc" == 0 || "$rc" == 124 ]] || fail "Audio monitor failed ($rc)"
+  python3 - "$temp/$mode.pcm" "$mode" <<'PY'
+import array, math, sys
+pcm=array.array('h')
+with open(sys.argv[1], 'rb') as f:
+    data=f.read()
+pcm.frombytes(data[:len(data)//2*2])
+assert len(pcm)>=16000, f'Incomplete capture: {len(pcm)} samples'
+rms=math.sqrt(sum(x*x for x in pcm)/len(pcm))
+mode=sys.argv[2]
+if mode=='silence':
+    assert rms<=16, f'Quiet control unexpectedly played audio: RMS {rms:.1f}'
+else:
+    assert rms>=64, f'No ringtone PCM reached the virtual sink: RMS {rms:.1f}'
+print(f'PASS: virtual output {mode}, {len(pcm)} samples, RMS {rms:.1f} (no physical speaker)')
+PY
+}
+wait_for_home() {
+  local until=$((SECONDS+5)) resumed
+  while ((SECONDS < until)); do
+    resumed=$(d dumpsys activity activities | sed -n '/topResumedActivity=/p')
+    [[ -n "$resumed" && "$resumed" != *"$pkg"* ]] && return 0
+    sleep .2
+  done
+  fail 'The emulator did not reach Launcher after Home'
+}
+wait_for_sleep() {
+  local until=$((SECONDS+5))
+  while ((SECONDS < until)); do
+    d dumpsys power >"$temp/power.log"
+    grep -q 'mWakefulness=Asleep' "$temp/power.log" && return 0
+    sleep .2
+  done
+  fail 'Display did not go to sleep before the alert'
+}
 wait_for_ring() {
   local key end=$((SECONDS+22))
   while ((SECONDS < end)); do
@@ -107,13 +146,13 @@ wait_for_ring_stop() {
 
 snapshot
 [[ "$(sound_key)" != *"|$pkg|"* ]] || fail 'Unexpected existing sound'
+capture_pcm silence
 tap_label 'Simular llamada en 10 segundos'
 d input keyevent KEYCODE_HOME
-if d dumpsys activity activities | grep 'topResumedActivity=' | grep -q "$pkg"; then
-  fail 'Pilot remains in foreground after Home'
-fi
+wait_for_home
 background_key=$(wait_for_ring)
 assert_ring "$background_key"
+capture_pcm background
 capture_audio_evidence
 printf 'PASS: Android reported pilot sound in background; key=%s\n' "$background_key"
 wait_for_ring_stop 38
@@ -125,11 +164,11 @@ d am start -W -n "$pkg/.MainActivity"
 tap_label 'Simular llamada en 10 segundos'
 d input keyevent KEYCODE_HOME
 d input keyevent KEYCODE_SLEEP
-d dumpsys power >"$temp/power.log"
-grep -q 'mWakefulness=Asleep' "$temp/power.log" || fail 'Display did not go to sleep before the alert'
+wait_for_sleep
 locked_key=$(wait_for_ring)
 [[ "$locked_key" != "$background_key" ]] || fail 'Reused previous alert identity'
 assert_ring "$locked_key"
+capture_pcm display-off
 capture_audio_evidence
 printf 'PASS: Android reported the new pilot sound after display sleep; key=%s\n' "$locked_key"
 wait_for_ring_stop 38
