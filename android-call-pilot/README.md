@@ -10,8 +10,20 @@ Con JDK 17+ y Android SDK 35: `cd android-call-pilot && gradle assembleDebug`. U
 
 1. Confirma la huella SHA-256 del APK entregado por el equipo. Instala el piloto; es una app independiente. Activa el permiso desde **Permitir notificaciones**. Comprueba el volumen de timbre del teléfono y que el canal permita el sonido/vibración; no anula silencio, Bluetooth, auriculares ni «No molestar».
 2. Pulsa **Simular llamada ahora**. Escucha la campana y pulsa **Aceptar**. Repite con **Rechazar**. Los botones no abren micrófono, cámara ni una sesión con otra persona. Comprueba que se detenga al actuar y, si no haces nada, tras aproximadamente 30 segundos.
-3. Pulsa **Simular llamada en 10 segundos** y ve a Inicio, abre otra app o bloquea la pantalla. Anota si el teléfono suena por el altavoz, si vibra y qué botones se ven. Desde Android 14, el usuario decide si permite una pantalla completa; sin permiso el piloto mantiene el aviso normal. Ahora no hay ejecución remota: solo esta alarma local, que Android puede aplazar. El aviso caduca si llega más de dos minutos tarde.
+3. Pulsa **Simular llamada en 10 segundos** y ve a Inicio, abre otra app o bloquea la pantalla. Anota si el teléfono suena por el altavoz, si vibra y qué botones se ven. Desde Android 14, el usuario decide si permite una pantalla completa; sin permiso el piloto mantiene el aviso normal. Ahora no hay ejecución remota: solo esta alarma local, que Android puede aplazar. El aviso conserva su vencimiento inicial: si la alarma llega tarde, solo suena durante el tiempo restante y no aparece si ya venció.
 4. Si necesitas repetirlo, prueba primero en pantalla abierta. Para retirarlo, desinstala solo **GYSTE · Piloto de llamadas**; no toca la PWA.
+
+## Vencimiento y verificación local
+
+La alarma local conserva su vencimiento desde que se programa. Los botones, la notificación de Android y la limpieza mientras vive el proceso usan el mismo límite. El futuro adaptador **solo** podrá pasar a `showUntil` el ID y vencimiento de una invitación autenticada de #49 (en el hilo principal), y a `dismiss` su ID exacto. Los reintentos de un ID todavía vigente no reinician el sonido; los avisos ya vencidos o fuera del límite de 60 s se descartan. El puente que entregue avisos reales y valide acciones no está conectado.
+
+Pruebas reproducibles JDK 17+ desde la raíz:
+```sh
+out=$(mktemp -d)
+javac -d "$out" android-call-pilot/src/{main,test}/java/app/gyste/callpilot/AlertWindow*.java
+java -cp "$out" app.gyste.callpilot.AlertWindowTest
+rm -r "$out"
+```
 
 ## Lo que falta para una llamada real
 
