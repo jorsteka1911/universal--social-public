@@ -160,8 +160,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   ch.subscribe(s=>{if(!alive()||channels.get(other)!==state)return;state.ready=s==="SUBSCRIBED";state.closed=s==="CLOSED";if(state.ready){state.settle?.(true);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l&&["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){if(state.closed)state.settle?.(false);if(call?.legs.has(other)){const l=call.legs.get(other);if(!state.closed&&call.phase==="active"&&l.pc.connectionState==="connected"){
      say("Audio y vídeo conectados; recuperando señalización…");
     }else if(!state.closed&&call.phase==="active"&&["disconnected","failed"].includes(l.pc.connectionState)){
-     // Do not bypass bounded ICE recovery when both paths drop at once.
-     say("Conexión interrumpida. Reconectando…");scheduleRecovery(call,l);
+     // Preserve the leg for the existing ICE-state/rejoin recovery handlers.
+     say("Conexión interrumpida. Reconectando…");
     }else leaveLeg(other,"Conexión interrumpida");}}ui();});
   return state;
  }
