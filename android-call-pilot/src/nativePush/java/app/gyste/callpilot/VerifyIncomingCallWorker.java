@@ -13,10 +13,11 @@ public final class VerifyIncomingCallWorker extends Worker {
         long now = System.currentTimeMillis();
         UUID call = NativePushHint.uuid(getInputData().getString("call_id"));
         UUID recipient = NativePushHint.uuid(getInputData().getString("recipient_id"));
-        if (isStopped() || call == null || recipient == null || queued <= 0 || queued > now
-                || now - queued >= 60_000L) return Result.success();
-        NativeCallRuntime.handle(new NativePushHint(call, recipient), this::isStopped);
-        // A later hint may re-check its own event. Don't retry a stale notification forever.
-        return Result.success();
+        if (isStopped() || call == null || recipient == null || !NativeCallRetry.fresh(queued, now)) {
+            return Result.success();
+        }
+        var result = NativeCallRuntime.handle(new NativePushHint(call, recipient), this::isStopped);
+        return NativeCallRetry.shouldRetry(result, getRunAttemptCount(), queued,
+                System.currentTimeMillis(), isStopped()) ? Result.retry() : Result.success();
     }
 }

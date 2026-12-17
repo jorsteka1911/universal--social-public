@@ -1,6 +1,7 @@
 package app.gyste.callpilot;
 
 import android.os.Build;
+import androidx.work.BackoffPolicy;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.OneTimeWorkRequest;
@@ -8,6 +9,7 @@ import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkManager;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
+import java.util.concurrent.TimeUnit;
 
 public final class GysteCallMessagingService extends FirebaseMessagingService {
     @Override public void onNewToken(String token) {
@@ -26,7 +28,8 @@ public final class GysteCallMessagingService extends FirebaseMessagingService {
                 .putLong("queued_at", System.currentTimeMillis())
                 .build();
         OneTimeWorkRequest.Builder request = new OneTimeWorkRequest.Builder(VerifyIncomingCallWorker.class)
-                .setInputData(input);
+                .setInputData(input)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, NativeCallRetry.BACKOFF_MS, TimeUnit.MILLISECONDS);
         // Pre-31 expedited work requires another foreground notification before verification.
         // Leave those versions as best-effort regular work; never announce an unverified call.
         if (Build.VERSION.SDK_INT >= 31 && message.getPriority() == RemoteMessage.PRIORITY_HIGH) {
