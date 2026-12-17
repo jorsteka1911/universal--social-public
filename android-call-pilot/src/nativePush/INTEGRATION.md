@@ -32,3 +32,13 @@ con los medios; ningún enlace ni hora local por sí solos autorizan esa acción
 Pruebas: `node --test tests/native-call-handoff.test.mjs` y comprobaciones JVM
 `NativeCallHandoffTest` en la validación del APK sin configuración remota.
 Esto no es una prueba de transporte FCM, altavoz físico o llamada a Cuba.
+
+La interfaz completa también tiene una prueba local con Chromium y Supabase
+sintético (sin FCM ni cuentas reales): abre solo la invitación propia y no
+inicia WebRTC hasta que se pulse en la web. Con Node en Linux x64:
+
+```sh
+deps=$(mktemp -d)
+npm install --prefix "$deps" --no-audit --no-fund playwright@1.62.1 @sparticuz/chromium@131.0.1
+NODE_PATH="$deps/node_modules" node tests/browser/native-call-handoff.cjs
+```

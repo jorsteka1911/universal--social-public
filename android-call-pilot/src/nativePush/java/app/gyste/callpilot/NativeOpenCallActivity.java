@@ -26,6 +26,7 @@ public final class NativeOpenCallActivity extends Activity {
     static PendingIntent intent(Context app, UUID callId, UUID recipient) {
         return PendingIntent.getActivity(app, 0,
                 new Intent(app, NativeOpenCallActivity.class).setAction(ACTION)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         .setData(key(callId, recipient))
                         .putExtra(NativeIncomingAlert.EXTRA, callId.toString())
                         .putExtra(RECIPIENT, recipient.toString()),
