@@ -243,7 +243,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
-  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
+  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();playRemote(el);};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
@@ -309,13 +309,34 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   await desc(c,l,"offer",{round});
   say("Reconectando…");
  }
- async function desc(c,l,kind,extra={}){await send(c,l.other,kind,{sdp:l.pc.localDescription.sdp,...extra});l.descriptionSent=true;for(const candidate of l.out.splice(0))tell(c,l.other,"ice",{candidate});}
+ async function deliverDescription(c,l,payload){
+  await send(c,l.other,payload.kind,payload.data);
+  if(!alive()||call!==c||c.legs.get(l.other)!==l||payload.round!==l.restartRound)return;
+  l.descriptionSent=true;for(const candidate of l.out.splice(0))tell(c,l.other,"ice",{candidate});
+ }
+ async function deliverInitialDescription(c,l){
+  const payload=l.initialDescription;
+  if(!payload||payload.inFlight||l.restartRound!==0||l.pc.connectionState==="connected"||
+   (payload.kind==="offer"&&l.remoteSet)||!alive()||call!==c||c.legs.get(l.other)!==l)return;
+  payload.inFlight=true;
+  try{await deliverDescription(c,l,payload);}catch{/* The next ready heartbeat can retry. */}
+  finally{payload.inFlight=false;}
+ }
+ async function desc(c,l,kind,extra={}){
+  const payload={kind,data:{sdp:l.pc.localDescription.sdp,...extra},round:l.restartRound,inFlight:false};
+  if(payload.round!==0){await deliverDescription(c,l,payload);return;}
+  // Broadcast ACK is from the server, not from the other browser. Keep the
+  // original initial SDP intact and re-deliver it within the existing bounded
+  // ready heartbeat. Never generate another offer or change the ICE round.
+  l.initialDescription=payload;
+  await deliverInitialDescription(c,l);
+ }
  async function remoteDesc(l,type,sdp){await l.pc.setRemoteDescription({type,sdp});l.remoteSet=true;for(const x of l.in.splice(0))await l.pc.addIceCandidate(x).catch(()=>{});}
  async function offer(c,l){if(l.offered)return;l.offered=true;await l.pc.setLocalDescription(await l.pc.createOffer());await desc(c,l,"offer");}
  async function connect(c,other){
   const l=leg(c,other);if(l.localReady||l.connecting)return;l.connecting=true;await channel(other).promise;if(call!==c)return;
   l.localReady=true;l.connecting=false;
-  const ping=()=>{if(call!==c||!c.legs.has(other)||++l.attempts>15){clearInterval(l.retry);if(call===c&&l.pc.connectionState!=="connected")leaveLeg(other,"No se pudo conectar con un participante.");return;}tell(c,other,"ready");};
+  const ping=()=>{if(call!==c||!c.legs.has(other)||++l.attempts>15){clearInterval(l.retry);if(call===c&&l.pc.connectionState!=="connected")leaveLeg(other,"No se pudo conectar con un participante.");return;}tell(c,other,"ready");void deliverInitialDescription(c,l);};
   ping();l.retry=setInterval(ping,2500);
   if(l.remoteReady&&uid<other)await offer(c,l);
  }
@@ -328,7 +349,33 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   try{await media(c);await send(c,peer,"invite",{video:withVideo,owner:uid,initial:peer,exp:c.exp});announceInvite(peer,c);if(call===c&&c.phase==="outgoing")say("Llamando… esperando que la otra persona acepte.");}catch{if(call===c)finish("No se pudo iniciar la llamada.",true);}finally{opening=false;ui();}
  }
  audio.onclick=()=>{unlockRing();void start(false);};video.onclick=()=>{unlockRing();void start(true);};
- accept.onclick=async()=>{const c=call;if(c?.phase!=="incoming")return;await refreshBlocked();if(call!==c||c.phase!=="incoming")return;if(isBlocked(c.owner)){finish("Has bloqueado a esta persona.",false);return;}c.phase="joining";ui();say("Solicitando permiso…");try{await media(c);await send(c,c.owner,"accept");host.dispatchEvent(new CustomEvent("gyste-call-accepted",{detail:{id:c.id,peer:c.owner}}));if(!c.guest)await connect(c,c.owner);setTimer(c);}catch{if(call===c)finish("No se pudo acceder al micrófono o cámara.",true);}};
+ accept.onclick=async()=>{
+  const c=call;if(c?.phase!=="incoming")return;
+  await refreshBlocked();
+  if(call!==c||c.phase!=="incoming")return;
+  if(isBlocked(c.owner)){finish("Has bloqueado a esta persona.",false);return;}
+  c.phase="joining";ui();say("Solicitando permiso…");
+  try{await media(c);}catch{if(call===c)finish("No se pudo acceder al micrófono o cámara.",true);return;}
+  if(!alive()||call!==c)return;
+  const accepted=()=>host.dispatchEvent(new CustomEvent("gyste-call-accepted",{detail:{id:c.id,peer:c.owner}}));
+  try{
+   if(c.guest){
+    // A third guest must receive the owner's explicit commit before opening media connections.
+    await send(c,c.owner,"accept");
+    if(call!==c)return;
+    accepted();
+   }else{
+    // Do not block the persisted acceptance on a Realtime server ACK. The caller
+    // can recover it from the exact authenticated invite and exchange ready signals.
+    accepted();
+    if(call!==c)return;
+    tell(c,c.owner,"accept");
+    say("Conectando audio y vídeo…");
+    await connect(c,c.owner);
+   }
+   if(call===c)setTimer(c);
+  }catch{if(call===c)finish("No se pudo establecer la señalización de la llamada.",true);}
+ };
  reject.onclick=()=>{if(call)host.dispatchEvent(new CustomEvent("gyste-call-rejected",{detail:{id:call.id,peer}}));finish("Invitación rechazada",true);};end.onclick=()=>finish("Llamada finalizada",true);
  mute.onclick=()=>{const t=call?.stream?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;mute.textContent=t.enabled?"Silenciar":"Activar micrófono";}};
  recoverMic.onclick=async()=>{
@@ -504,6 +551,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // with them. ICE candidates and "ready" are not renegotiation; if
   // the leg was already cut, the peer is out of c.allowed and their
   // signals were dropped by the check above.
+  // SDP already applied to this leg cannot be applied a second time.
+  // Ignore normal delivery retries before querying the blocks again.
+  if((p.kind==="offer"||p.kind==="answer")&&c.legs.get(other)?.remoteSet)return;
   if(["restart","offer","answer"].includes(p.kind)){await refreshBlocked(true);if(call!==c||c.id!==p.id)return;if(isBlocked(other)){cutBlockedLeg(other);return;}}
   const l=leg(c,other);
   if(p.kind==="restart"){
