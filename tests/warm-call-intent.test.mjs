@@ -18,17 +18,17 @@ function fixture({row={status:'pending',video:true,expires_at:new Date(now+25000
  const listenerStart=html.indexOf('navigator.serviceWorker?.addEventListener("message",e=>{'),listenerEnd=html.indexOf('\nvoid gysteFlushReceipts();',listenerStart);
  assert.ok(start>=0&&end>start&&listenerStart>=0&&listenerEnd>listenerStart);
  const ctx={
-  URL,location:{origin},bootEpoch:1,me:null,session:null,chatUser:null,
+  URL,AbortController,setTimeout,clearTimeout,location:{origin},bootEpoch:1,me:null,session:null,chatUser:null,
   confirmNavigationDraft:()=>true,gysteCallSlot:null,
   goTab:(tab)=>routes.push(tab),navigator:{serviceWorker:{addEventListener:(_,fn)=>client=fn}},
   db:{from(table){queries.push(['table',table]);return{
-   select(){return this},eq(k,v){queries.push([k,v]);return this},maybeSingle:async()=>({data:row})};
+   select(){return this},eq(k,v){queries.push([k,v]);return this},maybeSingle:async()=>({data:await row})};
   },rpc:async(...a)=>{rpcs.push(a);return{error:null};}}
  };
  const activate=(id=uid,process=true)=>ctx.fn.activate(id,process);
  // The same scope holds the real queue, route, consume and worker listener.
  runInNewContext(html.slice(start,end)+'\n'+html.slice(listenerStart,listenerEnd)+
-  '\nfn={activate:(id,process)=>{me={id};session={user:{id}};gystePushReadyUid=id;return process?gysteRoutePushCall(true):null},take:gysteTakePushCall,queue:gysteQueuePushCall,route:gysteRoutePushCall};',ctx);
+  '\nfn={activate:(id,process)=>{me={id};session={user:{id}};gystePushReadyUid=id;return process?gysteRoutePushCall(true):null},take:gysteTakePushCall,queue:gysteQueuePushCall,route:gysteRoutePushCall,reset:gysteResetPushCallState};',ctx);
  const existing={url:origin+'/',async focus(){if(badFocus)throw new Error('client gone');return this;},
   postMessage(data,ports){if(supportsV2)client({data,ports,source:{scriptURL:origin+'/sw.js'}});}
  };
@@ -83,6 +83,23 @@ test('live rejection uses authenticated RPC only from the same-origin worker',as
  assert.equal(x.rpcs.length,1);assert.equal(x.rpcs[0][0],'gyste_call_invite_reject');assert.equal(x.rpcs[0][1].p_call_id,callId);assert.equal(x.routes.length,0);
  const y=fixture();await y.activate(uid,false);
  assert.equal(y.ctx.fn.queue({...call,reject:true}),true);assert.equal(await y.ctx.fn.route(),true);assert.equal(y.rpcs.length,0);
+});
+
+test('retries do not reopen or re-reject an invite, and clearing session discards the queued call',async()=>{
+ const x=fixture();await x.activate(uid,false);
+ await x.tap();await x.tap();assert.deepEqual(x.routes,['messages']);assert.equal(x.queries.length,4);
+ await x.tap('reject');await x.tap('reject');assert.equal(x.rpcs.length,1);
+ const y=fixture();await y.tap();y.ctx.fn.reset();assert.equal(await y.activate(other),false);assert.equal(y.queries.length,0);
+});
+
+test('an invite query completed after switching accounts cannot navigate the new account',async()=>{
+ let release;
+ const row=new Promise(resolve=>{release=resolve;});
+ const x=fixture({row});await x.activate(uid,false);
+ await x.tap();await tick();assert.equal(x.queries.length,4);
+ x.ctx.fn.reset();await x.activate(other,false);
+ release({status:'pending',video:true,expires_at:new Date(now+25000).toISOString()});await tick();await tick();
+ assert.deepEqual(x.routes,[]);assert.equal(x.ctx.fn.take(other,peer),null);
 });
 
 test('main and worker scripts parse',()=>{
