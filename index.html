@@ -4803,8 +4803,18 @@ function gysteBindInvitePersistence({db,host,uid,peer,isSignedIn}){
  async function write(action,args){
   if(!signedIn())return "session_changed";
   try{
-   const {error}=await db.rpc("gyste_call_invite_"+action,args);
-   return signedIn()?(error?safeCode(error):"ok"):"session_changed";
+   const controller=new AbortController();
+   let timer;
+   try{
+    let request=db.rpc("gyste_call_invite_"+action,args);
+    if(typeof request?.abortSignal==="function")request=request.abortSignal(controller.signal);
+    const outcome=await Promise.race([
+     Promise.resolve(request),
+     new Promise(resolve=>{timer=setTimeout(()=>{resolve(null);controller.abort();},8000);})
+    ]);
+    if(!signedIn())return "session_changed";
+    return outcome===null?"timeout":!outcome||typeof outcome!=="object"?"unavailable":outcome.error?safeCode(outcome.error):"ok";
+   }finally{clearTimeout(timer);}
   }catch{return signedIn()?"unavailable":"session_changed";}
  }
  function enqueue(work){
@@ -4834,14 +4844,29 @@ function gysteBindInvitePersistence({db,host,uid,peer,isSignedIn}){
   enqueue(async()=>{
    if(outgoing.get(id)!==record||!signedIn())return;
    record.started=true;
-   report("create",await write("create",{p_recipient_id:peer,p_video:d.video===true,p_call_id:id}),rev);
+   record.result=await write("create",{p_recipient_id:peer,p_video:d.video===true,p_call_id:id});
+   report("create",record.result,rev);
   });
  });
  host.addEventListener("gyste-call-end",e=>{
   const id=callId(e),record=outgoing.get(id);if(!record)return;
   outgoing.delete(id);if(!record.started)return;
   const rev=revision;
-  enqueue(async()=>{report("cancel",await write("cancel",{p_call_id:id}),rev);});
+  enqueue(async()=>{
+   if(record.result==="session_changed")return;
+   const args={p_call_id:id};
+   let result=await write("cancel",args);
+   // A timed-out create may still commit. Retry only the exact old ID,
+   // briefly and only when its outcome was uncertain; never cancel the pair.
+   if(record.result==="timeout"||record.result==="unavailable"){
+    for(const delay of [250,750,1500]){
+     if(result!=="P0002"||!signedIn())break;
+     await new Promise(resolve=>setTimeout(resolve,delay));
+     result=await write("cancel",args);
+    }
+   }
+   report("cancel",result,rev);
+  });
  });
  for(const action of ["accept","reject"]){
   host.addEventListener(action==="accept"?"gyste-call-accepted":"gyste-call-rejected",e=>{
