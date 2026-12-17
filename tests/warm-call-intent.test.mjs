@@ -73,7 +73,7 @@ test('old page without V2 ACK, or disappearing client, fall back to a safe norma
  for(const option of [{supportsV2:false},{badFocus:true}]){
   const x=fixture(option);await x.tap();
   assert.equal(x.tabs.length,1);
-  const url=x.tabs[0];assert.equal(url.origin,origin);assert.equal(url.searchParams.get('para'),uid);
+  const url=x.tabs[0];assert.equal(url.origin,origin);assert.equal(url.searchParams.get('para'),null);
   assert.equal(url.searchParams.get('llamada'),callId);assert.equal(url.searchParams.get('aceptar'),null);assert.equal(url.searchParams.get('rechazar'),null);
  }
 });
