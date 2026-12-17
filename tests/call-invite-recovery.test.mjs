@@ -117,3 +117,56 @@ test('ordinary media and Academy playback never pause streams in a call', async(
  runInNewContext(academyPause,context);
  assert.deepEqual(all.map(m=>m.paused),[false,false,true,true]);
 });
+
+// Use the actual receive dispatch and the real one-description gate, with a
+// synthetic transport, to deliver a delayed SDP before the current one.
+{
+ const {readFileSync}=await import('node:fs');
+ const {createCallSignalGate}=await import('../gyste-call-signal-gate.mjs');
+ const {answerDecision}=await import('../gyste-call-reconnect-v01.mjs');
+ const src=readFileSync(new URL('../gyste-calls-v02.mjs',import.meta.url),'utf8');
+ const start=src.indexOf('  if((p.kind==="offer"||p.kind==="answer"||p.kind==="ice")&&!l.gate.accept');
+ const validate=src.lastIndexOf('  if(p.kind==="offer"||p.kind==="answer"){',start);
+ const end=src.indexOf('\n }\n // Mid-call block watch triggers',start);
+ assert.ok(start>=0&&end>start);
+ const dispatch=new (Object.getPrototypeOf(async()=>{}).constructor)(
+  'p','l','uid','other','c','answerDecision','remoteDesc','desc','say',
+  src.slice(validate>=0?validate:start,end)
+ );
+ async function receiving(kind,{round=2,ready=true}={}){
+  const [self,other]=kind==='answer'?[uid,peer]:[peer,uid];
+  const c={id},accepted=[];
+  const l={offered:ready,remoteSet:false,localReady:ready,restartRound:round,
+   gate:createCallSignalGate({selfId:self,peerId:other,callId:id,role:kind==='answer'?'caller':'callee'}),
+   pc:{createAnswer:async()=>({}),setLocalDescription:async()=>{}}
+  };
+  return {accepted,l,async receive(round,sid){
+   await dispatch({kind,round,sid,sdp:'v=0'},l,self,other,c,answerDecision,
+    async(l,type)=>{accepted.push(type);l.remoteSet=true;},async()=>{},()=>{});
+  }};
+ }
+ for(const kind of ['answer','offer']){
+  test('late '+kind+' cannot consume the current ICE round gate',async()=>{
+   const r=await receiving(kind);
+   await r.receive(1,'old');
+   assert.deepEqual(r.accepted,[]);
+   await r.receive(2,'current');
+   assert.deepEqual(r.accepted,[kind]);
+   await r.receive(2,'duplicate');
+   assert.deepEqual(r.accepted,[kind]);
+  });
+  test('initial unnumbered '+kind+' still works',async()=>{
+   const r=await receiving(kind,{round:0});
+   await r.receive(undefined,'initial');
+   assert.deepEqual(r.accepted,[kind]);
+  });
+  test('early '+kind+' cannot consume the gate before local readiness',async()=>{
+   const r=await receiving(kind,{round:0,ready:false});
+   await r.receive(undefined,'early');
+   assert.deepEqual(r.accepted,[]);
+   r.l.offered=r.l.localReady=true;
+   await r.receive(undefined,'ready');
+   assert.deepEqual(r.accepted,[kind]);
+  });
+ }
+}
