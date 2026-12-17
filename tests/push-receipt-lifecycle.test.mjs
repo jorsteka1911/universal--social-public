@@ -330,3 +330,26 @@ for(const [desc,options] of [
   assert.equal(await verifyV2(options).result,null);
  });
 }
+
+for(const state of ['stay','navigate','detach']){
+ test(`call setup does not continue on a stale chat after the asynchronous V2 check (${state})`,async()=>{
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const start=html.indexOf('async function gysteVerifyWarmCallInvitation('),end=html.indexOf('function gysteOpenWarmPushCall(',start);
+  const a=html.indexOf('const callOptions={db,uid,peer:target,host:callPanel'),b=html.indexOf('callPanel.addEventListener("gyste-call-start"',a);
+  assert.ok(start>=0&&end>start&&a>=0&&b>a);
+  const row=liveRow(),panel={isConnected:true};
+  let active=true;
+  const incoming=JSON.stringify({uid,callId,from:caller,video:true,expiresAt:Date.now()+20000,accept:true});
+  const context={AbortController,clearTimeout,setTimeout,Date,uid,target:caller,me:{id:uid},session:{user:{id:uid}},
+   valid:()=>active,gysteCallSlot:null,callPanel:panel,sessionStorage:{getItem:()=>incoming,removeItem(){}},
+   db:{from(){const builder={select:()=>builder,eq:()=>builder,maybeSingle:()=>Promise.resolve().then(()=>{
+    if(state==='navigate')active=false;
+    if(state==='detach')panel.isConnected=false;
+    return {data:row};
+   })};return builder;}}
+  };
+  const reached=await runInNewContext(html.slice(start,end)+'\n(async()=>{'+html.slice(a,b)+'\nreturn callOptions;})()',context);
+  if(state==='stay')assert.equal(reached?.externalInvite?.id,callId);
+  else assert.equal(reached,undefined,'stale setup must return before accessing new chat DOM');
+ });
+}

@@ -5068,6 +5068,7 @@ async function messagesView(page=0){
  // más esta fila (el vale de confirmación NO autoriza llamadas).
  try{const inviteRes=await db.from("gyste_call_invites").select("status,expires_at").eq("call_id",intent.callId).eq("recipient_id",uid).maybeSingle();const inviteRow=inviteRes?.data;if(inviteRow){callOptions.externalInvite.status=inviteRow.status;const expMs=Date.parse(inviteRow.expires_at);if(Number.isFinite(expMs))callOptions.externalInvite.expiresAt=expMs;}}catch{}
  }}}}catch{}
+ if(!valid()||!callPanel.isConnected)return;
  callPanel.addEventListener("gyste-call-start",e=>{const d=e?.detail||{};if(d.peer===target&&typeof d.id==="string")void gysteCreateCallInvite(uid,target,d);});
  // Llamadas definitivas (r107): mantener el estado de la invitación
  // persistida MEDIANTE LOS RPC del servidor: el destinatario acepta
