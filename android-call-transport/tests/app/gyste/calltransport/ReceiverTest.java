@@ -68,11 +68,13 @@ public final class ReceiverTest {
         f = new Fixture(); f.login(CALLEE); f.row = row(CALLEE,PENDING,NOW.plusSeconds(45));
         eq(SHOWN, f.receiver.receive(hint(CALLEE))); f.receiver.replaceSession(null);
         eq(List.of(CALL), f.cancelled); eq(IGNORED, f.receiver.receive(hint(CALLEE))); pass("logout clears exact local alert and future deliveries");
-        for (Status s : List.of(ACCEPTED, REJECTED, EXPIRED)) {
+        for (Status s : List.of(ACCEPTED, REJECTED, CANCELLED, EXPIRED)) {
             f = new Fixture(); f.login(CALLEE); f.row = row(CALLEE,s,NOW.plusSeconds(45));
             eq(CLOSED, f.receiver.receive(hint(CALLEE))); eq(0, f.shown.size());
+            eq(List.of(CALL), f.cancelled);
+            eq(DUPLICATE, f.receiver.receive(hint(CALLEE))); eq(List.of(CALL), f.cancelled);
+            pass(s + " on a fresh process cancels the exact persisted alert once");
         }
-        pass("accepted, rejected and expired server rows cannot produce incoming alert");
         f = new Fixture(); f.login(CALLEE); f.row = row(CALLEE,PENDING,NOW.plusSeconds(45)); f.multiple = true;
         eq(IGNORED, f.receiver.receive(hint(CALLEE))); eq(0, f.shown.size()); pass("more than one backend row fails closed");
         accountChangedDuringRead(false);

@@ -59,13 +59,7 @@ public final class NativeCallRuntime {
         if (work == null) return IncomingCallReceiver.Result.IGNORED;
         work.cancelled.set(isStopped);
         try {
-            var result = work.receiver.receive(hint.fields());
-            if (result == IncomingCallReceiver.Result.CLOSED) {
-                // In-memory dedupe may be empty after process death. A verified terminal
-                // row still cancels the exact persisted Android notification.
-                work.runIfCurrent(() -> NativeIncomingAlert.cancel(work.runtime.app, hint.callId()));
-            }
-            return result;
+            return work.receiver.receive(hint.fields());
         } finally { work.cancelled.remove(); }
     }
 
