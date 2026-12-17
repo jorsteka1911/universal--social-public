@@ -29,8 +29,8 @@ test('local hide preferences persist and removed mounts are never painted',()=>{
 test('editorial and starter lessons are real static copy, outside demo identities',async()=>{
  const {editorialEntries,starterCourses}=await import('../gyste-contenido-inicial-v01.mjs');
  assert.equal(editorialEntries.length,3);
- assert.equal(starterCourses.length,4);
- assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),9);
+ assert.equal(starterCourses.length,5);
+ assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),10);
  assert.ok(starterCourses.every(c=>c.lessons.every(l=>l.materials&&l.steps.length===3&&l.check)));
  assert.ok(editorialEntries.every(x=>!Object.hasOwn(x,'user_id')));
 });
@@ -95,18 +95,23 @@ test('Memoria del Mundo identifies the archival image separately from generated 
  assert.ok(f.length<80000);
 });
 
-test('all nine workshop lessons have local narrated MP4s, captions, and drawing diagrams',async()=>{
+test('workshop lessons have local narrated MP4s, Spanish captions, and drawing diagrams',async()=>{
  const {starterCourses,workshopVideoPath}=await import('../gyste-contenido-inicial-v01.mjs');
  const {readFile}=await import('node:fs/promises');
  const lessons=starterCourses.flatMap(c=>c.lessons);
- assert.equal(lessons.length,9);
- assert.equal(new Set(lessons.map(l=>l.demo)).size,9);
+ assert.equal(lessons.length,10);
+ assert.equal(new Set(lessons.map(l=>l.demo)).size,10);
  for(const l of lessons){
   const media=workshopVideoPath(l.demo);
   assert.match(media,/^\/taller-gyste\/[a-z-]+\.mp4$/);
   const bytes=await readFile(new URL('..'+media,import.meta.url));
   assert.equal(bytes.subarray(4,8).toString(),'ftyp');
-  assert.ok(bytes.length<275000);
+  assert.ok(bytes.length<(l.film?1850000:275000));
+  if(l.film){
+   const {createHash}=await import("node:crypto");
+   assert.equal(createHash("sha256").update(bytes).digest("hex"),"a70e81f3719d561944d99199e8687a6ff305eb3e1b6a13ae56567ec6e746cfd9");
+   assert.deepEqual(l.film.sources.map(x=>new URL(x[1]).pathname.match(/-(\d+)\/$/)[1]),["4452757","6661923"]);
+  }
   assert.ok(bytes.includes(Buffer.from("mp4a")));
   assert.match(await readFile(new URL("../taller-gyste/"+l.demo+".vtt",import.meta.url),"utf8"),/^WEBVTT/);
   assert.ok(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'));
