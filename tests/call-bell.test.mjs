@@ -37,11 +37,13 @@ test('a live incoming invitation rings the recorded asset through the currently 
   close(){return Promise.resolve();}
  }
  const win={AudioContext:AC,addEventListener(){},removeEventListener(){}};
- const doc={hidden:false,body:{},addEventListener(){},removeEventListener(){}};
+ const makeNode=()=>({hidden:true,disabled:false,textContent:'',srcObject:null,volume:1,muted:false,
+  setAttribute(){},before(){},addEventListener(){},removeEventListener(){},remove(){}});
+ const doc={hidden:false,body:{},createElement:makeNode,addEventListener(){},removeEventListener(){}};
  set("window",win);set("document",doc);set("navigator",{mediaDevices:{getUserMedia(){}},vibrate(){}});
  set("fetch",async url=>{selectedURL=url;return {ok:true,arrayBuffer:async()=>new ArrayBuffer(16)};});
  set("RTCPeerConnection",class {});set("MutationObserver",class{observe(){}disconnect(){}});
- const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null});return nodes.get(sel);},dispatchEvent(){}};
+ const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,makeNode());return nodes.get(sel);},dispatchEvent(){}};
  const ch={on(){return this;},subscribe(cb){cb("SUBSCRIBED");return this;},send:async()=> "ok"};
  const db={channel:()=>ch,removeChannel:async()=>{},from(table){if(table==="gyste_blocks")return{select(){return this;},eq:async()=>({data:[]})};
   return {select(){return this},eq(){return this},gt(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null})};}};

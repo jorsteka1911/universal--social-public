@@ -47,6 +47,12 @@ jobs:
           console.log('Syntax and isolated profile navigation checks passed');
           NODE
 
+      - name: Verify account recovery form submission
+        run: node --test tests/auth-reset-submit.test.mjs
+
+      - name: Verify that notifications open only the intended chat message
+        run: node --test tests/notice-message-jump.test.mjs
+
       - name: Verify push registration consent
         run: node --test tests/push-registration.test.mjs
 
