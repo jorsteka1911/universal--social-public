@@ -13,10 +13,10 @@ const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const event=(host,name,detail)=>host.dispatchEvent(Object.assign(new Event("gyste-call-"+name),{detail}));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function deferred(){let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};}
-function setup(handler){
+function setup(handler,{fastTimers=false,abortable=false}={}){
  const calls=[], warnings=[];
- const db={rpc:async(fn,args)=>{calls.push([fn,args]);return await handler(fn,args);}};
- const bind=vm.runInNewContext(source+"\n gysteBindInvitePersistence",{console:{warn:(...args)=>warnings.push(args)}});
+ const db={rpc:(fn,args)=>{calls.push([fn,args]);return abortable?{abortSignal:signal=>handler(fn,args,signal)}:handler(fn,args);}};
+ const bind=vm.runInNewContext(source+"\n gysteBindInvitePersistence",{AbortController,clearTimeout,setTimeout:fastTimers?(fn,ms)=>setTimeout(fn,ms===8000?10:1):setTimeout,console:{warn:(...args)=>warnings.push(args)}});
  let signedIn=true;
  const attach=(peer=id(2))=>{
   const alert={textContent:""},host=new EventTarget();
@@ -82,4 +82,36 @@ test("failed exact-id cancellation is visible and never forces a replacement",as
  const s=setup(fn=>fn===cancel?({error:{code:"unrecognized",message:"private"}}):({error:null}));const p=s.attach();
  p.start(id(10));await tick();p.end(id(10));await tick();
  assert.match(p.alert.textContent,/cancelación/);assert.equal(s.warnings[0][2],"unavailable");assert.equal(s.calls.length,2);
+});
+test("accepted old invitation is not overwritten while the next start waits",async()=>{
+ const cancellation=deferred();const s=setup(fn=>fn===cancel?cancellation.promise:{error:null});const p=s.attach();
+ p.start(id(10));await tick();p.end(id(10));await tick();
+ p.start(id(11));await tick();assert.deepEqual(s.calls.map(([fn])=>fn),[create,cancel]);
+ cancellation.resolve({error:{code:"23514"}});await tick();
+ assert.deepEqual(s.calls.map(([fn,p])=>[fn,p.p_call_id]),[[create,id(10)],[cancel,id(10)],[create,id(11)]]);
+ assert.equal(s.warnings.length,0);
+});
+test("hung create aborts; briefly retries exact-old-ID compensation after a late commit",async()=>{
+ const hung=deferred();let pending=null,aborted=false,oldCancelCount=0;
+ const s=setup((fn,args,signal)=>{
+  const callId=args.p_call_id;
+  if(fn===create&&callId===id(10)){
+   signal.addEventListener("abort",()=>{aborted=true;}, {once:true});
+   return hung.promise;
+  }
+  if(fn===cancel&&callId===id(10)){
+   oldCancelCount++;
+   if(oldCancelCount===1){
+    pending=callId;hung.resolve({error:null});
+    return {error:{code:"P0002"}};
+   }
+   assert.equal(callId,pending);pending=null;return {error:null};
+  }
+  assert.equal(pending,null,"next invite waits for exact old-id compensation");
+  return {error:null};
+ },{fastTimers:true,abortable:true});
+ const p=s.attach();p.start(id(10));await tick();p.end(id(10));p.start(id(11));await new Promise(r=>setTimeout(r,65));
+ assert.equal(aborted,true);assert.equal(oldCancelCount,2);
+ assert.deepEqual(s.calls.map(([fn,p])=>[fn,p.p_call_id]),[[create,id(10)],[cancel,id(10)],[cancel,id(10)],[create,id(11)]]);
+ assert.equal(p.alert.textContent,"");
 });
