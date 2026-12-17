@@ -10,3 +10,4 @@ else
     javac --release 17 -encoding UTF-8 -d "$out" "${sources[@]}"
 fi
 java -cp "$out" app.gyste.calltransport.ReceiverTest
+java -cp "$out" app.gyste.calltransport.SupabaseQueryTest
