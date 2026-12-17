@@ -14,6 +14,7 @@
         <service android:name=".GysteCallMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
+        <activity android:name=".NativeOpenCallActivity" android:exported="false" />
         <receiver android:name=".NativeSilenceReceiver" android:exported="false" />
     </application>
 </manifest>

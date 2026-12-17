@@ -37,6 +37,8 @@ jobs:
           base=android-call-pilot/src/nativePush
           javac --release 17 -d "$scratch" "$base/java/app/gyste/callpilot/NativePushHint.java" "$base/test/app/gyste/callpilot/NativePushHintTest.java"
           java -cp "$scratch" app.gyste.callpilot.NativePushHintTest
+          javac --release 17 -d "$scratch"             android-call-transport/src/app/gyste/calltransport/IncomingCallReceiver.java             "$base/java/app/gyste/callpilot/NativeCallHandoff.java"             "$base/test/app/gyste/callpilot/NativeCallHandoffTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativeCallHandoffTest
       - name: Compile the debug pilot without remote configuration
         working-directory: android-call-pilot
         run: |

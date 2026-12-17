@@ -9,3 +9,26 @@ No copiar claves privilegiadas, JSON de cuenta de servicio, JWT ni tokens. La co
 Al abrir, `Application` restaura la sesión de Keystore y enlaza su lease al receptor. Login solo desde la pantalla nativa visible y con la contraseña de **una cuenta de pruebas propia**, nunca repetida por agentes. Un botón separado de inscripción solicita permiso/configuración Android y un token Firebase; el cliente recuerda solo el consentimiento vinculado a la instalación autenticada. El endpoint de alta y baja es `POST /functions/v1/gyste-native-enroll` con bearer de usuario; en recepción utiliza la invitación persistida. No se envían push de producción. El proyecto de pruebas debe instalar el contrato servidor [#62](https://github.com/jorsteka1911/universal--social-public/pull/62) y emitir exclusivamente las cuatro claves del sobre acordado. La verificación de una HTTP 204 solo confirma la inscripción, nunca que suene.
 
 La sesión conservada tras muerte del proceso tiene la duración del bearer. No se guarda refresh token en disco; esta integración no une renovación automática, OAuth/magic link ni respuestas reales de llamada. El aviso solo ofrece **Silenciar** sin fingir aceptar/rechazar. El volumen y la ruta dependen de Android. Falta prueba de notificación con app cerrada normalmente (no «Forzar detención»), pantalla bloqueada, y audio físico por altavoz; no confundir con el timbre de alarma local.
+
+### Abrir la invitación nativa desde el aviso
+
+En la variante opt-in, al tocar el aviso o **Abrir llamada**, el sistema abre una
+actividad no exportada con un intent inmutable. El cliente consulta la
+invitación bajo la sesión nativa autorizada y exige identificadores exactos,
+destinatario vigente, estado pendiente y plazo válido. No cambia el estado de
+la llamada ni activa micrófono/cámara. Al navegar, el único dato que cruza al
+navegador es el ID opaco en un fragmento HTTPS, nunca el token, destinatario,
+remitente o contenido derivado del push.
+
+La raíz pública necesita también el módulo `gyste-native-call-link.mjs` y la
+integración en `index.html` de este código. El navegador con la sesión iniciada
+vuelve a consultar la fila exacta para su propia cuenta; al pasar esa
+verificación, muestra la llamada para que la persona elija **Aceptar** o
+**Rechazar** en la interfaz web. El botón nativo **Silenciar** solo cancela el
+timbre local, no es un rechazo de servidor. La aceptación/rechazo nativos
+requieren transición atómica confirmada por servidor e integración posterior
+con los medios; ningún enlace ni hora local por sí solos autorizan esa acción.
+
+Pruebas: `node --test tests/native-call-handoff.test.mjs` y comprobaciones JVM
+`NativeCallHandoffTest` en la validación del APK sin configuración remota.
+Esto no es una prueba de transporte FCM, altavoz físico o llamada a Cuba.

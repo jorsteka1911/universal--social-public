@@ -65,6 +65,42 @@ public final class NativeCallRuntime {
         } finally { work.cancelled.remove(); }
     }
 
+    static synchronized OpenLease beginOpen(UUID call, UUID recipient) {
+        if (installed == null || call == null || recipient == null) return null;
+        IncomingCallReceiver.Session current = installed.currentSession();
+        if (current == null || !recipient.equals(current.account())) return null;
+        return new OpenLease(installed, current, call);
+    }
+
+    static final class OpenLease {
+        private final NativeCallRuntime runtime;
+        private final IncomingCallReceiver.Session session;
+        private final UUID call;
+        private volatile IncomingCallReceiver.Invitation invitation;
+
+        OpenLease(NativeCallRuntime runtime, IncomingCallReceiver.Session session, UUID call) {
+            this.runtime = runtime;
+            this.session = session;
+            this.call = call;
+        }
+        URI resolve() {
+            if (!current()) return null;
+            try {
+                invitation = runtime.source.read(session, call);
+                return current() ? link() : null;
+            } catch (Exception notVerified) { return null; }
+        }
+        private URI link() {
+            return NativeCallHandoff.link(call, session.account(), invitation, Clock.systemUTC().instant());
+        }
+        private boolean current() {
+            synchronized (NativeCallRuntime.class) {
+                return installed == runtime && runtime.currentSession() == session;
+            }
+        }
+        boolean stillValid() { return current() && link() != null; }
+    }
+
     private Lease leaseFor(UUID recipientId) {
         IncomingCallReceiver.Session current = currentSession();
         if (lease != null && lease.session != current) {
@@ -105,7 +141,7 @@ public final class NativeCallRuntime {
             }
         }
         @Override public void show(IncomingCallReceiver.Alert alert) {
-            runIfCurrent(() -> NativeIncomingAlert.show(runtime.app, alert, runtime.actions));
+            runIfCurrent(() -> NativeIncomingAlert.show(runtime.app, alert, session.account(), runtime.actions));
         }
         @Override public void cancel(UUID invitationId) {
             runIfCurrent(() -> NativeIncomingAlert.cancel(runtime.app, invitationId));
