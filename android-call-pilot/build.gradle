@@ -35,10 +35,12 @@ android {
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/ringtone'))
     if (nativePushLab) {
         buildFeatures { buildConfig true }
-        buildTypes.debug {
-            applicationIdSuffix '.nativeqa'
-            buildConfigField 'boolean', 'GYSTE_REMOTE_CONFIGURED', String.valueOf(remoteConfigured)
-            publicInputs.each { name, value -> buildConfigField 'String', name, '"' + value + '"' }
+        buildTypes {
+            debug {
+                applicationIdSuffix '.nativeqa'
+                buildConfigField 'boolean', 'GYSTE_REMOTE_CONFIGURED', String.valueOf(remoteConfigured)
+                publicInputs.each { name, value -> buildConfigField 'String', name, '"' + value + '"' }
+            }
         }
         sourceSets.debug.java.srcDirs 'src/nativePush/java', '../android-call-transport/src',
                 '../android-call-enrollment/src', '../android-call-enrollment/android-src', '../android-call-auth/src'

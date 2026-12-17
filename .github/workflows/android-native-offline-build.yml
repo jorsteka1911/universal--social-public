@@ -29,7 +29,10 @@ jobs:
         run: |
           bash android-call-transport/test.sh
           bash android-call-enrollment/test.sh
-          bash android-call-auth/test.sh
+          fixture="$RUNNER_TEMP/gyste-org-json.jar"
+          curl -fsSLo "$fixture" https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar
+          echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $fixture" | sha256sum -c
+          GYSTE_ORG_JSON_JAR="$fixture" bash android-call-auth/test.sh
           scratch=$(mktemp -d)
           base=android-call-pilot/src/nativePush
           javac --release 17 -d "$scratch" "$base/java/app/gyste/callpilot/NativePushHint.java" "$base/test/app/gyste/callpilot/NativePushHintTest.java"
