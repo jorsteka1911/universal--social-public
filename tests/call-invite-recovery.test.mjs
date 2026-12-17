@@ -4,6 +4,11 @@ import {mountGysteGroupCalls} from '../gyste-calls-v02.mjs';
 
 const uid='11111111-1111-4111-8111-111111111111',peer='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function stubNode(extra={}){
+ return {hidden:true,disabled:false,textContent:'',srcObject:null,volume:1,muted:false,paused:false,
+  setAttribute(){},before(){},addEventListener(){},removeEventListener(){},remove(){},...extra};
+}
+
 
 test('private persisted invitation opens even when broadcast was missed; rejected invite is not reopened',async()=>{
  const nodes=new Map(), listeners=new Map(),intervals=new Map(),events=[];
@@ -11,11 +16,11 @@ test('private persisted invitation opens even when broadcast was missed; rejecte
  const old=new Map();
  function mock(k,v){old.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
  const win={addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)};
- const doc={hidden:false,visibilityState:'visible',body:{},addEventListener:()=>{},removeEventListener:()=>{}};
+ const doc={hidden:false,visibilityState:'visible',body:{},createElement:()=>stubNode(),addEventListener:()=>{},removeEventListener:()=>{}};
  mock('window',win);mock('document',doc);mock('navigator',{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[],getVideoTracks:()=>[],getAudioTracks:()=>[]})}});
  mock('RTCPeerConnection',class {});mock('MutationObserver',class{observe(){}disconnect(){}});
  mock('setInterval',(fn,ms)=>{const n=next++;intervals.set(n,{fn,ms});return n;});mock('clearInterval',n=>intervals.delete(n));
- const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null});return nodes.get(sel);},dispatchEvent(e){events.push(e.type);}};
+ const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,stubNode());return nodes.get(sel);},dispatchEvent(e){events.push(e.type);}};
  const channel={on(){return this},subscribe(fn){fn('SUBSCRIBED');return this},send:async()=> 'ok'};
  const db={channel:()=>channel,removeChannel:async()=>{},from(table){
    if(table==='gyste_blocks')return{select(){return this},eq:async()=>({data:[]})};
@@ -67,7 +72,7 @@ test('active call remains mounted outside app across navigation, duplicate calls
 });
 
 test('stalled outbound camera recovered without stopping audio; disabled camera stays disabled',async()=>{
- const nodes=new Map(), listeners=new Map(),intervals=new Map(),handlers=new Map(),old=new Map();
+ const nodes=new Map(), listeners=new Map(),intervals=new Map(),handlers=new Map(),old=new Map(),created=[];
  let next=1,frames=12,cameraGets=0,stoppedAudio=0,stoppedVideo=0,replaced=0,pc;
  const audio={kind:'audio',enabled:true,stop(){stoppedAudio++;}};
  const camera=()=>({kind:'video',enabled:true,muted:false,readyState:'live',stop(){stoppedVideo++;this.readyState='ended';}});
@@ -76,12 +81,12 @@ test('stalled outbound camera recovered without stopping audio; disabled camera 
  const media=stream([audio,first]);
  function mock(k,v){old.set(k,Object.getOwnPropertyDescriptor(globalThis,k));Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});}
  mock('window',{addEventListener:(k,v)=>listeners.set(k,v),removeEventListener:k=>listeners.delete(k)});
- mock('document',{hidden:false,visibilityState:'visible',body:{},addEventListener(){},removeEventListener(){}});
+ mock('document',{hidden:false,visibilityState:'visible',body:{},createElement(){const node=stubNode();created.push(node);return node;},addEventListener(){},removeEventListener(){}});
  mock('navigator',{mediaDevices:{getUserMedia:async opts=>{if(opts.audio===false){cameraGets++;return stream([camera()]);}return media;}}});
  mock('RTCPeerConnection',class{constructor(){pc=this;this.connectionState='new';this.senders=[];}addTrack(t){this.senders.push({track:t,replaceTrack:async n=>{const s=this.senders.find(x=>x.track.kind===n.kind);s.track=n;replaced++;}});}getSenders(){return this.senders;}getStats(){return Promise.resolve(new Map([['v',{type:'outbound-rtp',kind:'video',framesEncoded:frames}]]));}close(){this.connectionState='closed';}});
  mock('MutationObserver',class{observe(){}disconnect(){}});
  mock('setInterval',(fn,ms)=>{const n=next++;intervals.set(n,{fn,ms});return n;});mock('clearInterval',n=>intervals.delete(n));
- const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,{hidden:true,disabled:false,textContent:'',srcObject:null,play:async()=>{}});return nodes.get(sel);},dispatchEvent(){}};
+ const host={isConnected:true,querySelector(sel){if(!nodes.has(sel))nodes.set(sel,stubNode({play:async()=>{}}));return nodes.get(sel);},dispatchEvent(){}};
  const channel={on(type,filter,fn){handlers.set(filter.event,fn);return this},subscribe(fn){fn('SUBSCRIBED');return this},send:async()=> 'ok'};
  const db={channel:()=>channel,removeChannel:async()=>{},from(table){if(table==='gyste_blocks')return{select(){return this},eq:async()=>({data:[]})};return{select(){return this},eq(){return this},gt(){return this},order(){return this},limit(){return this},maybeSingle:async()=>({data:null,error:null})};}};
  const node=n=>nodes.get('[data-call-'+n+']');
@@ -96,6 +101,23 @@ test('stalled outbound camera recovered without stopping audio; disabled camera 
   node('cam').onclick();assert.equal(media.getVideoTracks()[0].enabled,false);
   for(let i=0;i<5;i++){watchdog.fn();await tick();}
   assert.equal(cameraGets,1);assert.equal(stoppedAudio,0);
+  // Real engine: native low level is detectable but not changed mid-call.
+  const remote=node('remote'), remoteAudio={kind:'audio',readyState:'live'};
+  remote.volume=.03;remote.muted=true;remote.paused=true;
+  let attempts=0;
+  remote.play=async()=>{if(++attempts===1)throw new DOMException('Gesture required','NotAllowedError');remote.paused=false;};
+  const remoteStream=stream([remoteAudio]);
+  pc.ontrack({streams:[remoteStream],track:remoteAudio});await tick();
+  assert.equal(created[0].hidden,false);assert.equal(remote.volume,.03);assert.equal(remote.muted,true);assert.equal(remote.paused,true);
+  created[0].onclick();await tick();
+  assert.equal(created[0].hidden,true);assert.equal(remote.volume,1);assert.equal(remote.muted,false);assert.equal(remote.paused,false);
+  remote.volume=.03;remote.muted=true;
+  handlers.get('group-v2')({payload:{id,from:peer,to:uid,kind:'end',v:2}});
+  await tick();await tick();
+  assert.equal(remote.srcObject,null);assert.equal(node('local').srcObject,null);
+  assert.equal(remote.volume,1);assert.equal(remote.muted,false);
+  assert.equal(created[0].hidden,true);assert.equal(stoppedAudio,1);
+  assert.match(node('status').textContent,/finalizó la llamada/);
  }finally{listeners.get('pagehide')?.();for(const [k,d] of old){if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];}}
 });
 
