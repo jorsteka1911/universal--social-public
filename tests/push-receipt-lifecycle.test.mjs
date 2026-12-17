@@ -17,8 +17,9 @@ async function reached(predicate){
  assert.fail('Timed out waiting for mocked worker');
 }
 
-function worker(response,{shortTimeout=false}={}){
- const listeners=new Map(),shown=[],posts=[];
+function worker(response,{shortTimeout=false,warm=false}={}){
+ const listeners=new Map(),shown=[],posts=[],opened=[],messages=[];
+ const origin="https://gyste.example";
  const stores=new Map([
   ['settings',new Map([['active',{uid,deviceId,preview:false}]])],
   ['pending',new Map()],['keys',new Map()],['dead',new Map()],
@@ -38,7 +39,12 @@ function worker(response,{shortTimeout=false}={}){
  };
  function request(read){const q={};setImmediate(()=>{q.result=read();q.onsuccess?.();});return q;}
  runInNewContext(script,{
-  self:{addEventListener:(type,fn)=>listeners.set(type,fn),registration:{
+  self:{addEventListener:(type,fn)=>listeners.set(type,fn),location:{origin},
+   clients:{
+    matchAll:async ()=>warm?[{url:origin+'/',focus:async()=>{},postMessage:m=>messages.push(m)}]:[],
+    openWindow:async url=>{opened.push(url);},
+   },
+   registration:{
    showNotification:async (...args)=>{shown.push(args);},
   }},
   indexedDB:{open:()=>request(()=>db)}, URL, AbortController,
@@ -58,8 +64,12 @@ function worker(response,{shortTimeout=false}={}){
    uid,deviceId,kind:'call',noticeId,call:{callId,from:caller,video:false,expiresAt:Date.now()+20000},
    receiptTokens:{received:'test-received-token',opened:'test-opened-token'},...patch,
   })}}),
+  click:(action='accept')=>emit('notificationclick',{action,notification:{close(){},data:{
+   uid,deviceId,noticeId:first,openedToken:'test-opened-token',
+   dest:{type:'call',callId,from:caller,video:false,expiresAt:Date.now()+20000,noticeId:first},
+  }}}),
   retry:()=>emit('message',{data:{type:'GYSTE_FLUSH_RECEIPTS'}}),
-  posts,shown,pending:stores.get('pending'),dead:stores.get('dead'),
+  posts,shown,opened,messages,pending:stores.get('pending'),dead:stores.get('dead'),
  };
 }
 
@@ -113,3 +123,30 @@ test('an expired or different-account invitation is never rendered as an active 
  assert.equal(w.shown[0][1].actions,undefined);
  assert.equal(w.posts.length,1);
 });
+
+for(const warm of [false,true]){
+ test(`call click opens immediately while its receipt remains pending (warm=${warm})`,async()=>{
+  const gate=delay(),w=worker(()=>gate.promise,{warm});
+  let done=false;
+  const run=w.click(warm?'reject':'accept').then(()=>{done=true;});
+  try{
+   await reached(()=>w.posts.length===1);
+   await reached(()=>w.opened.length+w.messages.length===1);
+   assert.equal(done,false,'waitUntil ended before the opened receipt finished');
+   assert.equal(w.posts[0].receiptKind,'opened');
+   if(warm){
+    assert.equal(w.messages[0].type,'GYSTE_CALL_INTENT');
+    assert.equal(w.messages[0].call.reject,true);
+    assert.equal(w.messages[0].call.callId,callId);
+   }else{
+    const url=new URL(w.opened[0]);
+    assert.equal(url.searchParams.get('llamada'),callId);
+    assert.equal(url.searchParams.get('aceptar'),'1');
+   }
+  }finally{
+   gate.finish({status:200});
+   await run;
+  }
+  assert.equal(w.pending.size,0);
+ });
+}

@@ -253,13 +253,19 @@ self.addEventListener("notificationclick",event=>{
   // (ERROR 007, justo debajo). El deviceId sale del propio aviso si
   // el registro de dispositivo ya no está (p. ej. sesión cerrada).
   const receiptDeviceId=(active&&active.deviceId)||data.deviceId;
-  if(data.noticeId&&data.openedToken&&receiptDeviceId){
-   await enqueueReceipt({noticeId:data.noticeId,deviceId:receiptDeviceId,token:data.openedToken,state:"opened",uid:data.uid||null});
+  const openedReceipt=data.noticeId&&data.openedToken&&receiptDeviceId
+   ?enqueueReceipt({noticeId:data.noticeId,deviceId:receiptDeviceId,token:data.openedToken,state:"opened",uid:data.uid||null})
+   :Promise.resolve();
+  // El clic de aceptar/rechazar no puede esperar al acuse de recibo:
+  // una red lenta no debe dejar caducar la llamada antes de abrirla.
+  try{
+   await openPushDestination(sameAccount&&data.dest?data.dest:{type:"notices"},event.action||"");
+  }finally{
+   await openedReceipt;
   }
-  // Verificación de cuenta (ERROR 007): si la cuenta activa ya no es
-  // la del aviso, el destino concreto NO se abre: se va a avisos.
-  const dest=sameAccount&&data.dest?data.dest:{type:"notices"};
-  const action=event.action||"";
+ })());
+});
+async function openPushDestination(dest,action){
   const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
   const existing=windows.find(c=>{try{const u=new URL(c.url);return u.origin===self.location.origin&&["/","/index.html"].includes(u.pathname);}catch{return false;}});
   if(dest.type==="call"){
@@ -283,5 +289,4 @@ self.addEventListener("notificationclick",event=>{
   }
   if(existing){await existing.focus();existing.postMessage({type:"GYSTE_OPEN_NOTICES"});return;}
   return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);
- })());
-});
+}
