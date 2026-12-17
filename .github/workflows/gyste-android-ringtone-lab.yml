@@ -1,0 +1,76 @@
+name: GYSTE Android ringtone lab (API 35)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/gyste-android-ringtone-lab.yml'
+      - 'android-call-pilot/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-ringtone:
+    # Standard Linux runner and public repo only: no paid larger runners, no secrets.
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        evidence: [android-os, virtual-pcm]
+    name: local-ringtone (${{ matrix.evidence }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare disposable Android 35 device and build pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL --retry 2 --max-time 120 -o "$RUNNER_TEMP/android-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          printf '%s  %s\n' 4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 "$RUNNER_TEMP/android-tools.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/android-tools.zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          printf '%s\n' "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          printf '%s\n' "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager --licenses < <(yes) > "$RUNNER_TEMP/gyste-android-licenses.log"
+          sdkmanager --install 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          printf 'no\n' | avdmanager create avd --force -n gyste-qa -k 'system-images;android-35;google_apis;x86_64'
+          export PILOT_ECJ_JAR="$RUNNER_TEMP/ecj.jar"
+          curl --silent --show-error --fail --location --max-time 45 -o "$PILOT_ECJ_JAR" https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar
+          printf '%s  %s\n' 01f5a92ac19bb2b3bf85e295a68f2c73c264369109158b566ce9b490af982948 "$PILOT_ECJ_JAR" | sha256sum -c
+          export ANDROID_PLATFORM_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export PILOT_TEST_KEYSTORE="$RUNNER_TEMP/gyste-ci-only.jks"
+          export PILOT_KEYSTORE_PASSWORD=android-test-only
+          keytool -genkeypair -noprompt -keystore "$PILOT_TEST_KEYSTORE" -storepass:env PILOT_KEYSTORE_PASSWORD -keypass:env PILOT_KEYSTORE_PASSWORD -alias pilot -keyalg RSA -keysize 2048 -validity 1 -dname CN=GYSTE-QA
+          bash android-call-pilot/build-sdk.sh
+          unzip -p android-call-pilot/build/sdk-pilot/gyste-android-timbre-piloto.apk res/raw/gyste_ring.mp3 | sha256sum | grep -Fq ada306530d220fe1a991a2f8730cd2f9e7f28b94b7d66a10c3953da3180d2005
+      - name: Run native notification checks and optional virtual playback
+        shell: bash
+        env:
+          GYSTE_EVIDENCE: ${{ matrix.evidence }}
+        run: |
+          set -euo pipefail
+          if [[ "$GYSTE_EVIDENCE" == virtual-pcm ]]; then
+            # This Android emulator was built without ALSA, and its PA
+            # backend does not initialize on this host. QEMU WAV writes
+            # the playback stream directly, without a desktop audio daemon.
+            export QEMU_AUDIO_DRV=wav
+            export QEMU_WAV_PATH="$RUNNER_TEMP/gyste-emulator-playback.wav"
+            export GYSTE_VIRTUAL_WAV="$QEMU_WAV_PATH"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd gyste-qa -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics >"$RUNNER_TEMP/gyste-emulator.log" 2>&1 &
+          trap 'tail -20 "$RUNNER_TEMP/gyste-emulator.log"; adb emu kill || true' EXIT
+          timeout 160 adb wait-for-device
+          for i in $(seq 1 80); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          bash android-call-pilot/qa/ringtone-emulator.sh android-call-pilot/build/sdk-pilot/gyste-android-timbre-piloto.apk
