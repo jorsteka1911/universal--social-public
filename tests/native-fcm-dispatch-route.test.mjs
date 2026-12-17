@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
 import {createOutboxWorker,createGoogleTokenProvider} from "../supabase/functions/gyste-native-dispatch/route.mjs";
 const id=i=>"10000000-0000-4000-8000-"+String(i).padStart(12,"0");
 const [A,B,C,N,L,D]=Array.from({length:6},(_,i)=>id(i+1));
@@ -94,4 +95,47 @@ test("OAuth provider signs scoped short-lived assertion and caches one token",as
  assert.deepEqual(tokens,["ya29.synthetic","ya29.synthetic"]);
  assert.equal(await get(),"ya29.synthetic");
  assert.equal(calls,1);
+});
+
+const ref = "abcdefghijklmnopqrst";
+const epoch = 1797534000;
+const signature = (at, projectRef = ref, key = secret) => createHmac("sha256", key)
+ .update("gyste-native-dispatch:v1:" + projectRef + ":" + at).digest("hex");
+const signedRequest = headers => new Request("https://gyste.test/functions/v1/gyste-native-dispatch",
+ {method:"POST",headers});
+const signedHeaders = (at=epoch, proof=signature(at)) => ({
+ "x-gyste-native-at":String(at), "x-gyste-native-signature":proof,
+});
+const signedConfig = { ...conf, cronMode:"signed-v1",
+ supabaseUrl:"https://"+ref+".supabase.co", now:()=>epoch*1000 };
+
+test("valid fresh HMAC reaches the real worker lease route with no static secret in request",async()=>{
+ const handle=createOutboxWorker({...signedConfig,fetchImpl:async(url,input)=>{
+  assert.ok(url.endsWith("/rpc/gyste_native_outbox_lease_v1"));
+  assert.equal(input.headers.authorization,"Bearer test-server-secret");
+  assert.ok(!JSON.stringify(input.headers).includes(secret));
+  return Response.json([]);
+ }});
+ const response=await handle(signedRequest(signedHeaders()));
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).leased,0);
+});
+
+test("signed mode rejects legacy bearer, invalid signatures, other project, stale or future ticks before leasing",async()=>{
+ let leases=0;
+ const handle=createOutboxWorker({...signedConfig,fetchImpl:async()=>{leases++;return Response.json([]);}});
+ for(const headers of [
+   {},{"x-gyste-native-cron":secret},signedHeaders(epoch,"z".repeat(64)),
+   signedHeaders(epoch,signature(epoch,"bcdefghijklmnopqrstu")),
+   signedHeaders(epoch,signature(epoch,ref,"incorrect-synthetic-key")),
+   signedHeaders(epoch-13),signedHeaders(epoch+4),signedHeaders("1797534e03"),
+ ]) assert.equal((await handle(signedRequest(headers))).status,401);
+ assert.equal(leases,0);
+});
+
+test("mismatched mode or non-Supabase origin keeps signed worker disabled",async()=>{
+ for(const bad of [{cronMode:"typo"},{supabaseUrl:"https://tenant.example.org"}]){
+  const handle=createOutboxWorker({...signedConfig,...bad,fetchImpl:()=>assert.fail("no backend")});
+  assert.equal((await handle(signedRequest(signedHeaders()))).status,503);
+ }
 });

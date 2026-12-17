@@ -1,0 +1,42 @@
+name: GYSTE native signed wake QA
+
+on:
+  push:
+    branches:
+      - dot/gyste-native-signed-wake-20261217
+    paths:
+      - 'supabase/**'
+      - 'tests/native-fcm-**'
+      - '.github/workflows/gyste-native-signed-wake-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-only-synthetic-test
+          POSTGRES_DB: native_wake_qa
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node --test tests/native-fcm-server.test.mjs tests/native-fcm-enrollment-route.test.mjs tests/native-fcm-dispatch-route.test.mjs
+      - run: psql --no-psqlrc --set ON_ERROR_STOP=1 --file tests/native-fcm-signed-wake-db.sql
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGDATABASE: native_wake_qa
+          PGUSER: postgres
+          PGPASSWORD: local-only-synthetic-test

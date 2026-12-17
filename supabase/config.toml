@@ -1,0 +1,4 @@
+# This handler authenticates with the short-lived HMAC before any RPC.
+# Enrollment keeps its existing gateway/auth configuration.
+[functions.gyste-native-dispatch]
+verify_jwt = false

@@ -1,0 +1,18 @@
+# Consumo programado de la cola nativa de GYSTE
+
+La cola de #62 no se ejecuta por sí sola. Esta preparación añade un consumidor que solo llama al trabajador cuando existen filas vigentes listas para reclamar, con exclusión concurrente, pausa mínima de cuatro segundos y un destino Supabase fijo. No crea extensiones, Vault, tareas Cron ni activaciones. La recepción web no se modifica.
+
+## Piloto posterior, solo con un proyecto confirmado de coste cero
+
+1. Confirmar que el entorno de GYSTE de prueba tiene disponible pg_cron (intervalos en segundos), pg_net, Vault y pgcrypto en el esquema `extensions`. No instalar ni activar nada en producción si el plan, los permisos o el respaldo no están verificados.
+2. Mantener `gyste_native_call_dispatch_settings_v1.enabled=false` al aplicar los cambios. Generar en un canal seguro una cadena aleatoria de 64 hexadecimales minúsculos. Guardarla con el nombre `gyste_native_cron_v1_<ref-del-proyecto>` en Vault y como `GYSTE_NATIVE_CRON_SECRET` de la función en el mismo proyecto. Nunca incluirla en comandos de Cron, GitHub, chats ni registros. Configurar `GYSTE_NATIVE_CRON_MODE=signed-v1`; publicar solo `gyste-native-dispatch` sin verificación JWT del gateway, usando `supabase/config.toml` o su opción específica. Su autenticación propia HMAC se ejecuta antes de cualquier RPC. No cambiar el JWT de `gyste-native-enroll` ni de otras funciones.
+3. Tras configurar el proyecto Firebase autorizado y credenciales de mínima capacidad FCM, y confirmar que las dos cuentas de prueba no son reales, registrar **manualmente** esta tarea en el proyecto de prueba (no incluir el secreto; sustituir solo el identificador público de 20 letras):
+   ```sql
+   select cron.schedule('gyste-native-signed-wake-v1', '5 seconds',
+     $$select gyste_native_cron.wake_v1('<ref-del-proyecto>')$$);
+   ```
+   No copiar Cron ni Vault de un proyecto a otro. Antes de probar un proyecto restaurado, desprogramar las tareas heredadas, rotar el secreto y usar el nuevo identificador. Confirmar ACL de Vault y pg_net; incluso si se captura una fila de pg_net, no contiene el secreto reutilizable. Se acepta una firma solo para este proyecto y durante 12 segundos pasado el instante de firma. Una firma válida repetida dentro de ese lapso puede llegar a la Edge Function, pero las reservas en PostgreSQL impiden que reclame en paralelo el mismo trabajo.
+4. Encender primero `GYSTE_NATIVE_DISPATCH_ENABLED` y comprobar que una petición sin firma devuelve 401. Activar la tabla solo para el piloto. Verificar: fila outbox → HTTP 200 del trabajador → FCM aceptado → Android recibe y valida solo la propia invitación → timbre por altavoz audiblemente con app abierta, cerrada normal y pantalla bloqueada. Confirmar aceptar/rechazar, que otro usuario no puede actuar y que la app no alerta tras caducar. Registrar por separado la llamada real España–Cuba y los resultados de red.
+5. Parada: apagar el indicador SQL y la función y llamar a `cron.unschedule('gyste-native-signed-wake-v1')` en la base piloto. Esto no borra cuentas, publicaciones, registro nativo ni avisos web. No mantener el Cron encendido tras el piloto; a 5 s son 17.280 ticks diarios y las ejecuciones de Cron tienen su propio historial aunque estén ociosas.
+
+Referencias: [Supabase Cron](https://supabase.com/docs/guides/cron/quickstart), [programar Edge Functions](https://supabase.com/docs/guides/functions/schedule-functions), [auth del gateway](https://supabase.com/docs/guides/functions/auth), [tareas heredadas al restaurar](https://supabase.com/kb/troubleshooting/how-to-stop-pg-cron-jobs-from-running-on-a-restored-project-or-branch).
