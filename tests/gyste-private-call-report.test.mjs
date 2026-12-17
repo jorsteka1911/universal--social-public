@@ -58,7 +58,7 @@ function harness({sample,deny=false}={}){
  const writes=[];let current=true, state;
  const make=()=>({hidden:false,value:"",disabled:false,focus(){this.focused=true;},select(){this.selected=true;},setAttribute(){}});
  const pc=peer([]),call={id:account,owner:"local",phase:"active",video:false,legs:new Map([[account,{pc}]]),localTrace:createLocalCallTrace()};
- const context={document:{createElement:make,hidden:false},diagout:{after(){}},call,uid:"local",peer:account,alive:()=>current,channels:new Map(),
+ const context={document:{createElement:make,hidden:false},note:{before(){}},call,uid:"local",peer:account,alive:()=>current,channels:new Map(),
   localPeerState,localCallReport,collectLocalAudioDelta:sample||asyncNoStats,
   navigator:{onLine:true,clipboard:{writeText:async text=>{if(deny)throw new Error("blocked");writes.push(text);}}},
   setTimeout,clearTimeout,VERSION_MSG:"version",BLOCK_END_MSG:"block",ui(){}};
