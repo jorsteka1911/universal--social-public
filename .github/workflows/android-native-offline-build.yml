@@ -40,7 +40,20 @@ jobs:
       - name: Compile the debug pilot without remote configuration
         working-directory: android-call-pilot
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          archive="$RUNNER_TEMP/gyste-cmdline-11076708.zip"
+          curl -fsSLo "$archive" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  $archive" | sha256sum -c
+          scratch=$(mktemp -d)
+          unzip -q "$archive" -d "$scratch"
+          mv "$scratch/cmdline-tools" "$ANDROID_HOME/cmdline-tools/12.0"
+          tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
+          set +o pipefail
+          yes | "$tools/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           gradle --no-daemon -PgysteNativePush=true assembleDebug
-          apkanalyzer manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk
+          "$tools/apkanalyzer" manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk

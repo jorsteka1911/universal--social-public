@@ -25,6 +25,7 @@ if (remoteConfigured && publicInputs.GYSTE_FIREBASE_APP_ID.split(':')[1] != publ
 android {
     namespace 'app.gyste.callpilot'
     compileSdk 35
+    if (nativePushLab) buildToolsVersion '35.0.0'
     defaultConfig {
         applicationId 'app.gyste.callpilot'
         minSdk 26
