@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-16-r141">
+<meta name="gyste-build" content="2026-12-17-r146">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -459,6 +459,7 @@ header{gap:6px;padding:8px 9px}
 .notice-inbox [data-notice-filter][aria-pressed=true]{background:var(--mint);color:#082b3a}
 .notice-inbox .notice-day{font-size:12px;color:var(--muted);padding:12px 0 5px}
 .notice-item{display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;padding:12px 10px;margin:5px 0;border:1px solid var(--line);border-radius:12px}
+.chat-line[data-chat-message-id]:focus-visible{outline:2px solid var(--mint);outline-offset:-2px;border-radius:8px}
 .notice-item.unread{background:#193d50;border-left:3px solid var(--mint)}
 .notice-item .notice-symbol{color:var(--mint);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#10283a}
 .notice-item .notice-copy{overflow-wrap:anywhere;line-height:1.45}
@@ -636,6 +637,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .gyste-seed-search label{min-width:0}
 .gyste-seed-search [role="status"]{grid-column:1/-1;margin:0}
 .gyste-seed-search [role="status"]:empty{display:none}
+ .page-discovery {padding:12px 14px}
+ .page-discovery-rail {display:flex;gap:9px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 6px}
+ .page-discovery-card {flex:0 0 min(41%,155px);min-height:110px;text-align:left;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;padding:10px;border:1px solid var(--line,#365067);background:var(--card,#142637);color:var(--txt,#f3f6fa);border-radius:14px;scroll-snap-align:start}
+ .page-discovery-card strong {font-size:13px;overflow-wrap:anywhere;line-height:1.2}
+ .page-discovery-card span {font-size:22px;line-height:1}
+ .page-discovery-card small {font-size:11px;line-height:1.2;color:var(--muted,#b8cad9)}
+ .page-discovery-card:focus-visible {outline:2px solid #6be4cf;outline-offset:1px}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -746,7 +754,7 @@ let liked=new Set();
 let reactionMine=new Map(),savedIds=new Set(),originals=new Map(),postAuthors={},reactionTotals=new Map();
 const REACTION_TYPES=[["like","👍","Me gusta"],["love","❤️","Me encanta"],["laugh","😂","Me divierte"],["sad","😢","Me entristece"],["wow","😮","Me sorprende"],["dislike","👎","No me gusta"],["fire","🔥","Genial"],["star","⭐","Estrella"]];
 let following=new Set(),followingLoadError=false;
-let chatUser=null;
+let chatUser=null,noticeChatJump=null;
 const mediaUrlCache=new Map();
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({
@@ -1021,7 +1029,7 @@ if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
  if(next==="stories")selectedHomeStory=pageId||null;
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
 if(next!=="stories")stopStoryTimer();
-if(next!=="messages"){stopChatRefresh();stopVoiceCapture();}
+if(next!=="messages"){noticeChatJump=null;stopChatRefresh();stopVoiceCapture();}
 if(next==="feed"){resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=readHomeFeedPreference(me?.id===session?.user?.id?me?.id:null);const u=new URL(location.href);if(u.searchParams.has("post")){u.searchParams.delete("post");history.replaceState(null,"",u.href);}}
 if(next!=="messages")chatUser=null;
 tab=next;syncGysteIncoming();notice="";noticeError=false;const requested=next,uid=me?.id;if(session&&me)shell('<section class="panel"><p role="status">Cargando sección…</p></section>');Promise.resolve(renderTab()).then(()=>{if(tab===requested&&me?.id===uid&&session&&timingSerial===gysteTimingSerial)recordGysteTiming(requested,timingStart);}).catch(error=>{if(tab===requested&&me?.id===uid&&session){gysteFault("secciones",error);shell('<section class="panel"><p class="error">No se pudo cargar esta sección. Comprueba tu conexión.</p><button class="secondary" data-tab="'+esc(requested)+'">Reintentar</button></section>');}});window.scrollTo({top:0,behavior:"auto"});
@@ -2312,6 +2320,11 @@ function bindPageNavigation(){
  });
 }
 function pageShelf(mode){const f=pageFollows(),pages=mode==="following"?GYSTE_PAGES.filter(p=>f.has(p[0])):[...GYSTE_PAGES.filter(p=>["cuba","cuba-ciudadana","nio","14ymedio","eltoque"].includes(p[0])),...GYSTE_PAGES.filter(p=>!["cuba","cuba-ciudadana","nio","14ymedio","eltoque"].includes(p[0]))].slice(0,5);return `<section class="panel"><div class="section-heading"><h2>${mode==="following"?"Tus páginas":"Páginas recomendadas"}</h2><button class="text-link" data-tab="pages">Ver todas</button></div><div style="display:flex;gap:10px;overflow-x:auto">${pages.map(p=>`<div style="flex:0 0 min(85%,280px)">${pageCard(p)}</div>`).join("")||"<p>Elige páginas que te interesen.</p>"}</div><p class="muted">Fuentes de consulta, no noticias en directo.</p></section>`;}
+function homePageDiscoveryHTML(){
+ const follows=pageFollows(),suggested=GYSTE_PAGES.filter(p=>!follows.has(p[0])&&!p[4]&&Boolean(p[5])).slice(0,5);
+ if(!suggested.length)return "";
+ return '<section class="panel page-discovery" aria-label="Páginas para descubrir"><div class="section-heading"><h2>Páginas para descubrir</h2><button type="button" class="text-link" data-tab="pages">Ver todas</button></div><div class="page-discovery-rail">'+suggested.map(([id,icon,name])=>'<button type="button" class="page-discovery-card" data-open-page="'+esc(id)+'"><span aria-hidden="true">'+esc(icon)+'</span><strong>'+esc(name)+'</strong><small>Explorar página</small></button>').join("")+'</div></section>';
+}
 function bindPageFollows(){app.querySelectorAll("[data-page-follow]").forEach(b=>b.onclick=()=>{const uid=me?.id,id=b.dataset.pageFollow;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return;const f=pageFollows();f.has(id)?f.delete(id):f.add(id);try{localStorage.setItem(pageKey(uid),JSON.stringify([...f]));}catch{return say("No se pudo guardar el seguimiento.",true);}if(tab==="pages")pagesView();else{app.querySelectorAll("[data-page-follow]").forEach(btn=>{if(btn.dataset.pageFollow!==id)return;btn.textContent=f.has(id)?"Siguiendo":"Seguir";btn.setAttribute("aria-pressed",String(f.has(id)));if(tab==="feed"&&homeFilter==="following"&&!f.has(id))btn.closest("article")?.remove();});}});}
 async function goReelCompose(initialFile=null,initialCaption=""){
  if(!confirmNavigationDraft())return;
@@ -3604,7 +3617,7 @@ ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">←
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
-<div id="feed">${communityCards[0]||""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0?pageShelf(homeFilter):""}</div>
+<div id="feed">${communityCards[0]||""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
@@ -4647,11 +4660,14 @@ async function gysteReadNotices(uid,limit=60){
  const rows=r.data||[],actors=[...new Set(rows.map(n=>n.actor_id).filter(Boolean))],ids=[...new Set(rows.map(n=>n.message_id).filter(Boolean))];
  const [p,m]=await Promise.allSettled([actors.length?db.from("gyste_profiles").select("user_id,display_name,username").in("user_id",actors):{data:[]},ids.length?db.from("gyste_messages").select("id,sender_id,recipient_id,content,media_type").eq("recipient_id",uid).in("id",ids):{data:[]}]);
  const names=new Map((p.status==="fulfilled"&&!p.value.error?p.value.data||[]:[]).map(x=>[x.user_id,x.display_name||x.username])),msgs=new Map((m.status==="fulfilled"&&!m.value.error?m.value.data||[]:[]).map(x=>[x.id,x]));
- return rows.map(n=>{const message=msgs.get(n.message_id);return {...n,actor_name:names.get(n.actor_id)||"",preview:message&&message.sender_id===n.actor_id&&message.recipient_id===uid?gysteNoticePreview(message):""};});
+ return rows.map(n=>{const message=msgs.get(n.message_id);return {...n,actor_name:names.get(n.actor_id)||"",target_message_id:noticeTargetMessage(n,message,uid),preview:message&&message.sender_id===n.actor_id&&message.recipient_id===uid?gysteNoticePreview(message):""};});
+}
+function noticeTargetMessage(n,message,uid){
+ return n?.kind==="message"&&uid&&message?.id&&message.id===n.message_id&&message.sender_id===n.actor_id&&message.recipient_id===uid?message.id:null;
 }
 function notificationMarkup(rows,busy){
  let day=null;
- return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?"Abrir conversación":"Ver perfil")+'</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
+ return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?(n.target_message_id?"Ir al mensaje":"Abrir conversación"):"Ver perfil")+'</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
 }
 const GYSTE_PUSH_URL="https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2";
 function pushDeviceStore(write=false,value=null){return new Promise((resolve,reject)=>{const r=indexedDB.open("gyste-push-device-v2",1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>reject(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction("settings",write?"readwrite":"readonly"),o=t.objectStore("settings");const q=write?(value?o.put(value,"active"):o.delete("active")):o.get("active");let result=null;q.onsuccess=()=>{result=q.result||null;};t.oncomplete=()=>{d.close();resolve(result);};t.onerror=t.onabort=()=>{d.close();reject(t.error||Error("No se pudo guardar"));};};});}
@@ -4755,7 +4771,7 @@ async function notificationView(){
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.noticeFilter===notificationFilter)));
  bulk.disabled=busy||!displayed.some(n=>!n.is_read);
  box.innerHTML=notificationMarkup(displayed,busy);
- box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"){if(!confirmNavigationDraft())return;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
+ box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"){if(!confirmNavigationDraft())return;noticeChatJump=n.target_message_id?{uid,peer:n.actor_id,id:n.target_message_id}:null;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
  box.querySelectorAll("[data-read-index]").forEach(b=>b.onclick=()=>mark([displayed[Number(b.dataset.readIndex)].id]));
  };
  const mark=async(ids)=>{
@@ -4861,8 +4877,35 @@ function chatMarkup(items){
  let previousDay=null;
  return (items||[]).map(m=>{
  const mine=m.sender_id===me.id,day=chatDateKey(m.created_at),separator=day&&day!==previousDay?'<div class="chat-day">'+esc(chatDayLabel(m.created_at))+'</div>':"";previousDay=day;
- return separator+'<div class="chat-line '+(mine?"mine":"received")+'">'+(!mine?'<button type="button" class="face" data-member-profile="'+esc(m.sender_id)+'" aria-label="Ver perfil del remitente">'+avatarContent(chatPeerProfile)+'</button>':"")+'<div class="chat-bubble '+(m.media_path?"has-media":"")+'"><div class="bodytext">'+chatBody(m.content)+'</div>'+assistHTML(m.content,!mine)+chatAttachment(m)+'<small class="chat-time">'+esc(chatClock(m.created_at))+(mine?(m.read_at?' · ✓✓ Leído a las '+esc(chatClock(m.read_at)):' · ✓ Enviado (lectura sin confirmar)'):"")+'</small></div></div>';
+ return separator+'<div class="chat-line '+(mine?"mine":"received")+'" data-chat-message-id="'+esc(m.id)+'">'+(!mine?'<button type="button" class="face" data-member-profile="'+esc(m.sender_id)+'" aria-label="Ver perfil del remitente">'+avatarContent(chatPeerProfile)+'</button>':"")+'<div class="chat-bubble '+(m.media_path?"has-media":"")+'"><div class="bodytext">'+chatBody(m.content)+'</div>'+assistHTML(m.content,!mine)+chatAttachment(m)+'<small class="chat-time">'+esc(chatClock(m.created_at))+(mine?(m.read_at?' · ✓✓ Leído a las '+esc(chatClock(m.read_at)):' · ✓ Enviado (lectura sin confirmar)'):"")+'</small></div></div>';
  }).join("")||'<p class="muted">Inicia la conversación.</p>';
+}
+function focusNoticeChatMessage(list,id){
+ const node=Array.from(list.querySelectorAll("[data-chat-message-id]")).find(n=>n.dataset.chatMessageId===id);
+ if(!node)return false;
+ node.tabIndex=-1;node.focus({preventScroll:true});node.scrollIntoView({block:"center",behavior:"auto"});updateChatTailButton(list);return true;
+}
+const CHAT_TAIL_MARGIN=110;
+function chatIsAtTail(list){
+ return list.scrollHeight-list.scrollTop-list.clientHeight<CHAT_TAIL_MARGIN;
+}
+function captureChatPosition(list){
+ const oldTop=list.scrollTop,follow=!list.querySelector("[data-chat-message-id]")||chatIsAtTail(list);
+ if(follow)return {follow,oldTop,anchor:null};
+ const top=list.getBoundingClientRect().top+list.clientTop;
+ const anchor=Array.from(list.querySelectorAll("[data-chat-message-id]")).find(n=>n.getBoundingClientRect().bottom>top);
+ return {follow,oldTop,anchor:anchor?.dataset.chatMessageId||null,offset:anchor?anchor.getBoundingClientRect().top-top:0};
+}
+function restoreChatPosition(list,position){
+ if(position.follow){list.scrollTop=list.scrollHeight;return;}
+ const top=list.getBoundingClientRect().top+list.clientTop;
+ const anchor=position.anchor&&Array.from(list.querySelectorAll("[data-chat-message-id]")).find(n=>n.dataset.chatMessageId===position.anchor);
+ if(!anchor){list.scrollTop=position.oldTop;return;}
+ list.scrollTop+=anchor.getBoundingClientRect().top-top-position.offset;
+}
+function updateChatTailButton(list){
+ const button=document.getElementById("chat-tail");
+ if(button)button.hidden=chatIsAtTail(list);
 }
 const chatRefreshLocks=new WeakSet(),chatRefreshQueued=new WeakSet();
 async function refreshChatMessages(target,markRead=false){
@@ -4883,10 +4926,16 @@ async function refreshChatMessages(target,markRead=false){
  if(status)status.textContent="";
  if(document.fullscreenElement||list.querySelector(".media-overlay")||Array.from(list.querySelectorAll("video,audio")).some(v=>!v.paused&&!v.ended))return;
  if(signature!==chatRenderSignature){
- const oldTop=list.scrollTop,nearBottom=!chatRenderSignature||list.scrollHeight-list.scrollTop-list.clientHeight<110;list.innerHTML=chatMarkup(ordered);bindMediaActions();bindMemberProfiles();
+ const position=captureChatPosition(list);list.innerHTML=chatMarkup(ordered);bindMediaActions();bindMemberProfiles();
  list.querySelectorAll("[data-chat-post]").forEach(b=>b.onclick=()=>{if(!valid()||!confirmNavigationDraft())return;sharedPostId=b.dataset.chatPost;selectedSpaceId=null;homeFilter="all";tab="feed";chatUser=null;renderTab();window.scrollTo({top:0,behavior:"smooth"});});
  list.querySelectorAll("[data-chat-media-retry]").forEach(b=>b.onclick=()=>{if(!valid())return;b.disabled=true;chatMediaCache.clear();chatRenderSignature="";void refreshChatMessages(target,true).finally(()=>{if(b.isConnected)b.disabled=false;});});
- list.scrollTop=nearBottom?list.scrollHeight:oldTop;chatRenderSignature=signature;if(nearBottom)requestAnimationFrame(()=>{if(valid())list.scrollTop=list.scrollHeight;});
+ restoreChatPosition(list,position);updateChatTailButton(list);chatRenderSignature=signature;
+ }
+ const jump=noticeChatJump;
+ if(jump&&valid()){
+  noticeChatJump=null;
+  if(jump.uid===uid&&jump.peer===target&&!focusNoticeChatMessage(list,jump.id)&&status)
+   status.textContent="El mensaje no está entre los últimos 200 disponibles. Se abrió la conversación.";
  }
  const unread=ordered.filter(m=>m.recipient_id===uid&&m.sender_id===target&&!m.read_at).map(m=>m.id);
  if(markRead&&unread.length&&valid()&&document.visibilityState!=="hidden"){
@@ -4994,7 +5043,7 @@ async function messagesView(page=0){
  if(personError){shell(`<p class="error">No se pudo cargar el perfil: ${esc(personError.message)}</p>`);return;}
  chatPeerProfile=person;
  const canCompose=chatContactAvailable(person);
- shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
+ shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" tabindex="0" aria-label="Mensajes de la conversación" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><button type="button" class="secondary" id="chat-tail" aria-controls="chatlist" hidden>Ir al último mensaje ↓</button><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
  void presenceTick();
  document.getElementById("chat-open-profile").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("chat-profile-name").onclick=()=>openMemberProfile(requestedChat);
@@ -5025,7 +5074,7 @@ async function messagesView(page=0){
  callPanel.addEventListener("gyste-call-rejected",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"rejected");});
  callPanel.addEventListener("gyste-call-end",e=>{const d=e?.detail||{};if(typeof d.id==="string")gysteSetInviteStatus(d.id,"cancelled");});
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r141-foreground").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r146-foreground").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
@@ -5042,7 +5091,9 @@ async function messagesView(page=0){
  chatFile.onchange=()=>{stopVoiceCapture();resetVoiceUI();updateChatFileUI();};}
  document.getElementById("block-chat").onclick=e=>blockUser(target,e.currentTarget);
  document.getElementById("chat-safety-feedback").onclick=openSafetyFeedback;
- const chatList=document.getElementById("chatlist"),reload=document.getElementById("chat-reload-files");
+ const chatList=document.getElementById("chatlist"),reload=document.getElementById("chat-reload-files"),tail=document.getElementById("chat-tail");
+ chatList.addEventListener("scroll",()=>{if(valid())updateChatTailButton(chatList);},{passive:true});
+ tail.onclick=()=>{if(!valid())return;chatList.focus({preventScroll:true});chatList.scrollTop=chatList.scrollHeight;updateChatTailButton(chatList);};
  reload.onclick=async()=>{if(!valid()||reload.disabled)return;reload.disabled=true;chatMediaCache.clear();chatRenderSignature="";try{await refreshChatMessages(target,true);}finally{if(reload.isConnected)reload.disabled=false;}};
  await refreshChatMessages(target,true);
  if(valid()&&chatList?.isConnected&&document.getElementById("chatlist")===chatList){
@@ -5213,7 +5264,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)gysteMediaT
 setInterval(()=>{if(!document.hidden)void refreshUnreadBadges();},15000);
 let gysteIncoming=null;
 function syncGysteIncoming(){gysteIncoming?.sync();}
-void Promise.all([import("/gyste-incoming-foreground.mjs"),import("/gyste-foreground-ring.mjs"),import("/gyste-call-bell-v01.mjs?v=r140")]).then(([{createIncomingForeground,readIncomingInvite},{createForegroundRing},bell])=>{
+void Promise.all([import("/gyste-incoming-foreground.mjs?v=r146"),import("/gyste-foreground-ring.mjs?v=r146"),import("/gyste-call-bell-v01.mjs?v=r140")]).then(([{createIncomingForeground,readIncomingInvite},{createForegroundRing},bell])=>{
  let banner=null,pageOpen=true;
  const visible=()=>pageOpen&&document.visibilityState==="visible";
  const currentUid=()=>me?.id&&me.id===session?.user?.id&&!recoveryUserId?me.id:null;
@@ -5246,6 +5297,7 @@ void Promise.all([import("/gyste-incoming-foreground.mjs"),import("/gyste-foregr
  const poll=()=>void gysteIncoming.poll();
  setInterval(poll,8000);document.addEventListener("visibilitychange",poll);
  window.addEventListener("online",poll);window.addEventListener("offline",syncGysteIncoming);
+ window.addEventListener("gyste-blocks-changed",()=>{gysteIncoming.invalidate();poll();});
  window.addEventListener("pagehide",()=>{pageOpen=false;syncGysteIncoming();});
  window.addEventListener("pageshow",()=>{pageOpen=true;poll();});
  poll();

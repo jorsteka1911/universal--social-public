@@ -67,3 +67,7 @@ jobs:
 
       - name: Verify GYSTE inline examples and original starter content
         run: node --test tests/semilla-inline.test.mjs
+
+
+      - name: Verify foreground invitations and ringing
+        run: node --test tests/call-incoming-foreground.test.mjs tests/call-foreground-ring.test.mjs

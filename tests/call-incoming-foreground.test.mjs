@@ -42,12 +42,21 @@ test('banner expires without new reads, cancelled rows or old clicks cannot open
  f.row={...f.row,expires_at:new Date(13000).toISOString(),status:'cancelled'};await f.engine.poll();assert.equal(f.banner,null);
 });
 test('query uses only the bounded authorized recipient path',async()=>{
- const f=fixture(),calls=[],query={then:resolve=>resolve({data:[f.row]})};
- for(const fn of ['select','eq','gt','order','limit','abortSignal'])query[fn]=(...args)=>(calls.push([fn,...args]),query);
+ const f=fixture(),calls=[],queryFor=table=>{
+  const query={then:resolve=>resolve({data:table==='gyste_call_invites'?[f.row]:[]})};
+  for(const fn of ['select','eq','gt','order','limit','abortSignal','in'])query[fn]=(...args)=>(calls.push([table,fn,...args]),query);
+  return query;
+ };
  const signal=new AbortController().signal;
- const row=await readIncomingInvite({from:t=>(calls.push(['from',t]),query)},f.A,1000,signal);
- assert.deepEqual(row,[f.row]);assert.deepEqual(calls.map(c=>c[0]),['from','select','eq','eq','gt','order','limit','abortSignal']);
- assert.deepEqual(calls[2],['eq','recipient_id',f.A]);assert.deepEqual(calls[3],['eq','status','pending']);assert.deepEqual(calls[6],['limit',5]);assert.equal(calls[7][1],signal);
+ const row=await readIncomingInvite({from:queryFor},f.A,1000,signal);
+ assert.deepEqual(row,[f.row]);
+ assert.deepEqual(calls.map(c=>c[1]),['select','eq','eq','gt','order','limit','abortSignal','select','eq','in','abortSignal']);
+ assert.deepEqual(calls[1],['gyste_call_invites','eq','recipient_id',f.A]);
+ assert.deepEqual(calls[2],['gyste_call_invites','eq','status','pending']);
+ assert.deepEqual(calls[5],['gyste_call_invites','limit',5]);
+ assert.deepEqual(calls[6],['gyste_call_invites','abortSignal',signal]);
+ assert.deepEqual(calls[8],['gyste_blocks','eq','blocker_id',f.A]);
+ assert.deepEqual(calls[9],['gyste_blocks','in','blocked_id',[f.B]]);
 });
 
 test('dismissed or already-open newest caller does not mask an older invite',async()=>{
@@ -56,4 +65,20 @@ test('dismissed or already-open newest caller does not mask an older invite',asy
  assert.equal(f.banner.value.callId,older.call_id);
  f.state.excludeCaller=null;await f.engine.poll();assert.equal(f.banner.value.callId,f.id);
  f.banner.dismiss();await f.engine.poll();assert.equal(f.banner.value.callId,older.call_id);
+});
+
+
+test('blocked caller, failed safety lookup and block changes suppress audible invite',async()=>{
+ const f=fixture();
+ for(const blocks of [{data:[{blocked_id:f.B}]},{data:null,error:new Error('offline')}]) {
+  const db={from:table=>{
+   const query={then:resolve=>resolve(table==='gyste_call_invites'?{data:[f.row]}:blocks)};
+   for(const fn of ['select','eq','gt','order','limit','abortSignal','in'])query[fn]=()=>query;
+   return query;
+  }};
+  assert.deepEqual(await readIncomingInvite(db,f.A,1000),[]);
+ }
+ await f.engine.poll(); const stale=f.banner; assert.ok(stale);
+ f.engine.invalidate();assert.equal(f.banner,null);
+ stale.open();assert.deepEqual(f.routes,[]);
 });

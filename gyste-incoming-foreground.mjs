@@ -10,7 +10,17 @@ export async function readIncomingInvite(db, uid, now, signal) {
   if(signal&&typeof query.abortSignal==="function")query=query.abortSignal(signal);
   const {data,error}=await query;
   if(error)throw error;
-  return Array.isArray(data)?data:[];
+  const rows=(Array.isArray(data)?data:[]).slice(0,MAX_CANDIDATES);
+  const callers=[...new Set(rows.filter(row=>row?.recipient_id===uid&&UUID.test(row.caller_id??""))
+    .map(row=>row.caller_id))];
+  if(!callers.length||signal?.aborted)return [];
+  // A local block must silence previously-created invites too, not only new calls.
+  let blocks=db.from("gyste_blocks").select("blocked_id").eq("blocker_id",uid).in("blocked_id",callers);
+  if(signal&&typeof blocks.abortSignal==="function")blocks=blocks.abortSignal(signal);
+  const blocked=await blocks;
+  if(blocked.error||!Array.isArray(blocked.data))return [];
+  const ids=new Set(blocked.data.map(row=>row?.blocked_id));
+  return rows.filter(row=>row&&!ids.has(row.caller_id));
 }
 
 export function createIncomingForeground({read,render,route,context,now=Date.now,
@@ -27,9 +37,10 @@ export function createIncomingForeground({read,render,route,context,now=Date.now
     paint(value);
     if(value)expiry=setTimer(()=>{if(active===value)show(null);},Math.max(0,value.expiresAt-now()));
   }
+  function invalidate(){epoch++;show(null);inflight?.abort();}
   function sync(){
     const state=context(), next=UUID.test(state.uid??"")?state.uid:null;
-    if(next!==uid){uid=next;epoch++;dismissed.clear();show(null);inflight?.abort();}
+    if(next!==uid){uid=next;dismissed.clear();invalidate();}
     if(!state.visible||!state.online){show(null);inflight?.abort();}
     else if(active&&(state.excludeCaller===active.from||active.expiresAt<=now()||state.busy))show(null);
     return state;
@@ -65,5 +76,5 @@ export function createIncomingForeground({read,render,route,context,now=Date.now
     }catch{/* Soft failure: the next foreground poll retries; the banner expires normally. */}
     finally{if(inflight===controller)inflight=null;}
   }
-  return {poll,sync};
+  return {poll,sync,invalidate};
 }
