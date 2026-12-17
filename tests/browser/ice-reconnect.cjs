@@ -8,9 +8,12 @@ const candidateRoot=path.resolve(__dirname,"../..");
 const baselineRoot=process.env.GYSTE_ICE_BASELINE&&path.resolve(process.env.GYSTE_ICE_BASELINE);
 const trees={patch:candidateRoot,main:baselineRoot};
 const html=`<!DOCTYPE html><meta charset="utf-8"><section id="a"></section><section id="b"></section><script type="module">
-import {mountGysteGroupCalls} from "/gyste-calls-v02.mjs";
 const qp=new URLSearchParams(location.search);
 const kind=qp.get('kind');
+const pair=qp.get('tree');
+const one=pair==="mix-a"?"patch":pair==="mix-b"?"main":pair;
+const two=pair==="mix-a"?"main":pair==="mix-b"?"patch":pair;
+const [modA,modB]=await Promise.all([one,two].map(engine=>import("/gyste-calls-v02.mjs?engine="+engine)));
 const a="11111111-1111-4111-8111-111111111111",b="22222222-2222-4222-8222-222222222222";
 for(const name of ["a","b"]){
  const host=document.getElementById(name);
@@ -50,7 +53,7 @@ function bus(uid){
   }}}
  }
 }
-const calls=[mountGysteGroupCalls({uid:a,peer:b,host:document.querySelector("#a"),valid:()=>true,db:bus(a)}),mountGysteGroupCalls({uid:b,peer:a,host:document.querySelector("#b"),valid:()=>true,db:bus(b)})];
+const calls=[modA.mountGysteGroupCalls({uid:a,peer:b,host:document.querySelector("#a"),valid:()=>true,db:bus(a)}),modB.mountGysteGroupCalls({uid:b,peer:a,host:document.querySelector("#b"),valid:()=>true,db:bus(b)})];
 window.ready=true;
 window.iceLoopback=async()=>{
  if(!callId||pcs.length!==2||pcs.some(pc=>pc.signalingState!=="stable"))return;
@@ -116,19 +119,19 @@ window.report=async()=>{
   if(u.pathname==="/"){res.setHeader("Content-Type","text/html");return res.end(html);}
   if(!/^\/gyste-[\w-]+\.mjs$/.test(u.pathname)){res.statusCode=404;return res.end();}
   try{
-   const body=fs.readFileSync(path.join(trees[selected],u.pathname));
+   const source=u.searchParams.get("engine")||"patch";
+   const body=fs.readFileSync(path.join(trees[source],u.pathname));
    res.setHeader("Content-Type","text/javascript");
    return res.end(body);
   }catch{res.statusCode=404;return res.end();}
  });
- let selected="patch";
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  let b;
  try {
  const executablePath=process.env.CHROMIUM_BIN||await require("@sparticuz/chromium").executablePath();
  b=await chromium.launch({executablePath,args:["--no-sandbox","--disable-dev-shm-usage","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--allow-loopback-in-peer-connection","--force-webrtc-ip-handling-policy=default","--disable-features=WebRtcHideLocalIpsWithMdns"]});
- for(const [tree,kind] of [...(baselineRoot?[["main","offer"],["main","answer"]]:[]),["patch","offer"],["patch","answer"],["patch","none"]]){
-  drop(); selected=tree;
+ for(const [tree,kind] of [...(baselineRoot?[["main","offer"],["main","answer"],["mix-a","answer"],["mix-b","offer"]]:[]),["patch","offer"],["patch","answer"],["patch","none"]]){
+  drop(); const expectsRecovery=tree!=="main";
   const page=await b.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   const pageErrors=[];page.on("pageerror",e=>pageErrors.push(String(e)));
   const url="http://127.0.0.1:"+server.address().port+"/?tree="+tree+"&kind="+kind;
@@ -145,11 +148,11 @@ window.report=async()=>{
   assert.deepEqual(stopped.rows.map(x=>x.packets),cut.rows.map(x=>x.packets),"old link must stop delivering media");
   await page.evaluate(()=>restart());
   await until(page,({events})=>events.some(x=>x[0]==="offer"&&x[1]===1),12000);
-  if(tree==="patch"){
+  if(expectsRecovery){
    await until(page,({rows})=>rows.length===2&&rows.every((x,i)=>x.sig==="stable"&&["connected","completed"].includes(x.ice)&&x.local!==before.rows[i].local&&x.remote!==before.rows[i].remote&&x.pair&&x.pair!==before.rows[i].pair&&x.packets>before.rows[i].packets+10&&x.energy>before.rows[i].energy),8500);
   }else await page.waitForTimeout(1250);
   const firstAfter=await page.evaluate(()=>report());
-  const after=tree==="patch"?await until(page,({rows})=>rows.every((x,i)=>x.pair===firstAfter.rows[i].pair&&x.candidate===x.local&&x.packets>firstAfter.rows[i].packets+15&&x.energy>firstAfter.rows[i].energy),3000):firstAfter;
+  const after=expectsRecovery?await until(page,({rows})=>rows.every((x,i)=>x.pair===firstAfter.rows[i].pair&&x.candidate===x.local&&x.packets>firstAfter.rows[i].packets+15&&x.energy>firstAfter.rows[i].energy),3000):firstAfter;
   if(tree==="main")assert.deepEqual(after.rows.map(x=>x.packets),stopped.rows.map(x=>x.packets));
 
   if(kind!=="none")assert.ok(after.events.some(x=>x[0]==="injected-"+kind));
