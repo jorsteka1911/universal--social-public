@@ -2,13 +2,16 @@ package app.gyste.callpilot;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
+import android.view.accessibility.AccessibilityNodeInfo;
 import app.gyste.calltransport.IncomingCallReceiver;
 import java.time.Clock;
 import java.time.Instant;
@@ -82,6 +85,71 @@ public final class NativeDeclineOsProbe extends Instrumentation {
         }
     }
 
+    private void verifyLockedButton(Context app, NotificationManager notices, String label, String action)
+            throws java.io.IOException {
+        PowerManager power = app.getSystemService(PowerManager.class);
+        KeyguardManager keyguard = app.getSystemService(KeyguardManager.class);
+        must(keyguard.isDeviceSecure(), "requires a disposable emulator PIN");
+        must(notices.canUseFullScreenIntent(), "full-screen fixture permission missing");
+        var ui = getUiAutomation();
+        var sleep = ui.executeShellCommand("input keyevent KEYCODE_SLEEP");
+        try (var reply = new ParcelFileDescriptor.AutoCloseInputStream(sleep)) {
+            while (reply.read() != -1) { /* wait for input to finish */ }
+        }
+        long wait = SystemClock.elapsedRealtime() + 5000;
+        while ((power.isInteractive() || !keyguard.isDeviceLocked()) && SystemClock.elapsedRealtime() < wait) {
+            SystemClock.sleep(80);
+        }
+        must(!power.isInteractive() && keyguard.isDeviceLocked(), "fixture did not lock and turn off the screen");
+        String id = UUID.randomUUID().toString();
+        var prefs = app.getSharedPreferences("pilot", Context.MODE_PRIVATE);
+        runOnMainSync(() -> {
+            prefs.edit().remove("last_action").apply();
+            CallAlert.showUntil(app, id, System.currentTimeMillis() + 25_000);
+        });
+        try {
+            wait = SystemClock.elapsedRealtime() + 4000;
+            while (!hasLocalNotice(notices, id) && SystemClock.elapsedRealtime() < wait) SystemClock.sleep(80);
+            must(hasLocalNotice(notices, id), "no real Android notification for " + label);
+            wait = SystemClock.elapsedRealtime() + 10_000;
+            boolean clicked = false;
+            while (!clicked && SystemClock.elapsedRealtime() < wait) {
+                var root = ui.getRootInActiveWindow();
+                if (root != null) {
+                    var explanation = root.findAccessibilityNodeInfosByText("Simulación local, sin micrófono ni cámara.");
+                    if (!explanation.isEmpty() && app.getPackageName().equals(String.valueOf(root.getPackageName()))) {
+                        for (var node : root.findAccessibilityNodeInfosByText(label)) {
+                            if (node.getText() != null && label.equalsIgnoreCase(node.getText().toString())
+                                    && node.isVisibleToUser() && node.isClickable()) {
+                                must(power.isInteractive() && keyguard.isDeviceLocked(),
+                                        "user control was not shown on the locked display");
+                                clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                                if (clicked) break;
+                            }
+                        }
+                    }
+                }
+                if (!clicked) SystemClock.sleep(120);
+            }
+            must(clicked, "full-screen GYSTE button never became clickable: " + label);
+            wait = SystemClock.elapsedRealtime() + 4000;
+            while ((hasLocalNotice(notices, id) || !action.equals(prefs.getString("last_action", "")))
+                    && SystemClock.elapsedRealtime() < wait) SystemClock.sleep(80);
+            must(action.equals(prefs.getString("last_action", "")), "button outcome not recorded: " + label);
+            must(!hasLocalNotice(notices, id), "notification remained after locked " + label);
+            must(keyguard.isDeviceLocked(), "QA click must not unlock a secure Android device");
+        } finally {
+            runOnMainSync(() -> CallAlert.stop(app));
+        }
+    }
+
+    private static boolean hasLocalNotice(NotificationManager notices, String id) {
+        for (var n : notices.getActiveNotifications()) {
+            if (n.getId() == 1 && id.equals(n.getTag())) return true;
+        }
+        return false;
+    }
+
     @Override public void onStart() {
         Bundle report = new Bundle();
         final Context app = getTargetContext();
@@ -128,9 +196,14 @@ public final class NativeDeclineOsProbe extends Instrumentation {
             waitFor(notices, other, true);
             verifyRestoredAlertDismissed(app, notices, other, recipient, caller, IncomingCallReceiver.Status.ACCEPTED);
             verifyRestoredAlertDismissed(app, notices, other, recipient, caller, IncomingCallReceiver.Status.CANCELLED);
+            NativeIncomingAlert.cancel(app, other);
+            verifyLockedButton(app, notices, "Aceptar", CallAlert.ACCEPT);
+            SystemClock.sleep(2200); // Some System UI builds rate-limit consecutive full-screen launches.
+            verifyLockedButton(app, notices, "Rechazar", CallAlert.DECLINE);
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE PASS: display asleep; active notifications used r140; "
                     + "synthetic failure preserved both; verified rejection, acceptance and cancellation removed only the target, "
-                    + "including a receiver with no previous state. No FCM, call media or acoustic verification.\n");
+                    + "including a receiver with no previous state. Both local UI buttons were clicked while securely locked "
+                    + "and removed their notifications without unlocking. No FCM, call media or acoustic verification.\n");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE FAIL: " + failure + "\n");
