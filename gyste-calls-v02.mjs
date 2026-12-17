@@ -41,6 +41,10 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  const playbackHint=document.createElement("p");
  playbackHint.className="muted";playbackHint.hidden=true;playbackHint.setAttribute("role","status");
  note.before(restore,playbackHint);
+ const recoverMic=document.createElement("button");
+ recoverMic.type="button";recoverMic.className="secondary";recoverMic.hidden=true;
+ recoverMic.textContent="Volver a conectar el micrófono";
+ note.before(recoverMic);
  const players=[remote,extra];
  const audibleSource=el=>!!el.srcObject?.getAudioTracks().some(track=>track.readyState==="live");
  const needsRestore=el=>audibleSource(el)&&(el.paused||el.muted||el.volume<1);
@@ -135,10 +139,12 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const c=call;const busy=!!c||opening||ending;audio.disabled=video.disabled=busy||!channels.get(peer)?.ready;
   if(host.dataset)host.dataset.callBusy=busy?"1":"0";
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
+  const mic=c?.stream?.getAudioTracks()[0];const micLost=mic?.readyState==="ended";
+  mute.disabled=!!micLost;recoverMic.hidden=!micLost;recoverMic.disabled=!c||c.phase!=="active"||c.micLock.active();
   flip.hidden=!c?.stream?.getVideoTracks().length;flip.disabled=flipLock.active();if(c?.stream)flip.textContent=c.facing==="user"?"Cámara trasera":"Cámara frontal";
   diag.hidden=!c;if(!c){diagout.hidden=true;diagout.textContent="";}
   local.hidden=!c?.stream?.getVideoTracks().length;remote.hidden=!remote.srcObject;extra.hidden=!extra.srcObject;updateRemotePlayback();
-  add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&!c?.guest&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
+  add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&!c?.guest&&!c.micLock.active()&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
   pick.hidden=add.hidden||!c?.picking;approve.hidden=deny.hidden=!c?.proposal;
  }
  function channel(other){
@@ -190,7 +196,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    inviteCh.subscribe(()=>{});
   }catch{inviteCh=null;}
  }
- function create(id,owner,initial,withVideo,phase){return {id,owner,initial,video:withVideo,phase,stream:null,legs:new Map(),allowed:new Set([owner,initial]),roster:owner===uid?createGroupRoster(owner,initial):null,proposal:null,pendingTimer:null,timer:null,picking:false,count:0,guest:null,gateWarned:false,facing:"user",exp:0,guestExp:0};}
+ function create(id,owner,initial,withVideo,phase){return {id,owner,initial,video:withVideo,phase,stream:null,micLock:createOperationLock(),legs:new Map(),allowed:new Set([owner,initial]),roster:owner===uid?createGroupRoster(owner,initial):null,proposal:null,pendingTimer:null,timer:null,picking:false,count:0,guest:null,gateWarned:false,facing:"user",exp:0,guestExp:0};}
  // ERROR 003: one single deadline per invitation. c.exp is stamped
  // by whoever creates the invitation (see inviteDeadline in the
  // reconnect module) and every timer on every device derives from
@@ -218,11 +224,18 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(c.owner===uid&&c.roster){if(other===c.initial){finish("La llamada principal terminó.",true);return;}c.roster.remove(other);if(other===c.guest)c.guest=null;for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
   if(other===c.owner||c.legs.size===0)finish(message,false);else {say(message);ui();}
  }
+ function watchMicrophone(c,track){
+  track?.addEventListener?.("ended",()=>{
+   if(call!==c||c.stream?.getAudioTracks()[0]!==track)return;
+   note.textContent="El micrófono se desconectó. Puedes reactivarlo sin colgar.";
+   ui();
+  },{once:true});
+ }
  async function media(c){
   if(c.stream)return c.stream;
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:c.video?{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:"user"}:false});
   if(!alive()||call!==c){stream.getTracks().forEach(t=>t.stop());throw Error("Cancelada");}
-  c.stream=stream;local.srcObject=stream;void local.play().catch(()=>{});if(c.video)videoWatchTimer=setInterval(()=>void checkVideo(c),5000);ui();return stream;
+  c.stream=stream;watchMicrophone(c,stream.getAudioTracks()[0]);local.srcObject=stream;void local.play().catch(()=>{});if(c.video)videoWatchTimer=setInterval(()=>void checkVideo(c),5000);ui();return stream;
  }
  function leg(c,other){
   if(call!==c||!c.stream||!c.allowed.has(other)||other===uid||c.legs.size>=2&&!c.legs.has(other))throw Error("Participante no autorizado");
@@ -318,6 +331,41 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  accept.onclick=async()=>{const c=call;if(c?.phase!=="incoming")return;await refreshBlocked();if(call!==c||c.phase!=="incoming")return;if(isBlocked(c.owner)){finish("Has bloqueado a esta persona.",false);return;}c.phase="joining";ui();say("Solicitando permiso…");try{await media(c);await send(c,c.owner,"accept");host.dispatchEvent(new CustomEvent("gyste-call-accepted",{detail:{id:c.id,peer:c.owner}}));if(!c.guest)await connect(c,c.owner);setTimer(c);}catch{if(call===c)finish("No se pudo acceder al micrófono o cámara.",true);}};
  reject.onclick=()=>{if(call)host.dispatchEvent(new CustomEvent("gyste-call-rejected",{detail:{id:call.id,peer}}));finish("Invitación rechazada",true);};end.onclick=()=>finish("Llamada finalizada",true);
  mute.onclick=()=>{const t=call?.stream?.getAudioTracks()[0];if(t){t.enabled=!t.enabled;mute.textContent=t.enabled?"Silenciar":"Activar micrófono";}};
+ recoverMic.onclick=async()=>{
+  const c=call,old=c?.stream?.getAudioTracks()[0];
+  if(!alive()||c?.phase!=="active"||old?.readyState!=="ended"||!c.micLock.tryBegin())return;
+  ui();
+  let stream,recovered=false;
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
+   const track=stream.getAudioTracks()[0];
+   if(!alive()||call!==c)return;
+   if(!track||track.readyState!=="live")throw Error("Micrófono no disponible");
+   track.enabled=old.enabled;
+   const legs=[...c.legs.values()];
+   const senders=legs.map(l=>l.pc.getSenders().find(s=>s.track===old));
+   const canAdopt=()=>alive()&&call===c&&c.legs.size===legs.length&&legs.every(l=>c.legs.get(l.other)===l);
+   if(!legs.length||senders.some(s=>!s))throw Error("Falta un canal de audio");
+   const changed=[];
+   try{
+    for(const sender of senders){
+     if(!canAdopt())throw Error("Cambió la llamada");
+     await sender.replaceTrack(track);changed.push(sender);
+    }
+    if(!canAdopt()||track.readyState!=="live")throw Error("Cambió la llamada");
+   }catch(error){
+    if(alive()&&call===c)await Promise.allSettled(changed.map(sender=>sender.replaceTrack(old)));
+    throw error;
+   }
+   c.stream.removeTrack(old);c.stream.addTrack(track);watchMicrophone(c,track);recovered=true;
+   note.textContent=track.enabled?"Micrófono conectado de nuevo.":"Micrófono conectado de nuevo; sigue silenciado.";
+  }catch{
+   if(alive()&&call===c)note.textContent="No se pudo reactivar el micrófono. Revisa el permiso y vuelve a intentarlo.";
+  }finally{
+   if(!recovered)stream?.getTracks().forEach(t=>t.stop());
+   c.micLock.end();if(alive())ui();
+  }
+ };
  cam.onclick=()=>{const t=call?.stream?.getVideoTracks()[0];if(t){t.enabled=!t.enabled;cam.textContent=t.enabled?"Apagar cámara":"Activar cámara";}};
  flip.onclick=()=>void replaceCamera(call,nextFacing(call?.facing||"user"));
  async function replaceCamera(c,next,automatic=false){
@@ -517,10 +565,10 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
   finally{invitePollBusy=false;}
  }
- const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)playRemote(l.el);}}void pollInvite();}};
+ const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)playRemote(l.el);}ui();}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();if(ringContext)void preparePhoneBell(ringContext).catch(()=>{});};document.addEventListener("pointerdown",armRing,{capture:true});
- const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
+ const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();recoverMic.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
  if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,Date.now())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
