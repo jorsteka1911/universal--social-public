@@ -73,3 +73,6 @@ jobs:
 
       - name: Verify GYSTE inline examples and original starter content
         run: node --test tests/semilla-inline.test.mjs
+
+      - name: Verify push receipt and notification click recovery
+        run: node --test tests/push-receipt-lifecycle.test.mjs
