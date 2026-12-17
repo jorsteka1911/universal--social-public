@@ -58,43 +58,12 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GYSTE_EVIDENCE" == virtual-pcm ]]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins alsa-utils
-            export XDG_RUNTIME_DIR="$RUNNER_TEMP/gyste-pulse-runtime"
-            mkdir -m 700 "$XDG_RUNTIME_DIR"
-            pulseaudio --start --exit-idle-time=-1
-            export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
-            pactl load-module module-null-sink sink_name=gyste_lab rate=48000 channels=2
-            pactl set-default-sink gyste_lab
-            export PULSE_SINK=gyste_lab
-            export GYSTE_VIRTUAL_AUDIO_MONITOR=gyste_lab.monitor
-            # The emulator's PA backend could not initialize in the runner. Use
-            # its ALSA backend with a plug device pointing at the private sink.
-            export ALSA_CONFIG_PATH="$RUNNER_TEMP/gyste-asound.conf"
-            cat > "$ALSA_CONFIG_PATH" << ALSA
-          </usr/share/alsa/alsa.conf>
-          pcm.gyste_sink {
-              type pulse
-              server "$PULSE_SERVER"
-              device "gyste_lab"
-          }
-          pcm.gyste_lab {
-              type plug
-              slave.pcm "gyste_sink"
-          }
-          pcm.!default {
-              type plug
-              slave.pcm "gyste_sink"
-          }
-          ALSA
-            export QEMU_AUDIO_DRV=alsa
-            export QEMU_ALSA_DAC_DEV=gyste_lab
-            export QEMU_ALSA_ADC_DEV=null
-            # Check the adapter with a generated tone before asking Android to
-            # play anything; no microphone, credentials or external endpoints.
-            python3 -c 'import math, struct, sys; sys.stdout.buffer.write(b"".join(struct.pack("<h", int(4000*math.sin(2*math.pi*523*i/16000))) for i in range(16000)))' > "$RUNNER_TEMP/gyste-adapter-tone.pcm"
-            timeout 8 aplay -D gyste_lab -q -t raw -f S16_LE -c1 -r16000 "$RUNNER_TEMP/gyste-adapter-tone.pcm"
-            sleep 1
+            # This Android emulator was built without ALSA, and its PA
+            # backend does not initialize on this host. QEMU WAV writes
+            # the playback stream directly, without a desktop audio daemon.
+            export QEMU_AUDIO_DRV=wav
+            export QEMU_WAV_PATH="$RUNNER_TEMP/gyste-emulator-playback.wav"
+            export GYSTE_VIRTUAL_WAV="$QEMU_WAV_PATH"
           fi
           "$ANDROID_HOME/emulator/emulator" -avd gyste-qa -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics >"$RUNNER_TEMP/gyste-emulator.log" 2>&1 &
           trap 'tail -20 "$RUNNER_TEMP/gyste-emulator.log"; adb emu kill || true' EXIT

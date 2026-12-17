@@ -23,7 +23,7 @@ trap finish EXIT
 
 [[ "$(d getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || fail 'Refusing a non-emulator target'
 [[ "$(d getprop ro.build.version.sdk | tr -d '\r')" == 35 ]] || fail 'Expected API 35 emulator'
-timeout 30 adb install "$apk"
+timeout 30 adb install --no-incremental "$apk"
 d pm grant "$pkg" android.permission.POST_NOTIFICATIONS
 d cmd statusbar collapse
 d cmd notification set_dnd off
@@ -88,25 +88,35 @@ sound_key() {
   sed -n 's/^[[:space:]]*mSoundNotificationKey=//p' "$temp/notification.log" | tr -d '\r'
 }
 capture_pcm() {
-  local mode="$1" rc=0
-  [[ -n "${GYSTE_VIRTUAL_AUDIO_MONITOR:-}" ]] || return 0
-  timeout --signal=INT 3 parec --device="$GYSTE_VIRTUAL_AUDIO_MONITOR" --format=s16le --rate=16000 --channels=1 --raw >"$temp/$mode.pcm" || rc=$?
-  [[ "$rc" == 0 || "$rc" == 124 ]] || fail "Audio monitor failed ($rc)"
-  if [[ "$mode" != silence ]]; then pactl list short sink-inputs; fi
-  python3 - "$temp/$mode.pcm" "$mode" <<'PY'
-import array, math, sys
-pcm=array.array('h')
-with open(sys.argv[1], 'rb') as f:
-    data=f.read()
-pcm.frombytes(data[:len(data)//2*2])
-assert len(pcm)>=16000, f'Incomplete capture: {len(pcm)} samples'
-rms=math.sqrt(sum(x*x for x in pcm)/len(pcm))
-mode=sys.argv[2]
+  local mode="$1" offset=0
+  [[ -n "${GYSTE_VIRTUAL_WAV:-}" ]] || return 0
+  [[ ! -f "$GYSTE_VIRTUAL_WAV" ]] || offset=$(stat -c '%s' "$GYSTE_VIRTUAL_WAV")
+  sleep 3
+  python3 - "$GYSTE_VIRTUAL_WAV" "$offset" "$mode" <<'PY'
+import array, math, pathlib, struct, sys
+file, offset, mode = pathlib.Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+data = file.read_bytes() if file.exists() else b''
+if not data and mode == 'silence':
+    print('CONTROL: no WAV output while idle (not measured acoustic silence)')
+    raise SystemExit(0)
+assert len(data)>=44 and data[:4]==b'RIFF' and data[8:16]==b'WAVEfmt ', 'Expected QEMU PCM WAV'
+pcm_format, channels, hz = struct.unpack_from('<HHI', data, 20)
+bits, = struct.unpack_from('<H', data, 34)
+assert pcm_format==1 and bits==16 and channels in (1, 2), 'Unexpected QEMU PCM format'
+assert data[36:40]==b'data', 'Expected canonical QEMU WAV stream'
+samples=array.array('h')
+start=max(44, offset)
+samples.frombytes(data[start:start+((len(data)-start)//2*2)])
+if not samples and mode == 'silence':
+    print('CONTROL: no new PCM while idle (not measured acoustic silence)')
+    raise SystemExit(0)
+assert len(samples) >= hz*channels//2, f'Incomplete capture: {len(samples)} samples'
+rms=math.sqrt(sum(x*x for x in samples)/len(samples))
 if mode=='silence':
     assert rms<=16, f'Quiet control unexpectedly played audio: RMS {rms:.1f}'
 else:
     assert rms>=64, f'No ringtone PCM reached the virtual sink: RMS {rms:.1f}'
-print(f'PASS: virtual output {mode}, {len(pcm)} samples, RMS {rms:.1f} (no physical speaker)')
+print(f'PASS: virtual output {mode}, {len(samples)} samples, RMS {rms:.1f} (no physical speaker)')
 PY
 }
 wait_for_home() {
@@ -130,7 +140,7 @@ wait_for_sleep() {
 wait_for_ring() {
   local key end=$((SECONDS+22))
   while ((SECONDS < end)); do
-    snapshot
+    if ! snapshot; then sleep 1; continue; fi
     key=$(sound_key)
     if [[ "$key" == *"|$pkg|"* ]]; then
       printf '%s\n' "$key"
@@ -154,7 +164,7 @@ wait_for_ring_stop() {
   local limit="$1"
   local end=$((SECONDS+limit))
   while ((SECONDS < end)); do
-    snapshot
+    if ! snapshot; then sleep 1; continue; fi
     if [[ "$(sound_key)" != *"|$pkg|"* ]] &&
        [[ -z "$(active_pilot_records)" ]]; then
       return 0
