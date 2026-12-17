@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.application' version '8.7.3'
 }
+def nativePushLab = providers.gradleProperty('gysteNativePush').map { it == 'true' }.getOrElse(false)
 android {
     namespace 'app.gyste.callpilot'
     compileSdk 35
@@ -12,9 +13,19 @@ android {
         versionName '1.0-pilot'
     }
     sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/ringtone'))
+    if (nativePushLab) {
+        sourceSets.debug.java.srcDirs += ['src/nativePush/java', '../android-call-transport/src']
+        sourceSets.debug.manifest.srcFile 'src/nativePush/AndroidManifest.xml'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+if (nativePushLab) {
+    dependencies {
+        debugImplementation 'com.google.firebase:firebase-messaging:24.1.2'
+        debugImplementation 'androidx.work:work-runtime:2.10.1'
     }
 }
 tasks.register('copyGysteRingtone', Copy) {
