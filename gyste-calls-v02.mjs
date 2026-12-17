@@ -518,10 +518,19 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    armWatchdog(c,l,25000);
    return;
   }
+  // Validate the SDP round before the gate consumes its one offer/answer.
+  // A delayed description from the previous network must not block recovery.
+  if(p.kind==="offer"||p.kind==="answer"){
+   if(typeof p.sdp!=="string"||p.sdp.length>=65536)return;
+   if(p.kind==="offer"&&(uid<other||
+    !answerDecision({offered:l.localReady,remoteSet:l.remoteSet,restartRound:l.restartRound,answerRound:p.round}).accept))return;
+   if(p.kind==="answer"&&(uid>other||
+    !answerDecision({offered:l.offered,remoteSet:l.remoteSet,restartRound:l.restartRound,answerRound:p.round}).accept))return;
+  }
   if((p.kind==="offer"||p.kind==="answer"||p.kind==="ice")&&!l.gate.accept({callId:c.id,from:other,to:uid,id:typeof p.sid==="string"?p.sid:"",kind:p.kind==="ice"?"candidate":p.kind,sdp:p.sdp,candidate:p.candidate})){if(!c.gateWarned){c.gateWarned=true;say("Señal de llamada rechazada. Comprueba que los dos usáis la misma versión de Gyste.");}return;}
   if(p.kind==="ready"){l.remoteReady=true;if(l.localReady&&uid<other)await offer(c,l);}
-  else if(p.kind==="offer"&&uid>other&&l.localReady&&!l.remoteSet&&typeof p.sdp==="string"&&p.sdp.length<65536){l.peerRound=Number.isInteger(p.round)?p.round:0;await remoteDesc(l,"offer",p.sdp);await l.pc.setLocalDescription(await l.pc.createAnswer());await desc(c,l,"answer",{round:l.peerRound});}
-  else if(p.kind==="answer"&&uid<other&&typeof p.sdp==="string"&&p.sdp.length<65536&&answerDecision({offered:l.offered,remoteSet:l.remoteSet,restartRound:l.restartRound,answerRound:Number.isInteger(p.round)?p.round:null}).accept){await remoteDesc(l,"answer",p.sdp);}
+  else if(p.kind==="offer"){l.peerRound=l.restartRound;await remoteDesc(l,"offer",p.sdp);await l.pc.setLocalDescription(await l.pc.createAnswer());await desc(c,l,"answer",{round:l.peerRound});}
+  else if(p.kind==="answer"){await remoteDesc(l,"answer",p.sdp);}
   else if(p.kind==="ice"&&typeof p.candidate?.candidate==="string"&&p.candidate.candidate.startsWith("candidate:")&&p.candidate.candidate.length<2048){const x={candidate:p.candidate.candidate,sdpMid:typeof p.candidate.sdpMid==="string"?p.candidate.sdpMid.slice(0,80):null,sdpMLineIndex:Number.isInteger(p.candidate.sdpMLineIndex)?p.candidate.sdpMLineIndex:null};if(l.remoteSet)await l.pc.addIceCandidate(x).catch(()=>{});else if(l.in.length<128)l.in.push(x);}
  }
  // Mid-call block watch triggers: returning to the foreground, and
