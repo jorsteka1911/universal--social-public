@@ -92,7 +92,8 @@ assert_ring() {
 }
 
 wait_for_ring_stop() {
-  local limit="$1" end=$((SECONDS+limit))
+  local limit="$1"
+  local end=$((SECONDS+limit))
   while ((SECONDS < end)); do
     snapshot
     if [[ "$(sound_key)" != *"|$pkg|"* ]] &&
