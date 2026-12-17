@@ -52,7 +52,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  copyReportStatus.className="muted";copyReportStatus.setAttribute("role","status");copyReportStatus.hidden=true;
  copyReportText.className="field";copyReportText.rows=8;copyReportText.readOnly=true;copyReportText.hidden=true;
  copyReportText.setAttribute("aria-label","Diagnóstico local para copiar manualmente");
- diagout.after(copyReport,copyReportStatus,copyReportText);
+ note.before(copyReport,copyReportStatus,copyReportText);
  let lastPrivateReport=null,privateReportExpiry=null,reportJob=null;
  function clearPrivateCopy(){
   reportJob=null;copyReport.disabled=false;copyReportStatus.hidden=copyReportText.hidden=true;
