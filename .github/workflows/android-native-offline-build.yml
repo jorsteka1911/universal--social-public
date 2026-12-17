@@ -47,13 +47,13 @@ jobs:
           export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
-          archive="$RUNNER_TEMP/gyste-cmdline-11076708.zip"
-          curl -fsSLo "$archive" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  $archive" | sha256sum -c
+          archive="$RUNNER_TEMP/gyste-cmdline-15859902.zip"
+          curl -fsSLo "$archive" https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $archive" | sha256sum -c
           scratch=$(mktemp -d)
           unzip -q "$archive" -d "$scratch"
-          mv "$scratch/cmdline-tools" "$ANDROID_HOME/cmdline-tools/12.0"
-          tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
+          mv "$scratch/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           set +o pipefail
           yes | "$tools/sdkmanager" --licenses > /dev/null
           set -o pipefail
@@ -72,9 +72,13 @@ jobs:
           export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$tools/sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          printf 'no\n' | "$tools/avdmanager" create avd --force -n gyste-native-qa -k 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/gyste-native-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$tools/avdmanager" create avd --force -n gyste-native-qa -k 'system-images;android-35;google_apis;x86_64' -p "$ANDROID_AVD_HOME/gyste-native-qa.avd"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx gyste-native-qa
           "$ANDROID_HOME/emulator/emulator" -avd gyste-native-qa -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics >"$RUNNER_TEMP/gyste-native-emulator.log" 2>&1 &
           trap 'tail -20 "$RUNNER_TEMP/gyste-native-emulator.log"; adb emu kill || true' EXIT
           timeout 160 adb wait-for-device
