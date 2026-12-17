@@ -119,7 +119,7 @@ public final class IncomingCallReceiver {
         /** Adapter only: fetch user-scoped access token on demand, never log or persist it here. */
         public String accessToken() throws Exception {
             String token = credentialSource.userAccessToken();
-            if (token == null || token.isBlank()) throw new IllegalStateException("User authentication unavailable");
+            if (token == null || token.trim().isEmpty()) throw new IllegalStateException("User authentication unavailable");
             return token;
         }
     }

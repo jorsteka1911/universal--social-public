@@ -12,6 +12,6 @@ Pieza independiente del sitio y del APK de simulación. Todavía no registra un 
 
 ## Pruebas
 
-`bash android-call-transport/test.sh` (JDK 17+ o ECJ indicado por `PILOT_ECJ_JAR`). 23 comprobaciones en Java con backend y reloj sintéticos: sesión ausente, credenciales ausentes, cuenta ajena, respuesta múltiple, requisitos de la invitación, duplicados, cancelación tardía, cambio de cuenta mientras llega la respuesta, estado final y caducidad durante latencia. No llama a ningún servicio ni simula una prueba física.
+`bash android-call-transport/test.sh` (JDK 17+ o ECJ indicado por `PILOT_ECJ_JAR`). 23 comprobaciones en Java con backend y reloj sintéticos: sesión ausente, credenciales ausentes, cuenta ajena, respuesta múltiple, requisitos de la invitación, duplicados, cancelación tardía, cambio de cuenta mientras llega la respuesta, estado final y caducidad durante latencia. No llama a ningún servicio ni simula una prueba física. El código de producción del módulo también se convirtió correctamente a DEX (D8, min API 26); esto solo comprueba empaquetado del módulo, no instalación ni ejecución.
 
 Siguiente integración, no incluida aquí: aprovisionamiento nativo ya aprobado si existe; alta de token con verificación de cuenta y revocación; emisión de mensajes de corta duración desde el servidor; cliente HTTP con RLS en prueba aislada; conexión con notificaciones del APK; ensayo físico de dos cuentas/Android, incluida pantalla bloqueada. No activar ningún servicio de pago.
