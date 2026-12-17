@@ -217,7 +217,7 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
  const tokens=(p.receiptTokens&&typeof p.receiptTokens==="object")?p.receiptTokens:null;
  const data={uid:p.uid,deviceId:p.deviceId,noticeId:typeof p.noticeId==="string"?p.noticeId:"",dest,openedToken:tokens&&typeof tokens.opened==="string"?tokens.opened:""};
  if(dest.type==="call"){
-  if(Date.now()>dest.expiresAt){
+  if(Date.now()>=dest.expiresAt){
    // La invitación ya caducó cuando el push llega: llamada perdida,
    // sin botones y sin hacerla sonar como llamada viva (ERROR 003).
    await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,data});
@@ -242,35 +242,49 @@ self.addEventListener("notificationclick",event=>{
  event.notification.close();
  event.waitUntil((async()=>{
   const active=await readPushDevice();
-  const sameAccount=!!active&&active.uid===data.uid;
+  const sameDevice=!!active&&active.uid===data.uid&&active.deviceId===data.deviceId;
   // "opened": el usuario tocó el aviso (en una llamada, también al
   // pulsar Aceptar/Rechazar: interactuó con la invitación). La
   // confirmación se encola AUNQUE la sesión actual sea de otra
   // cuenta: el vale y la firma del dispositivo autorizan la
   // confirmación por sí mismos, sin usar la sesión de nadie, y el
   // servidor deduce el destinatario de la notificación (ERROR 005).
-  // Lo que SÍ depende de la cuenta es el DESTINO que se abre
-  // (ERROR 007, justo debajo). El deviceId sale del propio aviso si
-  // el registro de dispositivo ya no está (p. ej. sesión cerrada).
-  const receiptDeviceId=(active&&active.deviceId)||data.deviceId;
+  // El DESTINO que se abre sí necesita la misma cuenta y dispositivo
+  // (ERROR 007, justo debajo). El acuse pertenece al dispositivo
+  // que recibió el aviso, aunque otro dispositivo figure como activo.
+  const receiptDeviceId=data.deviceId||(active&&active.uid===data.uid?active.deviceId:null);
   const openedReceipt=data.noticeId&&data.openedToken&&receiptDeviceId
    ?enqueueReceipt({noticeId:data.noticeId,deviceId:receiptDeviceId,token:data.openedToken,state:"opened",uid:data.uid||null})
    :Promise.resolve();
   // El clic de aceptar/rechazar no puede esperar al acuse de recibo:
   // una red lenta no debe dejar caducar la llamada antes de abrirla.
   try{
-   await openPushDestination(sameAccount&&data.dest?data.dest:{type:"notices"},event.action||"");
+   const dest=sameDevice?data.dest:null;
+   const live=dest?.type!=="call"||(Number.isFinite(dest.expiresAt)&&dest.expiresAt>Date.now());
+   await openPushDestination(dest&&live?dest:{type:"notices"},event.action||"");
   }finally{
    await openedReceipt;
   }
  })());
 });
+async function deliverPushToWindow(client,message){
+  if(!client)return false;
+  try{
+   const focused=await client.focus();
+   (focused||client).postMessage(message);
+   return true;
+  }catch{
+   // La pestaña pudo cerrarse o navegar después de matchAll().
+   return false;
+  }
+}
 async function openPushDestination(dest,action){
-  const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  let windows=[];
+  try{windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});}catch{}
   const existing=windows.find(c=>{try{const u=new URL(c.url);return u.origin===self.location.origin&&["/","/index.html"].includes(u.pathname);}catch{return false;}});
   if(dest.type==="call"){
    const intent={callId:dest.callId,from:dest.from,video:dest.video,expiresAt:dest.expiresAt,noticeId:dest.noticeId,accept:action==="accept",reject:action==="reject"};
-   if(existing){await existing.focus();existing.postMessage({type:"GYSTE_CALL_INTENT",call:intent});return;}
+   if(await deliverPushToWindow(existing,{type:"GYSTE_CALL_INTENT",call:intent}))return;
    const url=new URL("/",self.location.origin);
    url.searchParams.set("llamada",intent.callId);
    url.searchParams.set("de",intent.from);
@@ -282,11 +296,11 @@ async function openPushDestination(dest,action){
    return self.clients.openWindow(url.href);
   }
   if(dest.type==="chat"){
-   if(existing){await existing.focus();existing.postMessage({type:"GYSTE_OPEN_CHAT",from:dest.from});return;}
+   if(await deliverPushToWindow(existing,{type:"GYSTE_OPEN_CHAT",from:dest.from}))return;
    const url=new URL("/",self.location.origin);
    url.searchParams.set("chat",dest.from);
    return self.clients.openWindow(url.href);
   }
-  if(existing){await existing.focus();existing.postMessage({type:"GYSTE_OPEN_NOTICES"});return;}
+  if(await deliverPushToWindow(existing,{type:"GYSTE_OPEN_NOTICES"}))return;
   return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);
 }

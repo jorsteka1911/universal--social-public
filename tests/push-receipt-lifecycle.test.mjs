@@ -17,11 +17,11 @@ async function reached(predicate){
  assert.fail('Timed out waiting for mocked worker');
 }
 
-function worker(response,{shortTimeout=false,warm=false}={}){
+function worker(response,{shortTimeout=false,warm=false,failClient='',activeDevice={uid,deviceId,preview:false}}={}){
  const listeners=new Map(),shown=[],posts=[],opened=[],messages=[];
  const origin="https://gyste.example";
  const stores=new Map([
-  ['settings',new Map([['active',{uid,deviceId,preview:false}]])],
+  ['settings',new Map([['active',activeDevice]])],
   ['pending',new Map()],['keys',new Map()],['dead',new Map()],
  ]);
  const db={
@@ -41,7 +41,11 @@ function worker(response,{shortTimeout=false,warm=false}={}){
  runInNewContext(script,{
   self:{addEventListener:(type,fn)=>listeners.set(type,fn),location:{origin},
    clients:{
-    matchAll:async ()=>warm?[{url:origin+'/',focus:async()=>{},postMessage:m=>messages.push(m)}]:[],
+    matchAll:async ()=>{
+     if(failClient==='enumerate')throw Error('window enumeration failed');
+     return warm?[{url:origin+'/',focus:async()=>{if(failClient==='focus')throw Error('tab no longer open');},
+      postMessage:m=>{if(failClient==='post')throw Error('tab no longer accepts messages');messages.push(m);}}]:[];
+    },
     openWindow:async url=>{opened.push(url);},
    },
    registration:{
@@ -64,9 +68,9 @@ function worker(response,{shortTimeout=false,warm=false}={}){
    uid,deviceId,kind:'call',noticeId,call:{callId,from:caller,video:false,expiresAt:Date.now()+20000},
    receiptTokens:{received:'test-received-token',opened:'test-opened-token'},...patch,
   })}}),
-  click:(action='accept')=>emit('notificationclick',{action,notification:{close(){},data:{
+  click:(action='accept',destPatch={},dataPatch={})=>emit('notificationclick',{action,notification:{close(){},data:{
    uid,deviceId,noticeId:first,openedToken:'test-opened-token',
-   dest:{type:'call',callId,from:caller,video:false,expiresAt:Date.now()+20000,noticeId:first},
+   dest:{type:'call',callId,from:caller,video:false,expiresAt:Date.now()+20000,noticeId:first,...destPatch},...dataPatch,
   }}}),
   retry:()=>emit('message',{data:{type:'GYSTE_FLUSH_RECEIPTS'}}),
   posts,shown,opened,messages,pending:stores.get('pending'),dead:stores.get('dead'),
@@ -150,3 +154,49 @@ for(const warm of [false,true]){
   assert.equal(w.pending.size,0);
  });
 }
+
+for(const failClient of ['enumerate','focus','post']){
+ test(`call goes to exact cold URL if tab cannot be used (${failClient})`,async()=>{
+  const w=worker(()=>({status:200}),{warm:true,failClient});
+  await w.click('reject');
+  assert.equal(w.messages.length,0);
+  assert.equal(w.opened.length,1);
+  const url=new URL(w.opened[0]);
+  assert.equal(url.origin,'https://gyste.example');
+  assert.equal(url.searchParams.get('llamada'),callId);
+  assert.equal(url.searchParams.get('de'),caller);
+  assert.equal(url.searchParams.get('rechazar'),'1');
+  assert.equal(url.searchParams.has('aceptar'),false);
+  assert.equal(w.posts[0].deviceId,deviceId);
+ });
+}
+for(const warm of [false,true]){
+ test(`a click after call expiry opens notices without call metadata (warm=${warm})`,async()=>{
+  const w=worker(()=>({status:200}),{warm});
+  await w.click('accept',{expiresAt:Date.now()-1});
+  assert.equal(w.posts[0].receiptKind,'opened');
+  if(warm){
+   assert.equal(w.messages[0].type,'GYSTE_OPEN_NOTICES');
+   assert.equal(w.messages[0].call,undefined);
+   assert.equal(w.opened.length,0);
+  }else{
+   assert.equal(w.opened[0],'https://gyste.example/?avisos=1');
+  }
+ });
+}
+for(const activeUid of [uid,caller]){
+ test(`an old device cannot route, and the receipt uses the original device (same account=${activeUid===uid})`,async()=>{
+  const w=worker(()=>({status:200}),{warm:true,activeDevice:{uid:activeUid,deviceId:second}});
+  await w.click('reject');
+  assert.equal(w.messages[0].type,'GYSTE_OPEN_NOTICES');
+  assert.equal(w.messages[0].call,undefined);
+  assert.equal(w.posts[0].deviceId,deviceId);
+  assert.equal(w.posts[0].receiptKind,'opened');
+ });
+}
+test('message keeps the exact private chat path after a stale tab throws',async()=>{
+ const w=worker(()=>({status:200}),{warm:true,failClient:'focus'});
+ await w.click('',{type:'chat'});
+ assert.equal(w.opened[0],`https://gyste.example/?chat=${caller}`);
+ assert.equal(w.messages.length,0);
+});
