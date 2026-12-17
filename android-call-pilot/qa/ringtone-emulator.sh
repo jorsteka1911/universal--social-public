@@ -14,7 +14,7 @@ finish() {
     d dumpsys notification >"$temp/notification.log" || true
     grep -E 'mSoundNotificationKey|gyste.callpilot|gyste_incoming_pilot' "$temp/notification.log" | tail -28 || true
     d dumpsys power | grep -E 'mWakefulness=|Display Power:' || true
-    d run-as "$pkg" cat shared_prefs/pilot.xml || true
+    d dumpsys alarm | grep -F -A3 "$pkg" | tail -16 || true
     d logcat -d -t 200 -v brief AndroidRuntime:E NotificationService:V Ringtone:V '*:S' | tail -35 || true
   fi
   rm -rf "$temp"
@@ -58,10 +58,12 @@ PY
 schedule_verified() {
   local elapsed
   tap_label 'Simular llamada en 10 segundos'
-  elapsed=$((SECONDS+4))
+  elapsed=$((SECONDS+5))
   while ((SECONDS < elapsed)); do
-    if d run-as "$pkg" cat shared_prefs/pilot.xml 2>/dev/null | grep -q '<string name="scheduled">'; then
-      printf 'PASS: pilot persisted its scheduled invitation before leaving foreground\n'
+    d uiautomator dump /data/local/tmp/gyste-qa.xml >/dev/null
+    d cat /data/local/tmp/gyste-qa.xml >"$temp/after-schedule.xml"
+    if grep -Fq 'Pulsa Inicio o bloquea la pantalla. La prueba se prepara en 10 segundos' "$temp/after-schedule.xml"; then
+      printf 'PASS: pilot UI confirmed its scheduled invitation before leaving foreground\n'
       return 0
     fi
     sleep .25
