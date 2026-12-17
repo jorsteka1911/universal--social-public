@@ -224,7 +224,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(peers.length)ending=true;
   call=null;
   if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);}
-  const complete=()=>{ending=false;ui();if(c&&!unannounced){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id}}));}catch{}}};
+  const complete=()=>{ending=false;ui();if(c&&!unannounced){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id,incoming:c.owner!==uid}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
   if(c){clearTimeout(c.timer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
   local.srcObject=null;for(const el of players)detachRemote(el);mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
@@ -470,13 +470,17 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:next}});}catch{say("No se pudo cambiar de cámara.");return;}
    const track=stream.getVideoTracks()[0];
    if(call!==c||!track){stream.getTracks().forEach(t=>t.stop());return;}
-   const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}track.enabled=old?old.enabled:true;
+   const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}
+   // replaceTrack is asynchronous. Keep the candidate dark until all senders
+   // switch, and don't copy a stale camera toggle across the await.
+   track.enabled=false;
    const senders=[...c.legs.values()].map(l=>l.pc.getSenders().find(s=>s.track?.kind==="video")).filter(Boolean);
    let done=0,aborted=false;
    for(const s of senders){try{await s.replaceTrack(track);done++;}catch{break;}if(call!==c){aborted=true;break;}}
    if(aborted){track.stop();return;}
    if(done<senders.length){for(const s of senders.slice(0,done)){if(call!==c)break;try{await s.replaceTrack(old);}catch{}}track.stop();if(call===c)say("Este navegador no permite cambiar la cámara durante la llamada.");return;}
    if(call!==c){track.stop();return;}
+   track.enabled=old?.enabled??true;
    if(old){c.stream.removeTrack(old);old.stop();}
    c.stream.addTrack(track);c.facing=next;local.srcObject=c.stream;void local.play().catch(()=>{});for(const l of c.legs.values()){l.videoSample=null;l.videoStalls=0;}if(automatic)note.textContent="Cámara reiniciada; el audio se conserva.";ui();
   }finally{flipLock.end();if(call)ui();}
@@ -628,8 +632,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  // Recover a missed broadcast from the existing private, persisted invite.
  // The authenticated SELECT policy only permits the two participants.
  async function pollInvite(){
-  if(!alive()||document.hidden||invitePollBusy||opening||ending||!channels.get(peer)?.ready)return;
+  if(!alive()||document.hidden||invitePollBusy||opening||ending)return;
   const before=call;
+  if(!channels.get(peer)?.ready&&before?.phase!=="incoming")return;
   if(before&&before.phase!=="outgoing"&&before.phase!=="incoming")return;
   invitePollBusy=true;
   try{
@@ -645,7 +650,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
     const outgoing=before.owner===uid&&data.caller_id===uid&&data.recipient_id===peer;
     const incoming=before.owner===peer&&data.caller_id===peer&&data.recipient_id===uid;
     if(!outgoing&&!incoming)return;
-    if(["rejected","cancelled","expired"].includes(data.status)){finish("La invitación ya no está disponible.",false);return;}
+    if(["rejected","cancelled","expired"].includes(data.status)||
+       incoming&&before.phase==="incoming"&&data.status==="pending"&&Date.parse(data.expires_at)<=Date.now()){
+     finish("La invitación ya no está disponible.",false);return;
+    }
+    if(incoming&&before.phase==="incoming"&&data.status==="accepted"){
+     finish("Llamada atendida en otro dispositivo.",false);return;
+    }
     if(outgoing&&before.phase==="outgoing"&&before.stream&&data.status==="accepted"){
      serial=serial.then(async()=>{if(call===before&&before.phase==="outgoing"){before.phase="joining";ui();say("Invitación aceptada. Conectando audio y vídeo…");await connect(before,peer);}}).catch(()=>{if(call===before)finish("No se pudo establecer la conexión.",true);});
     }
