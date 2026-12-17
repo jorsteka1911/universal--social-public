@@ -33,6 +33,38 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  const VERSION_MSG="La otra persona usa una versión anterior de Gyste; la llamada no puede conectarse.";
  const alive=()=>!disposed&&host.isConnected&&valid();
  const say=t=>{if(alive())status.textContent=t;};
+ // Native playback volume is local to the player. Never boost above 1
+ // or override the listener's chosen volume while the call is running.
+ const restore=document.createElement("button");
+ restore.type="button";restore.className="secondary";restore.hidden=true;
+ restore.textContent="Restaurar sonido de llamada";
+ const playbackHint=document.createElement("p");
+ playbackHint.className="muted";playbackHint.hidden=true;playbackHint.setAttribute("role","status");
+ note.before(restore,playbackHint);
+ const players=[remote,extra];
+ const audibleSource=el=>!!el.srcObject?.getAudioTracks().some(track=>track.readyState==="live");
+ const needsRestore=el=>audibleSource(el)&&(el.paused||el.muted||el.volume<1);
+ function updateRemotePlayback(){
+  if(!alive())return;
+  const needs=!!call&&players.some(needsRestore);
+  restore.hidden=playbackHint.hidden=!needs;
+  const message=needs?"Puedes reactivar el sonido y devolver el reproductor a su volumen normal. El volumen del teléfono se ajusta con sus botones.":"";
+  if(playbackHint.textContent!==message)playbackHint.textContent=message;
+ }
+ function playRemote(el,reset=false){
+  if(!el.srcObject)return;
+  if(reset){try{el.muted=false;el.volume=1;}catch{}}
+  try{Promise.resolve(el.play()).then(updateRemotePlayback,updateRemotePlayback);}catch{updateRemotePlayback();}
+ }
+ function detachRemote(el){
+  el.srcObject=null;
+  // New calls and newly assigned participant slots start at native defaults.
+  try{el.muted=false;el.volume=1;}catch{}
+ }
+ const playbackEvents=["play","playing","pause","volumechange","emptied"];
+ for(const el of players)for(const event of playbackEvents)el.addEventListener(event,updateRemotePlayback);
+ restore.onclick=()=>{if(!alive()||!call)return;for(const el of players)if(needsRestore(el))playRemote(el,true);updateRemotePlayback();};
+
  function versionNotice(){const now=Date.now();if(now-lastVersionNotice<5000)return;lastVersionNotice=now;say(VERSION_MSG);}
  async function refreshBlocked(force=false){
   if(!force&&Date.now()-blockedAt<30000)return blocked;
@@ -105,7 +137,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
   flip.hidden=!c?.stream?.getVideoTracks().length;flip.disabled=flipLock.active();if(c?.stream)flip.textContent=c.facing==="user"?"Cámara trasera":"Cámara frontal";
   diag.hidden=!c;if(!c){diagout.hidden=true;diagout.textContent="";}
-  local.hidden=!c?.stream?.getVideoTracks().length;remote.hidden=!remote.srcObject;extra.hidden=!extra.srcObject;
+  local.hidden=!c?.stream?.getVideoTracks().length;remote.hidden=!remote.srcObject;extra.hidden=!extra.srcObject;updateRemotePlayback();
   add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&!c?.guest&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
   pick.hidden=add.hidden||!c?.picking;approve.hidden=deny.hidden=!c?.proposal;
  }
@@ -175,14 +207,14 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const complete=()=>{ending=false;ui();if(c){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
   if(c){clearTimeout(c.timer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
+  local.srcObject=null;for(const el of players)detachRemote(el);mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
   if(!peers.length){if(!ending)complete();return;}
   let timer=null;
   const deadline=new Promise(resolve=>{timer=setTimeout(resolve,1500);});
   void Promise.race([Promise.allSettled(peers.map(other=>send(c,other,"end"))),deadline]).finally(()=>{clearTimeout(timer);complete();});
-  local.srcObject=remote.srcObject=extra.srcObject=null;mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
  }
  function leaveLeg(other,message){
-  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();l.el.srcObject=null;c.legs.delete(other);}c.allowed.delete(other);
+  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.pc.close();detachRemote(l.el);c.legs.delete(other);}c.allowed.delete(other);
   if(c.owner===uid&&c.roster){if(other===c.initial){finish("La llamada principal terminó.",true);return;}c.roster.remove(other);if(other===c.guest)c.guest=null;for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
   if(other===c.owner||c.legs.size===0)finish(message,false);else {say(message);ui();}
  }
@@ -199,7 +231,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
   const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
-  pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();void el.play().catch(()=>say("Pulsa el vídeo para escuchar."));};
+  pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();playRemote(el);};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
    if(state==="connected"){clearInterval(l.retry);clearTimeout(l.reconnect);l.reconnect=null;clearTimeout(l.watchdog);l.watchdog=null;l.iceRestarts=0;c.phase="active";clearTimeout(c.timer);say("Conectado · "+(1+[...c.legs.values()].filter(x=>x.pc.connectionState==="connected").length)+" participantes");ui();}
@@ -360,7 +392,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   diagout.hidden=false;void refreshDiag();
   clearInterval(diagTimer);diagTimer=setInterval(()=>{if(!call){clearInterval(diagTimer);diagTimer=null;diagout.hidden=true;return;}void refreshDiag();},5000);
  };
- remote.onclick=()=>void remote.play().catch(()=>{});extra.onclick=()=>void extra.play().catch(()=>{});
+ remote.onclick=()=>playRemote(remote);extra.onclick=()=>playRemote(extra);
  async function profileName(id){const {data}=await db.from("gyste_profiles").select("display_name").eq("user_id",id).maybeSingle();return data?.display_name||"Contacto de Gyste";}
  add.onclick=async()=>{
   const c=call;if(!c||add.hidden)return;c.picking=!c.picking;ui();if(!c.picking)return;pick.replaceChildren();const hint=document.createElement("p");hint.textContent="Selecciona una conversación previa. La otra persona debe aprobar la incorporación.";pick.append(hint);
@@ -494,10 +526,10 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
   finally{invitePollBusy=false;}
  }
- const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)void l.el.play().catch(()=>{});}}void pollInvite();}};
+ const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)playRemote(l.el);}}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();if(ringContext)void preparePhoneBell(ringContext).catch(()=>{});};document.addEventListener("pointerdown",armRing,{capture:true});
- const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
+ const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values())void db.removeChannel(s.ch);channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
  if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,Date.now())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
