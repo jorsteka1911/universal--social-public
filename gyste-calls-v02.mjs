@@ -470,13 +470,17 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:next}});}catch{say("No se pudo cambiar de cámara.");return;}
    const track=stream.getVideoTracks()[0];
    if(call!==c||!track){stream.getTracks().forEach(t=>t.stop());return;}
-   const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}track.enabled=old?old.enabled:true;
+   const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}
+   // replaceTrack is asynchronous. Keep the candidate dark until all senders
+   // switch, and don't copy a stale camera toggle across the await.
+   track.enabled=false;
    const senders=[...c.legs.values()].map(l=>l.pc.getSenders().find(s=>s.track?.kind==="video")).filter(Boolean);
    let done=0,aborted=false;
    for(const s of senders){try{await s.replaceTrack(track);done++;}catch{break;}if(call!==c){aborted=true;break;}}
    if(aborted){track.stop();return;}
    if(done<senders.length){for(const s of senders.slice(0,done)){if(call!==c)break;try{await s.replaceTrack(old);}catch{}}track.stop();if(call===c)say("Este navegador no permite cambiar la cámara durante la llamada.");return;}
    if(call!==c){track.stop();return;}
+   track.enabled=old?.enabled??true;
    if(old){c.stream.removeTrack(old);old.stop();}
    c.stream.addTrack(track);c.facing=next;local.srcObject=c.stream;void local.play().catch(()=>{});for(const l of c.legs.values()){l.videoSample=null;l.videoStalls=0;}if(automatic)note.textContent="Cámara reiniciada; el audio se conserva.";ui();
   }finally{flipLock.end();if(call)ui();}
