@@ -204,7 +204,7 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
    await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,data});
   }else{
    const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"Llamada entrante";
-   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Abrir llamada"},{action:"reject",title:"Rechazar"}],data});
+   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Abrir llamada"},{action:"reject",title:"Rechazar en app"}],data});
   }
  }else{
   const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"GYSTE";
@@ -265,7 +265,6 @@ self.addEventListener("notificationclick",event=>{
    const url=new URL("/",self.location.origin);
    url.searchParams.set("llamada",intent.callId);
    url.searchParams.set("de",intent.from);
-   url.searchParams.set("para",intent.recipientId);
    url.searchParams.set("video",dest.video?"1":"0");
    url.searchParams.set("expira",String(intent.expiresAt));
    // Neither an old page on the cold path nor a link can auto-answer.
