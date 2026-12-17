@@ -1,4 +1,4 @@
-// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. No TURN. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
+// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. STUN default; authenticated TURN pilot is opt-in. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
 import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r140';
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {createCallSignalGate} from './gyste-call-signal-gate.mjs';
@@ -19,7 +19,8 @@ const pendingInvites=new Map();
 // them; do not re-enable this flag without a policy change confirmed
 // in Supabase.
 const INVITE_NOTICES_ENABLED=false;
-function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvite}){
+const CALL_STUN={urls:"stun:stun.l.google.com:19302"};
+function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvite,turnEnabled=false}){
  const $=n=>host.querySelector("[data-call-"+n+"]"),status=$("status"),audio=$("audio"),video=$("video"),accept=$("accept"),reject=$("reject"),end=$("end"),mute=$("mute"),cam=$("cam"),local=$("local"),remote=$("remote"),add=$("add"),pick=$("pick"),approve=$("approve"),deny=$("deny"),extra=$("extra"),note=$("note"),flip=$("flip"),diag=$("diag"),diagout=$("diagout");
  const uuid=x=>typeof x==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
  if(![uid,peer].every(uuid)||uid===peer||!globalThis.RTCPeerConnection||!navigator.mediaDevices?.getUserMedia){status.textContent="Llamadas no disponibles en este navegador.";return;}
@@ -251,13 +252,43 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(!alive()||call!==c){stream.getTracks().forEach(t=>t.stop());throw Error("Cancelada");}
   c.stream=stream;watchMicrophone(c,stream.getAudioTracks()[0]);local.srcObject=stream;void local.play().catch(()=>{});if(c.video)videoWatchTimer=setInterval(()=>void checkVideo(c),5000);ui();return stream;
  }
+ async function prepareCallTurn(c){
+  if(!c.turnResolve){
+   // Disabled calls never import the module or invoke the Edge Function.
+   let loadingTimer;
+   c.turnResolve=Promise.race([
+    import("./gyste-call-turn-v01.mjs"),
+    new Promise(resolve=>{loadingTimer=setTimeout(()=>resolve(null),400);}),
+   ]).then(mod=>mod?.createTurnResolver({
+    enabled:true,timeoutMs:1500,
+    invoke:async(callId,signal)=>{
+     if(!alive()||call!==c)return null;
+     const {data,error}=await db.functions.invoke("gyste-turn-v1",{body:{callId},signal});
+     return error?null:data;
+    },
+   })).catch(()=>null).finally(()=>clearTimeout(loadingTimer));
+  }
+  const resolve=await c.turnResolve;
+  if(!alive()||call!==c)return;
+  const server=await resolve?.(c.id);
+  if(alive()&&call===c)c.turnServer=server||null;
+ }
+ function configureTurn(c,l){
+  if(l.turnServer===c.turnServer)return;
+  try{
+   l.pc.setConfiguration({...l.pc.getConfiguration(),iceServers:c.turnServer?[CALL_STUN,c.turnServer]:[CALL_STUN]});
+   l.turnServer=c.turnServer;
+  }catch{/* Keep the existing ICE configuration if this browser rejects it. */}
+ }
  function leg(c,other){
   if(call!==c||!c.stream||!c.allowed.has(other)||other===uid||c.legs.size>=2&&!c.legs.has(other))throw Error("Participante no autorizado");
   if(c.legs.has(other))return c.legs.get(other);
   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
-  const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  let pc;
+  try{pc=new RTCPeerConnection({iceServers:c.turnServer?[CALL_STUN,c.turnServer]:[CALL_STUN]});}
+  catch(e){if(!c.turnServer)throw e;c.turnServer=null;pc=new RTCPeerConnection({iceServers:[CALL_STUN]});}
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
-  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
+  const l={pc,el,other,turnServer:c.turnServer,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();playRemote(el);};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
@@ -306,6 +337,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // Announce first: the other side recreates its gate before the new
   // offer arrives (the gate accepts only one description per leg, so a
   // restart needs a fresh gate on both sides, in channel order).
+  if(turnEnabled){await prepareCallTurn(c);if(!alive()||call!==c||c.legs.get(l.other)!==l)return;configureTurn(c,l);}
   await send(c,l.other,"restart",{round});
   if(call!==c||!c.legs.has(l.other))return;
   l.gate=l.newGate();l.offered=false;l.remoteSet=false;l.descriptionSent=false;
@@ -348,6 +380,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  async function remoteDesc(l,type,sdp){await l.pc.setRemoteDescription({type,sdp});l.remoteSet=true;for(const x of l.in.splice(0))await l.pc.addIceCandidate(x).catch(()=>{});}
  async function offer(c,l){if(l.offered)return;l.offered=true;await l.pc.setLocalDescription(await l.pc.createOffer());await desc(c,l,"offer");}
  async function connect(c,other){
+  if(turnEnabled&&!c.legs.has(other)){await prepareCallTurn(c);if(!alive()||call!==c||!c.allowed.has(other))return;}
   const l=leg(c,other);if(l.localReady||l.connecting)return;l.connecting=true;await waitReady(other);if(call!==c)return;
   l.localReady=true;l.connecting=false;
   const ping=()=>{if(call!==c||!c.legs.has(other)||++l.attempts>15){clearInterval(l.retry);if(call===c&&l.pc.connectionState!=="connected")leaveLeg(other,"No se pudo conectar con un participante.");return;}tell(c,other,"ready");void deliverInitialDescription(c,l);};
@@ -593,6 +626,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // Ignore normal delivery retries before querying the blocks again.
   if((p.kind==="offer"||p.kind==="answer")&&c.legs.get(other)?.remoteSet)return;
   if(["restart","offer","answer"].includes(p.kind)){await refreshBlocked(true);if(call!==c||c.id!==p.id)return;if(isBlocked(other)){cutBlockedLeg(other);return;}}
+  if(turnEnabled&&!c.legs.has(other)){await prepareCallTurn(c);if(!alive()||call!==c||!c.allowed.has(other))return;}
   const l=leg(c,other);
   if(p.kind==="restart"){
    // ICE restart announcement: only the callee side (uid mayor) takes
@@ -600,6 +634,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    // gate on this side too, in channel order, before the new offer.
    if(uid<other||!Number.isInteger(p.round)||p.round<=l.restartRound)return;
    l.restartRound=p.round;clearTimeout(l.reconnect);l.reconnect=null;
+   if(turnEnabled){await prepareCallTurn(c);if(!alive()||call!==c||c.legs.get(other)!==l)return;configureTurn(c,l);}
    l.gate=l.newGate();l.remoteSet=false;l.descriptionSent=false;say("Reconectando…");
    // ERROR 001, waiting side: if the announced offer never arrives,
    // the supervision watchdog ends the wait instead of hanging.
