@@ -1,0 +1,90 @@
+name: GYSTE Android native offline pilot
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-native-offline-build.yml'
+      - 'android-call-pilot/**'
+      - 'android-call-enrollment/**'
+      - 'android-call-auth/**'
+      - 'android-call-transport/**'
+      - 'audio-gyste/timbre-telefonico*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Validate isolated contracts
+        run: |
+          bash android-call-transport/test.sh
+          bash android-call-enrollment/test.sh
+          fixture="$RUNNER_TEMP/gyste-org-json.jar"
+          curl -fsSLo "$fixture" https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar
+          echo "3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  $fixture" | sha256sum -c
+          GYSTE_ORG_JSON_JAR="$fixture" bash android-call-auth/test.sh
+          scratch=$(mktemp -d)
+          base=android-call-pilot/src/nativePush
+          javac --release 17 -d "$scratch" "$base/java/app/gyste/callpilot/NativePushHint.java" "$base/test/app/gyste/callpilot/NativePushHintTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativePushHintTest
+          javac --release 17 -d "$scratch"             android-call-transport/src/app/gyste/calltransport/IncomingCallReceiver.java             "$base/java/app/gyste/callpilot/NativeCallHandoff.java"             "$base/test/app/gyste/callpilot/NativeCallHandoffTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativeCallHandoffTest
+          javac --release 17 -cp "$scratch" -d "$scratch" "$base/java/app/gyste/callpilot/NativeCallDecline.java" "$base/test/app/gyste/callpilot/NativeCallDeclineTest.java"
+          java -cp "$scratch" app.gyste.callpilot.NativeCallDeclineTest
+      - name: Compile the debug pilot without remote configuration
+        working-directory: android-call-pilot
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          archive="$RUNNER_TEMP/gyste-cmdline-15859902.zip"
+          curl -fsSLo "$archive" https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+          echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $archive" | sha256sum -c
+          scratch=$(mktemp -d)
+          unzip -q "$archive" -d "$scratch"
+          mv "$scratch/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          set +o pipefail
+          yes | "$tools/sdkmanager" --licenses > /dev/null
+          set -o pipefail
+          "$tools/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          gradle --no-daemon -PgysteNativePush=true assembleDebug assembleDebugAndroidTest
+          "$tools/apkanalyzer" manifest application-id build/outputs/apk/debug/*-debug.apk | grep -Fx app.gyste.callpilot.nativeqa
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify build/outputs/apk/debug/*-debug.apk
+      - name: Verify native decline effect on disposable Android 35
+        if: github.event.repository.private == false
+        working-directory: android-call-pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_HOME="$RUNNER_TEMP/gyste-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/gyste-native-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$tools/avdmanager" create avd --force -n gyste-native-qa -k 'system-images;android-35;google_apis;x86_64' -p "$ANDROID_AVD_HOME/gyste-native-qa.avd"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx gyste-native-qa
+          "$ANDROID_HOME/emulator/emulator" -avd gyste-native-qa -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics >"$RUNNER_TEMP/gyste-native-emulator.log" 2>&1 &
+          trap 'tail -20 "$RUNNER_TEMP/gyste-native-emulator.log"; adb emu kill || true' EXIT
+          timeout 160 adb wait-for-device
+          for i in $(seq 1 80); do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r' || true)" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          bash native-decline-os-fixture.sh build/outputs/apk/debug/*-debug.apk build/outputs/apk/androidTest/debug/*-debug-androidTest.apk

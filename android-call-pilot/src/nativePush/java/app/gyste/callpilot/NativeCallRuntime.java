@@ -17,23 +17,26 @@ public final class NativeCallRuntime {
     private final Context app;
     private final SessionProvider sessions;
     private final IncomingCallReceiver.InvitationSource source;
+    private final SupabaseInvitationQuery query;
     private final ActionProvider actions;
     private Lease lease;
 
     private NativeCallRuntime(Context context, SessionProvider sessions,
-            IncomingCallReceiver.InvitationSource source, ActionProvider actions) {
+            SupabaseInvitationQuery query, ActionProvider actions) {
         app = context.getApplicationContext();
         this.sessions = Objects.requireNonNull(sessions);
-        this.source = Objects.requireNonNull(source);
+        this.query = Objects.requireNonNull(query);
+        this.source = new AuthenticatedInvitationSource(query);
         this.actions = actions;
     }
 
-    /** Reinstall every process start. Null actions means the alert can only be muted. */
+    /** Reinstall every process start. Null actions leaves verified open plus the build-gated decline or local silence. */
     public static synchronized void configure(Context app, URI trustedSupabaseOrigin,
             String publishableKey, SessionProvider sessions, ActionProvider actions) {
         if (installed != null) NativeIncomingAlert.clear(installed.app);
-        installed = new NativeCallRuntime(app, sessions, new AuthenticatedInvitationSource(
-                new SupabaseInvitationQuery(trustedSupabaseOrigin, publishableKey)), actions);
+
+        installed = new NativeCallRuntime(app, sessions,
+                new SupabaseInvitationQuery(trustedSupabaseOrigin, publishableKey), actions);
     }
 
     /** Call on every successful login, logout or account switch, before showing that account's UI. */
@@ -63,6 +66,55 @@ public final class NativeCallRuntime {
                 work.runIfCurrent(() -> NativeIncomingAlert.cancel(work.runtime.app, hint.callId()));
             }
         } finally { work.cancelled.remove(); }
+    }
+
+    static synchronized OpenLease beginOpen(UUID call, UUID recipient) {
+        if (installed == null || call == null || recipient == null) return null;
+        IncomingCallReceiver.Session current = installed.currentSession();
+        if (current == null || !recipient.equals(current.account())) return null;
+        return new OpenLease(installed, current, call);
+    }
+
+    static final class OpenLease {
+        private final NativeCallRuntime runtime;
+        private final IncomingCallReceiver.Session session;
+        private final UUID call;
+        private volatile IncomingCallReceiver.Invitation invitation;
+
+        OpenLease(NativeCallRuntime runtime, IncomingCallReceiver.Session session, UUID call) {
+            this.runtime = runtime;
+            this.session = session;
+            this.call = call;
+        }
+        URI resolve() {
+            if (!current()) return null;
+            try {
+                invitation = runtime.source.read(session, call);
+                return current() ? link() : null;
+            } catch (Exception notVerified) { return null; }
+        }
+        private URI link() {
+            return NativeCallHandoff.link(call, session.account(), invitation, Clock.systemUTC().instant());
+        }
+        private boolean current() {
+            synchronized (NativeCallRuntime.class) {
+                return installed == runtime && runtime.currentSession() == session;
+            }
+        }
+        boolean stillValid() { return current() && link() != null; }
+
+        boolean decline(BooleanSupplier foreground) {
+            return NativeCallDecline.run(BuildConfig.GYSTE_NATIVE_DECLINE_CONFIGURED, call,
+                    session.account(), Clock.systemUTC(), this::current, foreground,
+                    exact -> runtime.source.read(session, exact),
+                    exact -> {
+                        String token = session.accessToken();
+                        return current() && foreground.getAsBoolean()
+                                && runtime.query.requestNativeDecline(token, exact);
+                    },
+                    exact -> NativeIncomingAlert.cancel(runtime.app, exact));
+        }
+
     }
 
     private Lease leaseFor(UUID recipientId) {
@@ -105,7 +157,7 @@ public final class NativeCallRuntime {
             }
         }
         @Override public void show(IncomingCallReceiver.Alert alert) {
-            runIfCurrent(() -> NativeIncomingAlert.show(runtime.app, alert, runtime.actions));
+            runIfCurrent(() -> NativeIncomingAlert.show(runtime.app, alert, session.account(), runtime.actions));
         }
         @Override public void cancel(UUID invitationId) {
             runIfCurrent(() -> NativeIncomingAlert.cancel(runtime.app, invitationId));

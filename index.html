@@ -1696,6 +1696,7 @@ function choosePendingLogout(count){
 
 // Start independent reads together, but never render them before server identity validation.
 let bootEpoch=0;
+let gysteVerifiedNativeCall=null;
 function beginBootReads(client,uid,readFollowing,readSpaces){
  const auth=Promise.resolve().then(()=>client.auth.getUser());
  const preload=Promise.all([
@@ -1707,6 +1708,7 @@ function beginBootReads(client,uid,readFollowing,readSpaces){
 }
 async function boot(){
 const expectedUid=session?.user?.id,epoch=++bootEpoch;
+gysteVerifiedNativeCall=null;
 let gysteNewUser102=false;
 if(!expectedUid){me=null;return authView();}
 const current=()=>epoch===bootEpoch&&session?.user?.id===expectedUid;
@@ -1747,16 +1749,30 @@ applySpacesResult(spacesResult);
 try{const activeDevice=await pushDeviceStore();if(activeDevice&&activeDevice.uid!==user.id)await pushDeviceStore(true,null);}catch{}
 if(!active())return;
 if(new URLSearchParams(location.search).get("avisos")==="1"){tab="notifications";const url=new URL(location.href);url.searchParams.delete("avisos");history.replaceState(null,"",url.href);}
+const nativeHash=location.hash;
+let openedNativeCall=false;
+if(nativeHash.startsWith("#gyste-llamada=")){
+ const url=new URL(location.href);url.hash="";history.replaceState(null,"",url.href);
+ try{
+  const nativeLinks=await import("/gyste-native-call-link.mjs");
+  const invitation=await nativeLinks.resolveNativeCallLink({hash:nativeHash,uid:user.id,db,active});
+  if(!active())return;
+  if(invitation){
+   gysteVerifiedNativeCall=invitation;chatUser=invitation.from;tab="messages";openedNativeCall=true;
+  }
+ }catch{/* El enlace no puede forzar aceptar o abrir otro perfil. */}
+ if(!active())return;
+}
 const callParams=new URLSearchParams(location.search),callIdParam=callParams.get("llamada"),callFromParam=callParams.get("de"),callExpParam=Number(callParams.get("expira"));
-if(callIdParam&&callFromParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callIdParam)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callFromParam)){
+if(!openedNativeCall&&callIdParam&&callFromParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callIdParam)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callFromParam)){
  try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:callIdParam,from:callFromParam,video:callParams.get("video")==="1",noticeId:callParams.get("aviso")||null,expiresAt:Number.isFinite(callExpParam)&&callExpParam>0?callExpParam:0,accept:callParams.get("aceptar")==="1",reject:callParams.get("rechazar")==="1"}));}catch{}
  chatUser=callFromParam;tab="messages";
  const url=new URL(location.href);["llamada","de","video","expira","aviso","aceptar","rechazar"].forEach(k=>url.searchParams.delete(k));history.replaceState(null,"",url.href);
 }
 const chatParam=new URLSearchParams(location.search).get("chat");
-if(chatParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatParam)){chatUser=chatParam;tab="messages";const url=new URL(location.href);url.searchParams.delete("chat");history.replaceState(null,"",url.href);}
+if(!openedNativeCall&&chatParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatParam)){chatUser=chatParam;tab="messages";const url=new URL(location.href);url.searchParams.delete("chat");history.replaceState(null,"",url.href);}
 const requestedPost=new URLSearchParams(location.search).get("post");
-if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
+if(!openedNativeCall&&requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedPost)){sharedPostId=requestedPost;tab="feed";selectedSpaceId=null;homeFilter="all";}
 else if(tab==="feed"&&!sharedPostId&&!selectedSpaceId)homeFilter=readHomeFeedPreference(user.id);
 await renderTab();
  if(active()&&tab==="feed"&&!sharedPostId){
@@ -5041,6 +5057,9 @@ async function messagesView(page=0){
  // más esta fila (el vale de confirmación NO autoriza llamadas).
  try{const inviteRes=await db.from("gyste_call_invites").select("status,expires_at").eq("call_id",intent.callId).eq("recipient_id",uid).maybeSingle();const inviteRow=inviteRes?.data;if(inviteRow){callOptions.externalInvite.status=inviteRow.status;const expMs=Date.parse(inviteRow.expires_at);if(Number.isFinite(expMs))callOptions.externalInvite.expiresAt=expMs;}}catch{}
  }}}catch{}
+ const nativeInvite=gysteVerifiedNativeCall;
+ if(nativeInvite&&(nativeInvite.uid!==uid||nativeInvite.expiresAt<=Date.now()))gysteVerifiedNativeCall=null;
+ else if(nativeInvite&&nativeInvite.from===target){gysteVerifiedNativeCall=null;callOptions.externalInvite=nativeInvite;}
  callPanel.addEventListener("gyste-call-start",e=>{const d=e?.detail||{};if(d.peer===target&&typeof d.id==="string")void gysteCreateCallInvite(uid,target,d);});
  // Llamadas definitivas (r107): mantener el estado de la invitación
  // persistida MEDIANTE LOS RPC del servidor: el destinatario acepta

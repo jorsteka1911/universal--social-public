@@ -104,6 +104,27 @@ public final class SupabaseQueryTest {
         fails(() -> f.query.read(JWT + "\r\nX-Header: test", AuthenticatedInvitationSource.TABLE,
                 AuthenticatedInvitationSource.COLUMNS, CALL, USER), IOException.class, "reject malformed auth header");
         require(f.opens == priorOpens, "bad inputs never open transport");
+        f.status = 200;
+        require(f.query.requestNativeDecline(JWT, CALL), "native-only decline accepted when the server confirms");
+        require((ORIGIN + "/rest/v1/rpc/gyste_native_call_invite_reject_v1")
+                .equals(f.last.getURL().toString()), "fixed versioned native-only endpoint, no legacy fallback");
+        require("POST".equals(f.last.getRequestMethod()) && !f.last.getInstanceFollowRedirects()
+                && f.last.getConnectTimeout() == 2000 && f.last.getReadTimeout() == 2500,
+                "decline write is bounded and does not redirect");
+        require(("{\"p_call_id\":\"" + CALL + "\"}").equals(f.last.written.toString(java.nio.charset.StandardCharsets.UTF_8)),
+                "only exact call UUID in decline body");
+        require(("Bearer " + JWT).equals(f.last.getRequestProperty("Authorization"))
+                && KEY.equals(f.last.getRequestProperty("apikey")) && f.last.disconnected, "recipient bearer, public key and disconnect");
+        for (int status : new int[]{302, 307, 400, 401, 403, 404, 409, 429, 500}) {
+            f.status = status;
+            int attempts = f.opens;
+            require(!f.query.requestNativeDecline(JWT, CALL) && f.opens == attempts + 1
+                    && f.last.disconnected && !f.last.readBody, "no retry or fallback on HTTP " + status);
+        }
+        priorOpens = f.opens;
+        fails(() -> f.query.requestNativeDecline(JWT + "\r\nnope", CALL), IOException.class, "bad decline bearer");
+        fails(() -> f.query.requestNativeDecline(JWT, null), IOException.class, "missing decline call ID");
+        require(f.opens == priorOpens, "invalid decline never opened a connection");
         System.out.println("PASS: " + cases + " PostgREST adapter checks, synthetic HTTPS connection only");
     }
 
@@ -146,6 +167,8 @@ public final class SupabaseQueryTest {
         final Fixture fixture;
         boolean disconnected;
         boolean readBody;
+        final java.io.ByteArrayOutputStream written = new java.io.ByteArrayOutputStream();
+        @Override public java.io.OutputStream getOutputStream() { return written; }
         SyntheticConnection(URL url, Fixture fixture) { super(url); this.fixture = fixture; }
         @Override public int getResponseCode() { return fixture.status; }
         @Override public String getContentType() { return fixture.contentType; }

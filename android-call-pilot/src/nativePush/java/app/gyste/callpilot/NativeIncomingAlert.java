@@ -26,7 +26,7 @@ final class NativeIncomingAlert {
     private static final int MAX_SEEN = 64;
 
     static synchronized void show(Context app, IncomingCallReceiver.Alert alert,
-            NativeCallRuntime.ActionProvider provider) {
+            UUID recipient, NativeCallRuntime.ActionProvider provider) {
         NotificationManager notices = app.getSystemService(NotificationManager.class);
         if (!notices.areNotificationsEnabled()) return;
         var id = alert.invitationId();
@@ -50,6 +50,7 @@ final class NativeIncomingAlert {
         Intent mute = new Intent(app, NativeSilenceReceiver.class)
                 .setData(Uri.parse("gyste-native://incoming/" + id + "/mute")).putExtra(EXTRA, id.toString());
         PendingIntent silence = PendingIntent.getBroadcast(app, 0, mute, PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = NativeOpenCallActivity.intent(app, id, recipient);
         Notification.Builder builder = new Notification.Builder(app, CHANNEL)
                 .setSmallIcon(R.drawable.ic_call)
                 .setCategory(Notification.CATEGORY_CALL)
@@ -57,6 +58,7 @@ final class NativeIncomingAlert {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setOnlyAlertOnce(true)
                 .setDeleteIntent(silence)
+                .setContentIntent(open)
                 .setContentTitle("GYSTE · Llamada entrante")
                 .setContentText(alert.video() ? "Videollamada entrante" : "Llamada de voz entrante");
         NativeCallRuntime.CallActions actions = null;
@@ -75,7 +77,13 @@ final class NativeIncomingAlert {
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Rechazar", actions.decline()).build());
             builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Aceptar", actions.accept()).build());
         } else {
-            builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Silenciar", silence).build());
+            builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Abrir llamada", open).build());
+            if (BuildConfig.GYSTE_NATIVE_DECLINE_CONFIGURED) {
+                PendingIntent decline = NativeOpenCallActivity.declineIntent(app, id, recipient);
+                builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Rechazar", decline).build());
+            } else {
+                builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Silenciar", silence).build());
+            }
         }
         long left = AlertWindow.remaining(deadline, System.currentTimeMillis(), Long.MAX_VALUE, 0);
         if (left <= 0) return;
