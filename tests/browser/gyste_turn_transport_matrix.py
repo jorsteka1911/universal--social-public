@@ -33,19 +33,19 @@ for(const name of ["a","b"]){
  }
 }
 const Native=window.RTCPeerConnection,pcs=[],events=[],subs=new Map();
-const errors=[];window.addEventListener("unhandledrejection",()=>errors.push("unhandled-rejection"));
+const errors=[];window.addEventListener("error",()=>errors.push("window-error"));window.addEventListener("unhandledrejection",()=>errors.push("unhandled-rejection"));
 window.RTCPeerConnection=function(settings){
- const pc=new Native({...settings,iceTransportPolicy:cfg.urls?"relay":"all",iceServers:cfg.urls?[cfg]:[]});
+ const pc=new Native({...settings,...(cfg.urls?{iceTransportPolicy:"relay",iceServers:[cfg]}:{iceServers:[]})});
  const i=pcs.push(pc)-1;
  pc.addEventListener("connectionstatechange",()=>events.push([i,pc.connectionState,Math.round(performance.now())]));
  return pc;
 };
 function bus(uid){
  return {
-  from(){return {select(){return this},eq(){return this},order(){return this},limit(){return this},maybeSingle(){return Promise.resolve({data:null,error:null})},then(yes,no){return Promise.resolve({data:[],error:null}).then(yes,no)}}},
+  from(){return {select(){return this},eq(){return this},gt(){return this},order(){return this},limit(){return this},maybeSingle(){return Promise.resolve({data:null,error:null})},then(yes,no){return Promise.resolve({data:[],error:null}).then(yes,no)}}},
   rpc:async()=>({data:null,error:null}),removeChannel:async()=>{subs.delete(uid);return "ok";},
   channel(){return {on(t,o,f){if(o.event==="group-v2")subs.set(uid,f);return this},subscribe(f){queueMicrotask(()=>f("SUBSCRIBED"));return this},async send({payload:p}){
-    if(["restart","offer","answer"].includes(p.kind))events.push([p.from===a?"a":"b",p.kind,p.round||0]);
+    if(["restart","offer","answer","ice","ready","accept","invite"].includes(p.kind))events.push([p.from===a?"a":"b",p.kind,p.round||0]);
     setTimeout(()=>subs.get(p.to)?.({payload:p}),0);return "ok";
   }}}
  }
@@ -61,7 +61,7 @@ window.report=async()=>{
   const video=all.find(x=>x.type==="inbound-rtp"&&(x.kind||x.mediaType)==="video");
   const t=all.find(x=>x.type==="transport"&&x.selectedCandidatePairId);
   const pair=stats.get(t?.selectedCandidatePairId),l=stats.get(pair?.localCandidateId),r=stats.get(pair?.remoteCandidateId);
-  return {connection:pc.connectionState,ice:pc.iceConnectionState,
+  return {connection:pc.connectionState,ice:pc.iceConnectionState,signaling:pc.signalingState,gathering:pc.iceGatheringState,localCandidates:all.filter(x=>x.type==="local-candidate").length,remoteCandidates:all.filter(x=>x.type==="remote-candidate").length,
     local:l?.candidateType??null,remote:r?.candidateType??null,media_transport:l?.protocol??null,relay_protocol:l?.relayProtocol??null,
     rtt_ms:number(pair?.currentRoundTripTime===undefined?null:pair.currentRoundTripTime*1000),
     jitter_ms:number(audio?.jitter===undefined?null:audio.jitter*1000),
@@ -140,12 +140,12 @@ def scenario(br,server,name,proto,requested,args,tmp,seed,cert,key):
    last=page.evaluate("report()")
    if check(last):return last
    page.wait_for_timeout(200)
-  raise RuntimeError(json.dumps({"reason":"condition-timeout","rows":priv((last or {}).get("rows",[])),"events":(last or {}).get("events",[])}))
+  raise RuntimeError(json.dumps({"reason":"condition-timeout","rows":priv((last or {}).get("rows",[])),"events":(last or {}).get("events",[]),"errors":(last or {}).get("errors",[])}))
  def media(x):
   route=(x["local"]=="relay" and x["remote"]=="relay" and x["relay_protocol"]==proto) if proto else x["local"]=="host" and x["remote"]=="host"
   return (route and x["connection"]=="connected" and (x["packets_in"] or 0)>12 and (x["packets_out"] or 0)>12
           and (x["audio_energy"] or 0)>0.02 and (x["frames_decoded"] or 0)>4)
- page=br.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
+ page=br.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True,permissions=["microphone","camera"])
  page_errors=[];page.on("pageerror",lambda e:page_errors.append("pageerror"))
  try:
   if proto:p=spawn()
@@ -192,14 +192,16 @@ def main():
  with tempfile.TemporaryDirectory(prefix="gyste-turn-transport-") as home, ThreadingHTTPServer(("127.0.0.1",0),partial(Quiet,directory=str(args.engine_dir))) as server:
   tmp=Path(home);cert=key=None
   browser_flags=["--no-sandbox","--disable-dev-shm-usage","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream",
-   "--allow-loopback-in-peer-connection","--force-webrtc-ip-handling-policy=default","--disable-features=WebRtcHideLocalIpsWithMdns"]
-  if any(c[1]=="tls" for c in cases):
-   cert,key,tls_flags=setup_tls(tmp,args.allow_test_spki);browser_flags+=tls_flags
+   "--allow-loopback-in-peer-connection","--autoplay-policy=no-user-gesture-required","--disable-features=WebRtcHideLocalIpsWithMdns"]
+  tls_flags=[]
+  if any(c[1]=="tls" for c in cases):cert,key,tls_flags=setup_tls(tmp,args.allow_test_spki)
   threading.Thread(target=server.serve_forever,daemon=True).start()
   with sync_playwright() as pw:
-   br=pw.chromium.launch(executable_path=args.chromium,args=browser_flags,env={**os.environ,"HOME":home})
-   print(json.dumps({"engine_git_blob":sha,"chromium":br.version,"profile":"synthetic local RTC only"}),flush=True)
    for i,(name,proto,port) in enumerate(cases):
+    env={**os.environ,"HOME":home} if proto=="tls" else os.environ
+    flags=browser_flags+(tls_flags if proto=="tls" else [])
+    br=pw.chromium.launch(executable_path=args.chromium,args=flags,env=env)
+    if i==0:print(json.dumps({"engine_git_blob":sha,"chromium":br.version,"profile":"synthetic local RTC only"}),flush=True)
     try:
      x=scenario(br,server,name,proto,port,args,tmp,i,cert,key)
      failures+=int(x.get("interruption",{}).get("recovered") is False)
@@ -207,7 +209,7 @@ def main():
     except Exception as err:
      failures+=1
      print(json.dumps({"scenario":name,"failed":True,"details":str(err),"published_port":port}),flush=True)
-   br.close()
+    finally:br.close()
   server.shutdown()
  raise SystemExit(1 if failures else 0)
 if __name__=="__main__":main()
