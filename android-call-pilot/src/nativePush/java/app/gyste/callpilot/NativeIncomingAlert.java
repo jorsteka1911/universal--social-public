@@ -85,6 +85,9 @@ final class NativeIncomingAlert {
                 builder.addAction(new Notification.Action.Builder(R.drawable.ic_call, "Silenciar", silence).build());
             }
         }
+        if (Build.VERSION.SDK_INT < 34 || notices.canUseFullScreenIntent()) {
+            builder.setFullScreenIntent(NativeIncomingScreen.intent(app, id, recipient, deadline), true);
+        }
         long left = AlertWindow.remaining(deadline, System.currentTimeMillis(), Long.MAX_VALUE, 0);
         if (left <= 0) return;
         Notification notification = builder.setTimeoutAfter(left).build();
@@ -104,6 +107,15 @@ final class NativeIncomingAlert {
         incoming.setVibrationPattern(new long[]{0, 320, 180, 320, 180, 520});
         incoming.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         notices.createNotificationChannel(incoming);
+    }
+
+    static boolean isPosted(Context app, UUID id) {
+        if (id == null) return false;
+        NotificationManager notices = app.getSystemService(NotificationManager.class);
+        for (StatusBarNotification notification : notices.getActiveNotifications()) {
+            if (notification.getId() == NOTICE_ID && (PREFIX + id).equals(notification.getTag())) return true;
+        }
+        return false;
     }
 
     static synchronized void cancel(Context app, UUID id) {
