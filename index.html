@@ -13,9 +13,8 @@
 <title>Gyste — Tu universo social</title>
 <meta name="author" content="JORSTEKA — fundador y promotor original del proyecto GYSTE">
 <!-- Gyste: proyecto impulsado por JORSTEKA (jorsteka1911). Derechos reservados sobre las aportaciones originales protegibles; componentes de terceros sujetos a sus propias licencias. -->
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fmmsfyenevlordrupzdw.supabase.co" crossorigin>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/vendor/supabase-js-2.120.1.js"></script>
 <script src="/gyste-transparent-feed.js"></script>
 <script src="/gyste-subtitles.js"></script>
 <script src="/gyste-guardian-media.js"></script>
@@ -3995,7 +3994,7 @@ function loadGysteTus(){
  if(window.tus?.Upload)return Promise.resolve(window.tus);
  if(!gysteTusLoading)gysteTusLoading=new Promise((resolve,reject)=>{
   const script=document.createElement("script");
-  script.src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js";
+  script.src="/vendor/tus-js-client-4.3.1.min.js";
   const fail=()=>{clearTimeout(timer);script.remove();gysteTusLoading=null;reject(Error("No se pudo cargar la subida reanudable"));};
   const timer=setTimeout(fail,30000);
   script.onerror=fail;
