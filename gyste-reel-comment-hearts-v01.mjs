@@ -7,7 +7,7 @@ export function bindCommentHearts(list, db, active) {
  const report = doc.createElement("span");
  report.className = "reel-heart-status";
  report.setAttribute("role", "status");
- list.after(report);
+
  function paint(button, state) {
   button.setAttribute("aria-pressed", String(state.liked));
   button.setAttribute("aria-label", (state.liked ? "Quitar corazón" : "Dar corazón") + " · " + state.hearts);
@@ -25,7 +25,7 @@ export function bindCommentHearts(list, db, active) {
   button.onclick = async () => {
    const id = row.dataset.reelCommentId;
    if (!valid() || pending.has(id)) return;
-   pending.add(id); button.disabled = true; report.textContent = "";
+   pending.add(id); button.disabled = true; report.textContent = ""; report.remove();
    try {
     const { data, error } = await db.rpc("gyste_reel_comment_heart_set", {
      p_comment_id: id, p_liked: button.getAttribute("aria-pressed") !== "true"
@@ -34,7 +34,7 @@ export function bindCommentHearts(list, db, active) {
     if (error || data?.length !== 1 || data[0].comment_id !== id) throw new Error("heart save");
     if (button.isConnected) paint(button, data[0]);
    } catch {
-    if (valid()) report.textContent = "No se pudo guardar el corazón. Vuelve a intentarlo.";
+    if (valid() && row.isConnected) { row.append(report); report.textContent = "No se pudo guardar el corazón. Vuelve a intentarlo."; }
    } finally {
     pending.delete(id); button.disabled = false;
     if (valid() && !button.isConnected) void refresh();
