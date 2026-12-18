@@ -14,7 +14,7 @@ const uid="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const second="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", third="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const user={id:uid,email:"fixture@example.invalid"};
 const profile={user_id:uid,display_name:"Perfil de prueba",username:"prueba",email:user.email};
-const testPeople=[profile,{user_id:second,display_name:"Perfil seguido",username:"seguido"},{user_id:third,display_name:"Perfil sugerido",username:"sugerido"}];
+const testPeople=[profile,{user_id:second,display_name:"Perfil seguido",username:"seguido"},{user_id:third,display_name:"Perfil sugerido",username:"sugerido",avatar_url:"https://fmmsfyenevlordrupzdw.supabase.co/storage/v1/object/public/gyste-profile-images/demo/fixture.svg"}];
 const entries=["video-uno","video-dos"].map((id,i)=>({id,user_id:uid,content:"Vídeo "+(i+1),likes:0,audience:"public",media_url:"https://reels-fixture.test/sample.webm",media_type:"video/webm",created_at:new Date(2026,1,i+1).toISOString()}));
 const comments=Array.from({length:44},(_,i)=>({id:String(i),user_id:uid,content:"Comentario "+i,created_at:new Date(2026,0,i+1).toISOString()}));
 window.qa={delay:0,failRead:false,failInsert:false,ids:[],limits:[]};
@@ -65,6 +65,8 @@ with sync_playwright() as pw:
    url=r.request.url
    if 'supabase-js' in url:r.fulfill(body=stub,content_type='application/javascript')
    elif url.endswith('gyste-sugerencias-v01.mjs'):r.fulfill(body=suggestions.read_bytes(),content_type='application/javascript')
+   elif url.endswith('/demo/fixture.svg'):r.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="teal"/></svg>',content_type='image/svg+xml')
+   elif url.endswith('/demo/avatar-ausente.svg'):r.fulfill(status=404,body='')
    elif url=='https://inicio-fixture.test/':r.fulfill(body=html.read_bytes(),content_type='text/html')
    else:r.fulfill(body='',content_type='application/javascript')
   page.route('**/*',route)
@@ -79,12 +81,22 @@ with sync_playwright() as pw:
   card.wait_for(timeout=8000)
   assert panel.locator('.home-suggestion-card').count()==1
   assert panel.evaluate('(p)=>p.scrollWidth<=p.clientWidth+1')
+  photo=card.locator('.home-suggestion-photo')
+  image=photo.locator('img')
+  page.wait_for_function("document.querySelector('.home-suggestion-photo img')?.naturalWidth === 160")
+  assert image.get_attribute('loading')=='lazy'
+  assert photo.bounding_box()['width']>=120 and photo.bounding_box()['height']>=90
+  assert card.get_by_text('Ver perfil ›').is_visible()
+  image.evaluate("(img)=>img.src=img.src.replace('fixture.svg','avatar-ausente.svg')")
+  image.wait_for(state='detached')
+  assert photo.inner_text().strip()=='PS',photo.inner_text()
+  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
   card.click()
   page.get_by_role('heading',name='Perfil sugerido').wait_for(timeout=8000)
   page.get_by_role('button',name='← Volver',exact=True).click()
   page.locator('.home-launch [data-tab=reels]').click(timeout=8000)
   page.get_by_role('heading',name='▶ Reels').wait_for(timeout=8000)
   assert not errs,errs
-  print(f'{width}px PASS: stories, followed, real suggestions through existing module, first member post, profile/back and Reels navigation.')
+  print(f'{width}px PASS: stories, followed, photo-led suggestions, lazy image, initials fallback, first member post, profile/back and Reels navigation.')
   context.close()
  browser.close()
