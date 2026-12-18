@@ -456,6 +456,15 @@ header{gap:6px;padding:8px 9px}
 .reel-comments-view .reel-comment .face img{width:100%;height:100%;object-fit:cover}
 .reel-comments-view .reel-comment-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;color:#eaf4f8;font-size:13px}
 .reel-comments-view .reel-comment-meta small{color:#b0c2d0}
+.reel-comment[data-reel-comment-id]{grid-template-columns:34px minmax(0,1fr) auto}
+.reel-comment-heart{background:transparent;color:inherit;border:0;border-radius:12px;min-width:44px;min-height:44px;padding:0 6px;align-self:start;display:grid;place-content:center;line-height:1;gap:2px;cursor:pointer}
+.reel-comment-heart span:first-child{font-size:23px}
+.reel-comment-heart span:last-child{font-size:11px}
+.reel-comment-heart[aria-pressed=true]{color:#ff718b}
+.reel-comment-heart:focus-visible{outline:2px solid currentColor}
+.reel-comment-heart:disabled{opacity:.55}
+.reel-heart-status{grid-column:2/-1;font-size:12px;color:#ffafbe;padding-bottom:4px}
+.reel-heart-status:empty{display:none}
 .reel-reply-link{border:0;background:transparent;color:#9be7db;font-size:12px;padding:4px 8px 4px 0;min-height:44px}
 .reel-reply-label{display:block;color:#9be7db;font-size:12px;margin:2px 0 0}
 .reel-reply-draft{grid-column:1/-1;min-width:0;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#c3fff4;background:#203d49;border-radius:8px;padding:0 6px 0 10px}
@@ -2742,7 +2751,12 @@ function bindReelComments(stage,view,active){
  let opener,swipe,added=false;
  const viewport=()=>{if(!dialog.isConnected){detach();return;}if(vp){dialog.style.setProperty("--reel-visible-top",vp.offsetTop+"px");dialog.style.setProperty("--reel-visible-height",vp.height+"px");}};
  const detach=()=>{if(!added)return;added=false;vp?.removeEventListener("resize",viewport);vp?.removeEventListener("scroll",viewport);};
- view.cleanup=()=>{detach();if(dialog.open)dialog.close();};
+ const heartOwner=me?.id;
+ let unbindHearts=null,heartsDisposed=false;
+ void import("/gyste-reel-comment-hearts-v01.mjs?v=20261218").then(m=>{
+  if(!heartsDisposed&&active()&&me?.id===heartOwner)unbindHearts=m.bindCommentHearts(list,db,()=>active()&&me?.id===heartOwner);
+ }).catch(()=>{});
+ view.cleanup=()=>{heartsDisposed=true;unbindHearts?.();detach();if(dialog.open)dialog.close();};
  const open=(event)=>{
   if(!active()||dialog.open)return;
   // Do not trap the controls of a currently connected call behind a modal.
@@ -4431,7 +4445,7 @@ async function loadComments(id,{more=false}={}){
   const byId=new Map(comments.map(c=>[c.id,c]));
   const replyIdOK=id=>typeof id==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
   const replyLabel=c=>{const p=byId.get(c.parent_comment_id);return p?"En respuesta a "+(map[p.user_id]?.display_name||"Miembro"):"En respuesta a un comentario";};
-  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(c.content)}</div>${replies&&replyIdOK(c.parent_comment_id)?`<small class="reel-reply-label">${esc(replyLabel(c))}</small>`:replies&&replyIdOK(c.id)?`<button type="button" class="reel-reply-link" data-reel-reply-to="${esc(c.id)}" data-reel-reply-name="${esc(map[c.user_id]?.display_name||"Miembro")}">Responder</button>`:""}</div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(c.content)}</div><small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
+  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment" data-reel-comment-id="${esc(c.id)}"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(c.content)}</div>${replies&&replyIdOK(c.parent_comment_id)?`<small class="reel-reply-label">${esc(replyLabel(c))}</small>`:replies&&replyIdOK(c.id)?`<button type="button" class="reel-reply-link" data-reel-reply-to="${esc(c.id)}" data-reel-reply-name="${esc(map[c.user_id]?.display_name||"Miembro")}">Responder</button>`:""}</div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(c.content)}</div><small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
   if(reel){
    list.dataset.reelLimit=String(limit);list.scrollTop=oldScroll;
    if((data||[]).length>limit){
