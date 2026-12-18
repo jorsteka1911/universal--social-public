@@ -103,3 +103,32 @@ begin
  begin perform public.gyste_reel_comment_heart_state(array[]::uuid[]); raise exception 'Anonymous read accepted'; exception when insufficient_privilege then null; end;
 end$$;
 reset role;
+
+-- Only in this disposable database: remove synthetic owner/target fixtures
+-- to confirm neither ghost counts nor identifiers survive legitimate privacy cleanup.
+delete from auth.users where id='00000000-0000-0000-0000-000000000002';
+do $$
+begin
+ if exists(select 1 from public.gyste_reel_comment_hearts h where h.user_id='00000000-0000-0000-0000-000000000002')
+ then raise exception 'Removed account left behind reaction data'; end if;
+end$$;
+set role authenticated;
+set "request.jwt.claim.sub"='00000000-0000-0000-0000-000000000001';
+do $$
+declare c uuid:='20000000-0000-0000-0000-000000000001'; r record;
+begin
+ select * into strict r from public.gyste_reel_comment_heart_state(array[c]);
+ if r.hearts<>0 or r.liked then raise exception 'Removed account left a ghost count'; end if;
+end$$;
+reset role;
+do $$
+begin
+ if not exists(select 1 from public.gyste_reel_comment_hearts h where h.comment_id='20000000-0000-0000-0000-000000000001' and not h.active)
+ then raise exception 'Expected retained test reaction before comment removal'; end if;
+end$$;
+delete from public.gyste_comments where id='20000000-0000-0000-0000-000000000001';
+do $$
+begin
+ if exists(select 1 from public.gyste_reel_comment_hearts h where h.comment_id='20000000-0000-0000-0000-000000000001')
+ then raise exception 'Removed comment left behind reaction data'; end if;
+end$$;

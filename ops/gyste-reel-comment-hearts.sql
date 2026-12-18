@@ -2,14 +2,15 @@
 -- back this transaction rather than changing an existing object.
 begin;
 create table public.gyste_reel_comment_hearts (
-  comment_id uuid not null,
-  user_id uuid not null,
+  comment_id uuid not null references public.gyste_comments(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
   active boolean not null default true,
   primary key (comment_id,user_id)
 );
--- IDs are validated by RLS at write time. Do not put foreign-key deletion
--- hooks on existing comments or accounts. Orphans are inaccessible under RLS
--- and cannot prevent the app from removing a comment/account as before.
+-- Fresh foreign keys only affect this dependent table: if a comment or
+-- account is legitimately removed by the existing application lifecycle,
+-- its dependent reaction data must not remain identifiable or count as a heart.
+create index gyste_reel_comment_hearts_user_idx on public.gyste_reel_comment_hearts(user_id);
 alter table public.gyste_reel_comment_hearts enable row level security;
 revoke all on public.gyste_reel_comment_hearts from public, anon, authenticated;
 grant select on public.gyste_reel_comment_hearts to authenticated;
