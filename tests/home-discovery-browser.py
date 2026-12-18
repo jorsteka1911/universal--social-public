@@ -56,15 +56,20 @@ window.supabase={createClient:()=>({
 with sync_playwright() as pw:
  browser=pw.chromium.launch(executable_path=environ.get('GYSTE_CHROMIUM_EXE'), args=['--no-sandbox','--disable-dev-shm-usage'])
  suggestions=Path(environ.get("GYSTE_SUGGESTIONS",Path(__file__).resolve().parents[1] / "gyste-sugerencias-v01.mjs"))
+ worlds=Path(environ.get("GYSTE_WORLDS",Path(__file__).resolve().parents[1] / "gyste-worlds-v01.mjs"))
  for width in [320,390]:
   context=browser.new_context(viewport={"width":width,"height":730},is_mobile=True,has_touch=True,device_scale_factor=1,service_workers='block')
   page=context.new_page()
   errs=[]
+  worlds_loads=[]
   page.on("pageerror",lambda e: errs.append(str(e)))
   def route(r):
    url=r.request.url
    if 'supabase-js' in url:r.fulfill(body=stub,content_type='application/javascript')
    elif url.endswith('gyste-sugerencias-v01.mjs'):r.fulfill(body=suggestions.read_bytes(),content_type='application/javascript')
+   elif '/gyste-worlds-v01.mjs?' in url:
+    worlds_loads.append(url)
+    r.fulfill(body=worlds.read_bytes(),content_type='application/javascript')
    elif url.endswith('/demo/fixture.svg'):r.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="teal"/></svg>',content_type='image/svg+xml')
    elif url.endswith('/demo/avatar-ausente.svg'):r.fulfill(status=404,body='')
    elif url=='https://inicio-fixture.test/':r.fulfill(body=html.read_bytes(),content_type='text/html')
@@ -99,4 +104,48 @@ with sync_playwright() as pw:
   assert not errs,errs
   print(f'{width}px PASS: stories, followed, photo-led suggestions, lazy image, initials fallback, first member post, profile/back and Reels navigation.')
   context.close()
+
+  ctx=browser.new_context(viewport={"width":width,"height":730},is_mobile=True,has_touch=True,device_scale_factor=1,service_workers='block')
+  page=ctx.new_page()
+  errs.clear()
+  worlds_loads.clear()
+  page.on("pageerror",lambda e: errs.append(str(e)))
+  page.route('**/*',route)
+  page.add_init_script("""if (!localStorage.getItem('fixture-returned')) {
+    localStorage.setItem('gyste-home-feed-v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','following');
+    localStorage.setItem('gyste-feed-topic:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','calistenia');
+    localStorage.setItem('fixture-returned','1');
+  }""")
+  page.goto("https://inicio-fixture.test/")
+  following_tab=page.get_by_role('button',name='Siguiendo',exact=True)
+  following_tab.wait_for()
+  assert following_tab.get_attribute('aria-pressed')=='true'
+  followed=page.locator('#home-circle').get_by_role('button',name='Enviar mensaje a Perfil seguido')
+  followed.wait_for()
+  assert page.locator('#gyste-home-suggestions').count()==0
+  assert not worlds_loads
+  shortcut=page.locator('#gyste-worlds-shortcut')
+  shortcut.locator('summary').click(timeout=4000)
+  panel=shortcut.get_by_role('region',name='Explora tus mundos')
+  panel.wait_for()
+  assert len(worlds_loads)==1
+  panel.get_by_role('button',name='Calistenia',exact=False).click()
+  panel.get_by_role('button',name='Ver más en Academia').wait_for()
+  assert following_tab.get_attribute('aria-pressed')=='true'
+  assert followed.is_visible()
+  shortcut.locator('summary').click()
+  assert not panel.count()
+  shortcut.locator('summary').click()
+  panel.wait_for()
+  assert len(worlds_loads)==1
+  panel.get_by_role('button',name='Calistenia',exact=False).click()
+  panel.get_by_role('button',name='Ver más en Academia').click()
+  page.reload()
+  following_tab.wait_for()
+  assert following_tab.get_attribute('aria-pressed')=='true'
+  followed.wait_for()
+  assert page.evaluate("localStorage.getItem('gyste-feed-topic:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')")=='calistenia'
+  assert not errs,errs
+  print(f'{width}px PASS: returning Siguiendo, on-demand Mundos, close/reopen, Academy action, followed people and preferences preserved.')
+  ctx.close()
  browser.close()

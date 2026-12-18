@@ -485,6 +485,11 @@ header{gap:6px;padding:8px 9px}
 
 /* #95: mundos editoriales enlazados con espacios y Academia existentes. */
 .gyste-worlds{padding:14px;border-color:#416171;border-radius:20px;background:linear-gradient(155deg,#173c49,#10283a 70%)}
+.gyste-world-shortcut{padding:0 10px;margin-bottom:10px}
+.gyste-world-shortcut>summary{display:list-item;cursor:pointer;min-height:44px;padding:12px 2px;color:var(--mint);font-size:14px;font-weight:750}
+.gyste-world-shortcut>summary small{color:var(--muted);padding-inline-start:5px;font-weight:500;line-height:1.35}
+.gyste-world-shortcut[open]{padding-bottom:10px}
+.gyste-world-shortcut .gyste-worlds{margin-bottom:0}
 .gyste-worlds h2{margin-bottom:5px;font-size:21px}
 .gyste-worlds p{margin-block:5px 10px}
 .gyste-world-rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:12px}
@@ -3862,6 +3867,7 @@ shell(`
 ${contentFirst?`<section class="gyste-home-heading" aria-label="Inicio de GYSTE"><div><p class="gyste-home-eyebrow">TU RED, A TU RITMO</p><h1>Inicio</h1><p class="gyste-home-sub">Comparte, descubre y mantén el contacto.</p></div><button type="button" class="gyste-home-inbox" data-tab="messages">${gysteIcon("messages")}<span>Mensajes<small>Ver quién te escribió</small></span>${unreadBadge("messages")}</button></section>`:""}
 ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?homeCircleHTML():""}
+${general&&homeFilter==="following"?`<details class="panel gyste-world-shortcut" id="gyste-worlds-shortcut"><summary>Mundos <small>Explora tus intereses</small></summary><div id="gyste-worlds-inicio"></div></details>`:""}
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
@@ -3874,15 +3880,29 @@ ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclo
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
  const worldsSlot=document.getElementById("gyste-worlds-inicio");
- if(worldsSlot)void import("/gyste-worlds-v01.mjs?v=20261218").then(m=>{
-  if(!valid()||!worldsSlot.isConnected||me?.id!==session?.user?.id)return;
+ const worldsShortcut=document.getElementById("gyste-worlds-shortcut");
+ const worldsActive=()=>valid()&&worldsSlot?.isConnected&&me?.id===session?.user?.id&&(!worldsShortcut||worldsShortcut.open);
+ let worldsLoading=false;
+ function openWorlds(){
+  if(!worldsActive()||worldsLoading||gysteWorldsView)return;
+  worldsLoading=true;
+  const loading=document.createElement("p");loading.setAttribute("role","status");loading.textContent="Cargando mundos…";worldsSlot.replaceChildren(loading);
+  void import("/gyste-worlds-v01.mjs?v=20261218").then(m=>{
+  if(!worldsActive())return;
   gysteWorldsView=m.mountGysteWorlds(worldsSlot,{
-   active:valid,account:me.id,spaces,
+   active:worldsActive,account:me.id,spaces,
    goSpace:s=>{if(!valid()||!spaceById(s.id)||!confirmNavigationDraft(true))return;resetFeedPage();sharedPostId=null;selectedSpaceId=s.id;homeFilter="all";notice="";void renderTab();window.scrollTo({top:0,behavior:"smooth"});},
    goSearch:term=>{if(!valid()||!confirmNavigationDraft(true))return;postSearch={uid:me.id,term:cleanPostSearch(term),scope:"all",limit:30};goTab("searchposts",null,true);},
    goLearn:area=>{if(!valid()||!confirmNavigationDraft(true))return;gysteWorldAcademyFilter={uid:me.id,area};goTab("learn",null,true);}
   });
- }).catch(()=>{if(valid()&&worldsSlot.isConnected){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Abrir Academia";b.onclick=()=>goTab("learn");worldsSlot.replaceChildren(b);}});
+  }).catch(()=>{if(worldsActive()){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent="Abrir Academia";b.onclick=()=>goTab("learn");worldsSlot.replaceChildren(b);}}).finally(()=>{worldsLoading=false;});
+ }
+ if(worldsShortcut)worldsShortcut.addEventListener("toggle",()=>{
+  if(!valid()||!worldsSlot?.isConnected)return;
+  if(worldsShortcut.open){openWorlds();return;}
+  gysteWorldsView?.dispose();gysteWorldsView=null;worldsSlot.replaceChildren();
+ });
+ else if(worldsSlot)openWorlds();
  const editorialSlot=document.getElementById("gyste-starter-editorial");
  const showcaseSlot=document.getElementById("gyste-creations-showcase");
  const gallerySlot=document.getElementById("gyste-starter-gallery");
