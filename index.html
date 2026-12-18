@@ -709,6 +709,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
  .page-discovery-card span {font-size:22px;line-height:1}
  .page-discovery-card small {font-size:11px;line-height:1.2;color:var(--muted,#b8cad9)}
  .page-discovery-card:focus-visible {outline:2px solid #6be4cf;outline-offset:1px}
+[data-reel-comment-box] .reel-media-tools{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+.reel-media-tools span{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
+.reel-comment .reel-media-expand{margin-top:.35rem}
+.reel-comment .reel-comment-attachment{display:block;width:auto;max-width:min(100%,260px);max-height:230px;object-fit:contain;border-radius:12px;margin-top:.35rem}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -2717,7 +2721,7 @@ function bindReelComments(stage,view,active){
  let opener,swipe,added=false;
  const viewport=()=>{if(!dialog.isConnected){detach();return;}if(vp){dialog.style.setProperty("--reel-visible-top",vp.offsetTop+"px");dialog.style.setProperty("--reel-visible-height",vp.height+"px");}};
  const detach=()=>{if(!added)return;added=false;vp?.removeEventListener("resize",viewport);vp?.removeEventListener("scroll",viewport);};
- view.cleanup=()=>{detach();if(dialog.open)dialog.close();};
+ view.cleanup=()=>{detach();clearReelMediaDisplay(list);if(dialog.open)dialog.close();};
  const open=(event)=>{
   if(!active()||dialog.open)return;
   // Do not trap the controls of a currently connected call behind a modal.
@@ -2732,7 +2736,7 @@ function bindReelComments(stage,view,active){
  trigger.onclick=postTrigger.onclick=open;
  postTrigger.setAttribute("aria-haspopup","dialog");postTrigger.setAttribute("aria-expanded","false");
  close.onclick=()=>dialog.close();
- dialog.addEventListener("close",()=>{detach();trigger.setAttribute("aria-expanded","false");postTrigger.setAttribute("aria-expanded","false");if(active()&&opener?.isConnected)opener.focus({preventScroll:true});});
+ dialog.addEventListener("close",()=>{detach();clearReelMediaDisplay(list);trigger.setAttribute("aria-expanded","false");postTrigger.setAttribute("aria-expanded","false");if(active()&&opener?.isConnected)opener.focus({preventScroll:true});});
  const head=close.closest(".reel-comments-head");
  head.addEventListener("pointerdown",e=>{swipe=e.pointerType==="touch"&&!e.target.closest("button")?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;if(swipe)head.setPointerCapture?.(e.pointerId);});
  head.addEventListener("pointercancel",()=>{swipe=null;});
@@ -4378,24 +4382,150 @@ if(!box.classList.contains("hidden"))await loadComments(id);
 }
 
 const commentLoads=new WeakMap(),commentSendLocks=new Set();
+const REEL_MEDIA_BUCKET="gyste-reel-comment-media",REEL_MEDIA_MAX=4194304;
+const REEL_MEDIA_TYPES={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif"};
+const reelMediaDrafts=new WeakMap(),reelMediaDisplays=new WeakMap();
+function reelMediaType(bytes){
+ const match=(offset,...signature)=>signature.every((b,i)=>bytes[offset+i]===b);
+ if(match(0,255,216,255))return "image/jpeg";
+ if(match(0,137,80,78,71,13,10,26,10))return "image/png";
+ if(match(0,71,73,70,56,55,97)||match(0,71,73,70,56,57,97))return "image/gif";
+ if(match(0,82,73,70,70)&&match(8,87,69,66,80))return "image/webp";
+ return "";
+}
+async function checkReelMedia(file,mode){
+ if(!file?.size||file.size>REEL_MEDIA_MAX)throw new Error("El archivo debe ocupar como máximo 4 MB.");
+ const mime=reelMediaType(new Uint8Array(await file.slice(0,12).arrayBuffer()));
+ if(!mime||(file.type&&file.type!==mime)||(mode==="gif"?mime!=="image/gif":mime==="image/gif"))
+  throw new Error(mode==="gif"?"Selecciona un GIF válido.":"Selecciona una imagen JPG, PNG o WebP válida.");
+ return mime;
+}
+function clearReelMediaDisplay(list){
+ const screen=reelMediaDisplays.get(list);if(!screen)return;
+ reelMediaDisplays.delete(list);
+ for(const url of screen.urls)URL.revokeObjectURL(url);
+}
+function reelMediaMarkup(c){
+ const path=c.attachment_path;
+ if(typeof path!=="string"||!path.startsWith(c.user_id+"/")||!/^[-0-9a-f]{36}\/[-0-9a-f]{36}\/[-0-9a-f]{36}\.(jpg|png|webp|gif)$/.test(path))return "";
+ return `<button type="button" class="secondary reel-media-expand" data-reel-media-path="${esc(path)}">${path.endsWith(".gif")?"Reproducir GIF":"Ver imagen"}</button>`;
+}
+function bindReelMediaDisplay(list,valid){
+ const screen={urls:new Set()};reelMediaDisplays.set(list,screen);
+ for(const button of list.querySelectorAll("[data-reel-media-path]"))button.onclick=async()=>{
+  if(button.disabled)return;
+  button.disabled=true;const original=button.textContent;button.textContent="Cargando…";
+  try{
+   const {data,error}=await db.storage.from(REEL_MEDIA_BUCKET).download(button.dataset.reelMediaPath);
+   if(!valid()||screen!==reelMediaDisplays.get(list)||!button.isConnected)return;
+   if(error||!data?.size||data.size>REEL_MEDIA_MAX)throw error||new Error("Archivo no válido");
+   const mime=reelMediaType(new Uint8Array(await data.slice(0,12).arrayBuffer()));
+   if(!mime||mime!==data.type||(!button.dataset.reelMediaPath.endsWith("."+REEL_MEDIA_TYPES[mime])))
+    throw new Error("Archivo no válido");
+   if(!valid()||screen!==reelMediaDisplays.get(list)||!button.isConnected)return;
+   const picture=document.createElement("img"),url=URL.createObjectURL(data);
+   screen.urls.add(url);picture.alt=mime==="image/gif"?"GIF del comentario":"Imagen del comentario";
+   picture.className="reel-comment-attachment";picture.src=url;
+   picture.onerror=()=>{screen.urls.delete(url);URL.revokeObjectURL(url);if(picture.isConnected){button.textContent="Reintentar: "+original;picture.replaceWith(button);}};
+   button.replaceWith(picture);
+  }catch{if(button.isConnected)button.textContent="Reintentar: "+original;}
+  finally{button.disabled=false;}
+ };
+}
+function enableReelMedia(form,postId){
+ if(!form||reelMediaDrafts.has(form))return;
+ const state={draft:null,busy:false,selecting:0,postId,render:null};reelMediaDrafts.set(form,state);
+ const row=document.createElement("div");row.className="reel-media-tools";
+ const text=document.createElement("span");text.setAttribute("role","status");
+ const clear=document.createElement("button");clear.type="button";clear.className="secondary";clear.textContent="Quitar adjunto";
+ const buttons=[];
+ for(const [mode,label,accept] of [["image","Imagen","image/jpeg,image/png,image/webp"],["gif","GIF","image/gif"]]){
+  const picker=document.createElement("input");picker.type="file";picker.accept=accept;picker.hidden=true;picker.tabIndex=-1;
+  const trigger=document.createElement("button");trigger.type="button";trigger.className="secondary";trigger.textContent=label;
+  trigger.setAttribute("aria-label",mode==="gif"?"Adjuntar un GIF de tu dispositivo":"Adjuntar una imagen de tu dispositivo");
+  trigger.onclick=()=>picker.click();buttons.push(trigger);
+  picker.onchange=async()=>{
+   const file=picker.files?.[0],ticket=++state.selecting;
+   picker.value="";if(!file||state.busy)return;
+   try{
+    const mime=await checkReelMedia(file,mode);
+    if(ticket!==state.selecting||!form.isConnected||state.busy)return;
+    const previous=state.draft;state.draft={file,mime,uploaded:false,unknown:false,id:null,path:null};
+    if(previous?.uploaded&&!previous.unknown)void db.storage.from(REEL_MEDIA_BUCKET).remove([previous.path]).catch(()=>{});
+    state.render();
+   }catch(error){if(ticket===state.selecting)text.textContent=error.message;}
+  };
+  row.append(trigger,picker);
+ }
+ clear.onclick=()=>{
+  const previous=state.draft;++state.selecting;
+  state.draft=null;state.render();
+  if(previous?.uploaded&&!previous.unknown)void db.storage.from(REEL_MEDIA_BUCKET).remove([previous.path]).catch(()=>{});
+ };
+ state.render=()=>{
+  const composer=form.querySelector("input.field");if(composer)composer.required=!state.draft;
+  clear.hidden=!state.draft;clear.disabled=state.busy;
+  buttons.forEach(b=>b.disabled=state.busy);
+  text.textContent=state.draft?(state.draft.mime==="image/gif"?"GIF adjunto":"Imagen adjunta")+" · "+Math.ceil(state.draft.file.size/1024)+" KB":"";
+ };
+ row.append(clear,text);form.append(row);state.render();
+}
+async function uploadReelCommentAttachment(draft,uid,postId){
+ if(!draft.path){
+  draft.id=crypto.randomUUID();
+  draft.path=uid+"/"+postId+"/"+draft.id+"."+REEL_MEDIA_TYPES[draft.mime];
+ }
+ if(!draft.uploaded){
+  const bucket=db.storage.from(REEL_MEDIA_BUCKET);
+  const {error}=await bucket.upload(draft.path,draft.file,{contentType:draft.mime,upsert:false,cacheControl:"0"});
+  if(error){
+   // A previous response may have been lost. The random path is unique to
+   // this draft; only recover if this exact upload exists and matches.
+   const {data:existing,error:readError}=await bucket.download(draft.path);
+   if(readError||!existing||existing.size!==draft.file.size||existing.type!==draft.mime)throw error;
+  }
+  draft.uploaded=true;
+ }
+ return {id:draft.id,attachment_path:draft.path};
+}
+async function confirmReelCommentAttachment(draft,uid,postId){
+ try{
+  const {data,error}=await db.from("gyste_comments").select("id,attachment_path").eq("id",draft.id).eq("user_id",uid).eq("post_id",postId).maybeSingle();
+  return !error&&data?.attachment_path===draft.path;
+ }catch{return false;}
+}
 async function loadComments(id,{more=false}={}){
  const uid=me?.id,list=document.getElementById("list-"+id);if(!uid||!list)return;
  const marker={};commentLoads.set(list,marker);
  const valid=()=>me?.id===uid&&list.isConnected&&commentLoads.get(list)===marker;
  const reel=list.hasAttribute("data-reel-comment-list"),limit=reel?(more?Math.min(300,Number(list.dataset.reelLimit||20)+20):Math.max(20,Number(list.dataset.reelLimit||20))):0;
  const oldScroll=more?list.scrollTop:0;
- if(!more)list.innerHTML='<p class="muted">Cargando comentarios…</p>';
+ if(!more){clearReelMediaDisplay(list);list.innerHTML='<p class="muted">Cargando comentarios…</p>';}
  try{
-  let query=db.from("gyste_comments").select("id,user_id,content,created_at").eq("post_id",id).order("created_at",{ascending:!reel});
-  if(reel)query=query.order("id",{ascending:false}).limit(limit+1);
-  const {data,error}=await query;
+  const makeQuery=media=>{
+   let query=db.from("gyste_comments").select("id,user_id,content,created_at"+(media?",attachment_path":"")).eq("post_id",id).order("created_at",{ascending:!reel});
+   if(reel)query=query.order("id",{ascending:false}).limit(limit+1);
+   return query;
+  };
+  let media=reel,result=await makeQuery(media);
+  if(!valid())return;
+  if(media&&["42703","PGRST204"].includes(result.error?.code)){
+   media=false;result=await makeQuery(false);
+  }
+  const {data,error}=result;
   if(!valid())return;if(error)throw error;
   const comments=reel?(data||[]).slice(0,limit):(data||[]);
   const ids=[...new Set(comments.map(c=>c.user_id))],map=Object.create(null);
   if(ids.length){const {data:u}=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);if(!valid())return;(u||[]).forEach(x=>map[x.user_id]=x);}
   if(!valid())return;
-  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(c.content)}</div></div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(c.content)}</div><small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
+  clearReelMediaDisplay(list);
+  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(c.content)}</div>${media?reelMediaMarkup(c):""}</div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(c.content)}</div><small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
   if(reel){
+   if(media){
+    const box=document.getElementById("comments-"+id);
+    enableReelMedia(box?.querySelector("[data-comment-form]"),id);
+    bindReelMediaDisplay(list,valid);
+   }
    list.dataset.reelLimit=String(limit);list.scrollTop=oldScroll;
    if((data||[]).length>limit){
     if(limit===300){const note=document.createElement("p");note.className="muted";note.textContent="Mostrando los 300 comentarios más recientes.";list.append(note);}
@@ -4412,19 +4542,32 @@ async function loadComments(id,{more=false}={}){
 async function sendComment(e){
  e.preventDefault();const form=e.currentTarget,uid=me?.id,id=form.dataset.commentForm,input=form.querySelector("input"),button=form.querySelector("button"),status=form.querySelector("[data-comment-status]");
  if(!uid||!id||!input||!button||button.disabled)return;
- const content=input.value.trim(),key=uid+":"+id;
- if(!content||content.length>2000){if(status)status.textContent="Escribe un comentario de entre 1 y 2000 caracteres.";return;}
+ const content=input.value.trim(),key=uid+":"+id,state=reelMediaDrafts.get(form),draft=state?.postId===id?state.draft:null;
+ if((!content&&!draft)||content.length>2000){if(status)status.textContent="Escribe un comentario de entre 1 y 2000 caracteres.";return;}
  if(commentSendLocks.has(key))return;
  const active=()=>me?.id===uid&&form.isConnected;
  commentSendLocks.add(key);button.disabled=true;input.disabled=true;button.textContent="Enviando…";if(status)status.textContent="";
+ if(state){state.busy=true;state.render();}
  try{
-  const {error}=await db.from("gyste_comments").insert({post_id:id,user_id:uid,content});
+  const media=draft?await uploadReelCommentAttachment(draft,uid,id):{};
+  if(!active())return;
+  if(draft)draft.unknown=true;
+  const {error}=await db.from("gyste_comments").insert({post_id:id,user_id:uid,content,...media});
   if(error)throw error;if(!active())return;
+  if(state){state.draft=null;state.render();}
   input.value="";if(status)status.textContent="Comentario publicado.";await loadComments(id);
  }catch{
-  if(active()&&status)status.textContent="No se pudo confirmar el envío. Tu texto se conserva. Revisa los comentarios antes de volver a enviarlo.";
+  const confirmed=draft?.unknown&&await confirmReelCommentAttachment(draft,uid,id);
+  if(confirmed&&active()){
+   state.draft=null;state.render();input.value="";
+   if(status)status.textContent="Comentario publicado.";
+   await loadComments(id);
+  }else if(active()&&status){
+   status.textContent=draft?"No se pudo confirmar el envío. Conservamos el adjunto y el texto para que puedas reintentar.":"No se pudo confirmar el envío. Tu texto se conserva. Revisa los comentarios antes de volver a enviarlo.";
+  }
  }finally{
   commentSendLocks.delete(key);input.disabled=false;button.disabled=false;button.textContent="Enviar";
+  if(state){state.busy=false;state.render();}
  }
 }
 

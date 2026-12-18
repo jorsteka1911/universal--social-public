@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const part=html.slice(html.indexOf("const REEL_MEDIA_BUCKET="),html.indexOf("async function loadComments("));
+const sandbox={crypto:globalThis.crypto};
+vm.createContext(sandbox);vm.runInContext(part,sandbox);
+const buf=(signature,type)=>new Blob([new Uint8Array(signature)],{type});
+assert.equal(await sandbox.checkReelMedia(buf([255,216,255],"image/jpeg"),"image"),"image/jpeg");
+assert.equal(await sandbox.checkReelMedia(buf([71,73,70,56,57,97],"image/gif"),"gif"),"image/gif");
+await assert.rejects(sandbox.checkReelMedia(buf([255,216,255],"image/gif"),"gif"));
+await assert.rejects(sandbox.checkReelMedia(buf([71,73,70,56,57,97],"image/gif"),"image"));
+await assert.rejects(sandbox.checkReelMedia(new Blob([new Uint8Array(4194305)],{type:"image/png"}),"image"));
+await assert.rejects(sandbox.checkReelMedia(new Blob(["<svg />"],{type:"image/png"}),"image"));
+const file=buf([71,73,70,56,57,97],"image/gif");let calls=0;
+sandbox.db={storage:{from(name){
+ assert.equal(name,"gyste-reel-comment-media");
+ return {upload(path,body,options){calls++;assert.ok(path.endsWith(".gif"));assert.equal(body,file);assert.equal(options.upsert,false);return {error:new Error("respuesta perdida")};},download(){return {data:file};}};
+}}};
+const draft={file,mime:"image/gif"};
+const first=await sandbox.uploadReelCommentAttachment(draft,"author","reel");
+const retry=await sandbox.uploadReelCommentAttachment(draft,"author","reel");
+assert.equal(first.id,retry.id);assert.equal(first.attachment_path,retry.attachment_path);assert.equal(calls,1);
+console.log("7 checks: JPEG, GIF, MIME spoof, picker mode, size, SVG and duplicate-safe retry");
