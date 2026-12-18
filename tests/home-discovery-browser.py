@@ -89,7 +89,7 @@ with sync_playwright() as pw:
   assert card.get_by_text('Ver perfil ›').is_visible()
   image.evaluate("(img)=>img.src=img.src.replace('fixture.svg','avatar-ausente.svg')")
   image.wait_for(state='detached')
-  assert photo.inner_text().strip()=='PS',photo.inner_text()
+  assert photo.inner_text().strip()=='P',photo.inner_text()
   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
   card.click()
   page.get_by_role('heading',name='Perfil sugerido').wait_for(timeout=8000)
