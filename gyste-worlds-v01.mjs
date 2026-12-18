@@ -21,12 +21,13 @@ export function mountGysteWorlds(host,{active=()=>true,account,spaces=[],goSpace
  const section=node(d,"section","","panel gyste-worlds");section.setAttribute("aria-label","Explora tus mundos");
  section.append(node(d,"p","GYSTE · APRENDE Y COMPARTE","gyste-home-eyebrow"),node(d,"h2","Explora tus mundos"),node(d,"p","Vídeos, ideas y publicaciones sobre los temas que te interesan.","muted"));
  const rail=node(d,"div","","gyste-world-rail"),detail=node(d,"div","","gyste-world-content");detail.id="gyste-world-content";detail.hidden=true;
+ const stopPlayer=()=>{for(const m of detail.querySelectorAll("video,audio")){m.pause();m.removeAttribute("src");m.load();}detail.querySelector("iframe")?.remove();};
  rail.setAttribute("aria-label","Temas disponibles");const tiles=new Map();let selected="";
  function show(world){
   if(!host.isConnected||!active())return;
-  selected=world.id;for(const [id,b] of tiles)b.setAttribute("aria-expanded",String(id===selected));
+  stopPlayer();selected=world.id;for(const [id,b] of tiles)b.setAttribute("aria-expanded",String(id===selected));
   const title=node(d,"h3",world.title),hide=button(d,"Cerrar"),head=node(d,"div","","section-heading");
-  hide.onclick=()=>{detail.hidden=true;detail.replaceChildren();selected="";for(const b of tiles.values())b.setAttribute("aria-expanded","false");tiles.get(world.id)?.focus()};
+  hide.onclick=()=>{stopPlayer();detail.hidden=true;detail.replaceChildren();selected="";for(const b of tiles.values())b.setAttribute("aria-expanded","false");tiles.get(world.id)?.focus()};
   head.append(title,hide);detail.replaceChildren(head,node(d,"p",world.intro),node(d,"small",world.credit,"muted"));detail.hidden=false;
   const player=node(d,"div","","gyste-world-player");const launch=button(d,world.kind==="audio"?"▶ Escuchar audio":"▶ Reproducir aquí","primary"),status=node(d,"p","","muted");status.setAttribute("role","status");
   launch.onclick=()=>{
@@ -53,5 +54,5 @@ export function mountGysteWorlds(host,{active=()=>true,account,spaces=[],goSpace
   b.setAttribute("aria-controls",detail.id);b.setAttribute("aria-expanded","false");
   const mark=node(d,"span",w.icon,"gyste-world-icon");mark.setAttribute("aria-hidden","true");b.append(mark,node(d,"strong",w.name),node(d,"small",w.tag));b.onclick=()=>show(w);tiles.set(w.id,b);rail.append(b);
  }
- section.append(rail,detail);host.replaceChildren(section);return true;
+ section.append(rail,detail);host.replaceChildren(section);return {dispose(){stopPlayer();detail.replaceChildren();selected="";}};
 }

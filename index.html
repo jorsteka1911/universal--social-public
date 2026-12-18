@@ -940,6 +940,7 @@ function revealOwnAdmin(client,button,uid,isCurrent){
 }
 function shell(content){
  homeSuggestionObserver?.disconnect();homeSuggestionObserver=null;
+ gysteWorldsView?.dispose();gysteWorldsView=null;
  reelCommentView?.cleanup?.();reelCommentView=null;
  gysteCallPark();
  applyAssist(me?.id);
@@ -3559,7 +3560,7 @@ function groupActiveStories(items,uid,now=Date.now()){
 }
 function homeStoriesHTML(){return '<section class="panel gyste-home-stories" aria-label="Historias de 24 horas"><div class="section-heading"><h2>Historias</h2><button class="text-link" data-tab="stories">Ver todas</button></div><div id="home-story-rail" aria-label="Historias de usuarios"><button type="button" class="secondary" id="home-story-create"><span class="face lg">'+avatarContent(me)+'</span><span aria-hidden="true">＋</span><strong>Crear historia</strong></button></div><p id="home-story-status" class="muted" role="status">Cargando historias…</p></section>'}
 function homeSuggestionsHTML(){return '<section class="panel home-suggestions" id="gyste-home-suggestions" aria-label="Personas que quizá conozcas"><div class="section-heading"><h2>Personas que quizá conozcas</h2><button class="text-link" type="button" data-tab="explore" aria-label="Explorar más personas">Ver más</button></div><p class="muted" role="status">Basadas en tus conexiones.</p><div class="home-suggestion-rail" aria-label="Sugerencias de perfiles"></div><button class="secondary" type="button" data-home-suggest-retry hidden>Reintentar</button></section>'}
-var homeSuggestionObserver=null;
+var homeSuggestionObserver=null,gysteWorldsView=null;
 function prepareHomeSuggestions(valid){
  const panel=document.getElementById("gyste-home-suggestions"),uid=me?.id;
  if(!panel||!uid)return;
@@ -3791,7 +3792,7 @@ bindPostComposer();
  const worldsSlot=document.getElementById("gyste-worlds-inicio");
  if(worldsSlot)void import("/gyste-worlds-v01.mjs?v=20261218").then(m=>{
   if(!valid()||!worldsSlot.isConnected||me?.id!==session?.user?.id)return;
-  m.mountGysteWorlds(worldsSlot,{
+  gysteWorldsView=m.mountGysteWorlds(worldsSlot,{
    active:valid,account:me.id,spaces,
    goSpace:s=>{if(!valid()||!spaceById(s.id)||!confirmNavigationDraft(true))return;resetFeedPage();sharedPostId=null;selectedSpaceId=s.id;homeFilter="all";notice="";void renderTab();window.scrollTo({top:0,behavior:"smooth"});},
    goSearch:term=>{if(!valid()||!confirmNavigationDraft(true))return;postSearch={uid:me.id,term:cleanPostSearch(term),scope:"all",limit:30};goTab("searchposts",null,true);},
