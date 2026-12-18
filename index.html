@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-18-r146-smart-connection">
+<meta name="gyste-build" content="2026-12-18-r147-call-notices">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6067,28 +6067,39 @@ async function gystePollForegroundCall(){
   const budget=Math.floor(Math.min(3800,finishBy-performance.now(),expiresAt-Date.now()));
   if(!current()||budget<=0)return null;
   const timeout=setTimeout(()=>controller.abort(),budget);
-  try{return await Promise.race([query().abortSignal(controller.signal).maybeSingle(),cancelled]);}
+  try{return await Promise.race([query().abortSignal(controller.signal),cancelled]);}
   finally{clearTimeout(timeout);}
  };
  try{
+  // Up to five pending invites: a newer invite from a blocked contact, or one
+  // already answered elsewhere, must not hide an older call that is still valid.
   const invite=await read(()=>db.from("gyste_call_invites")
    .select("call_id,caller_id,recipient_id,status,expires_at,video").eq("recipient_id",uid)
    .eq("status","pending").gt("expires_at",new Date().toISOString())
-   .order("created_at",{ascending:false}).limit(1));
+   .order("created_at",{ascending:false}).limit(5));
   if(!current()||!invite||invite.error)return;
-  const row=invite.data;
   const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const expiresAt=Date.parse(row?.expires_at);
-  if(!row||row.status!=="pending"||row.recipient_id!==uid||row.caller_id===uid||
-     !id.test(row.call_id||"")||!id.test(row.caller_id||"")||typeof row.video!=="boolean"||
-     !(expiresAt>Date.now())||expiresAt>Date.now()+60000){gysteClearForegroundCall();return;}
-  if(gysteCallNoticeWasHandled(uid,row.call_id)){gysteClearForegroundCall();return;}
-  if(gysteIncoming?.id===row.call_id&&gysteIncoming.uid===uid)return;
+  const valid=row=>{
+   const expiresAt=Date.parse(row?.expires_at);
+   return !!row&&row.status==="pending"&&row.recipient_id===uid&&row.caller_id!==uid&&
+    id.test(row.call_id||"")&&id.test(row.caller_id||"")&&typeof row.video==="boolean"&&
+    expiresAt>Date.now()&&expiresAt<=Date.now()+60000&&!gysteCallNoticeWasHandled(uid,row.call_id);
+  };
+  const list=Array.isArray(invite.data)?invite.data:invite.data?[invite.data]:[];
+  const rows=list.slice(0,5).filter(valid);
+  if(!rows.length){gysteClearForegroundCall();return;}
+  if(gysteIncoming?.uid===uid&&rows.some(row=>row.call_id===gysteIncoming.id))return;
+  const callers=[...new Set(rows.map(row=>row.caller_id))];
+  const latest=Math.max(...rows.map(row=>Date.parse(row.expires_at)));
   const blocked=await read(()=>db.from("gyste_blocks").select("blocked_id")
-   .eq("blocker_id",uid).eq("blocked_id",row.caller_id),expiresAt);
+   .eq("blocker_id",uid).in("blocked_id",callers),latest);
   if(!current()||!blocked)return;
-  if(blocked.error||blocked.data||expiresAt<=Date.now()||gysteCallNoticeWasHandled(uid,row.call_id)){gysteClearForegroundCall();return;}
-  gysteShowForegroundCall(row,uid,expiresAt);
+  if(blocked.error||!Array.isArray(blocked.data)){gysteClearForegroundCall();return;}
+  const silenced=new Set(blocked.data.map(item=>item?.blocked_id));
+  const row=rows.find(item=>!silenced.has(item.caller_id)&&valid(item));
+  if(!row){gysteClearForegroundCall();return;}
+  if(gysteIncoming?.id===row.call_id&&gysteIncoming.uid===uid)return;
+  gysteShowForegroundCall(row,uid,Date.parse(row.expires_at));
  }catch{}finally{if(gysteIncomingQuery===controller)gysteIncomingQuery=null;}
 }
 setInterval(()=>{void gystePollForegroundCall();gysteRefreshVisibleCallNotices();},6000);
