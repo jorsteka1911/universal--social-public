@@ -768,13 +768,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
   finally{invitePollBusy=false;}
  }
+ const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)playRemote(l.el);}ui();}void pollInvite();}};
  const onNetwork=()=>{
   const c=call;if(!c||navigator.onLine===false)return;
   for(const l of c.legs.values())if(smartShouldRecover(l.pc))scheduleRecovery(c,l);
   void checkSmart(c);
  };
  const networkInfo=navigator.connection;
- const onVisible=()=>{if(document.visibilityState==="visible"){if(call){void checkBlockedLegs(call);void checkVideo(call);for(const l of call.legs.values()){if(["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);if(l.el.srcObject)playRemote(l.el);}ui();}void pollInvite();}};
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();if(ringContext)void preparePhoneBell(ringContext).catch(()=>{});};document.addEventListener("pointerdown",armRing,{capture:true});
  const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;resetPrivateReport();copyReport.remove();copyReportStatus.remove();copyReportText.remove();for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();recoverMic.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);window.removeEventListener("online",onNetwork);networkInfo?.removeEventListener?.("change",onNetwork);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values()){s.settle?.(false);void db.removeChannel(s.ch);}channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
