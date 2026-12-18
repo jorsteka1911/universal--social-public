@@ -18,7 +18,12 @@ test('returns no suggestions when all available pages are followed',()=>{
  c.pageFollows=()=>new Set(pages.map(p=>p[0]));assert.equal(c.homePageDiscoveryHTML(),'');
 });
 test('discovery sits after first real community card, without duplicating the followed-page rail',()=>{
- assert.match(src,/\$\{communityCards\[0\]\|\|""\}\$\{contentFirst&&page===0&&homeFilter==="all"\?homePageDiscoveryHTML\(\):""\}/);
+ // A new section may sit between these blocks; order and audience gates remain.
+ const feedLine=src.split("\n").find(line=>line.startsWith('<div id="feed">'))||"";
+ const firstPost=feedLine.indexOf('${communityCards[0]||""}');
+ const pages=feedLine.indexOf('${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}');
+ const remainingPosts=feedLine.indexOf('${communityCards.slice(1).join("")}');
+ assert.ok(firstPost>=0&&firstPost<pages&&pages<remainingPosts,"pages must follow the first member post, before the remainder");
  assert.match(src,/contentFirst&&page===0&&homeFilter!=="all"\?pageShelf\(homeFilter\)/);
  assert.match(src,/contentFirst\?homeFollowedPagesHTML\(\)/);
 });
