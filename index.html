@@ -456,6 +456,13 @@ header{gap:6px;padding:8px 9px}
 .reel-comments-view .reel-comment .face img{width:100%;height:100%;object-fit:cover}
 .reel-comments-view .reel-comment-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;color:#eaf4f8;font-size:13px}
 .reel-comments-view .reel-comment-meta small{color:#b0c2d0}
+.reel-reply-link{border:0;background:transparent;color:#9be7db;font-size:12px;padding:4px 8px 4px 0;min-height:44px}
+.reel-reply-label{display:block;color:#9be7db;font-size:12px;margin:2px 0 0}
+.reel-reply-draft{grid-column:1/-1;min-width:0;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#c3fff4;background:#203d49;border-radius:8px;padding:0 6px 0 10px}
+.reel-comments-view[open]:has(.reel-reply-draft:not([hidden])){grid-template-rows:minmax(0,max(0px,min(42%,calc(100% - 234px)))) minmax(0,1fr)}
+.reel-reply-draft[hidden]{display:none}
+.reel-reply-draft span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reel-reply-draft button{flex:none;min-width:44px;min-height:44px;border:0;background:transparent;color:inherit}
 .reel-comments-view .reel-comment-text{margin-top:4px;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap}
 .reel-comments-view .commentform{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center;padding:0 12px max(10px,env(safe-area-inset-bottom));margin:0;border-top:1px solid #354c5f;background:#142635}
 .reel-comments-view .commentform input{font-size:16px;margin:0;min-width:0;min-height:44px;color:#f3f6f9;background:#0a1721;border-color:#536b7d;border-radius:24px;padding-inline:14px}
@@ -658,10 +665,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 #home-story-rail:has(> :only-child) #home-story-create{height:44px;display:flex;align-items:center}
 .gyste-home-stories [role=status],.home-suggestions [role=status]{font-size:12px;margin:2px 0}
 .gyste-home-stories [role=status]:empty,.home-suggestions [role=status]:empty{display:none}
-.home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(108px,25%);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
+.home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(128px,38%,162px);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
 .home-suggestion-rail:empty{display:none}
-.home-suggestion-card{min-height:84px;display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;padding:7px;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:12px;scroll-snap-align:start;font-size:12px}
-.home-suggestion-card .face{width:40px;height:40px}.home-suggestion-card strong{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-suggestion-card{display:grid;grid-template-rows:auto 1fr;min-width:0;padding:0;overflow:hidden;text-align:left;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:14px;scroll-snap-align:start;font-size:14px}
+.home-suggestion-card:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.home-suggestion-card .home-suggestion-photo{position:relative;width:100%;height:auto;aspect-ratio:4/3;min-width:0;border-radius:0;color:#e5fff7;background:radial-gradient(ellipse at top left,#285769,#162c43);font-size:30px}
+.home-suggestion-card .home-suggestion-copy{min-width:0;display:grid;align-content:start;gap:4px;padding:8px 9px}
+.home-suggestion-card strong{min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.home-suggestion-card small{color:var(--mint);font-size:12px;font-weight:600}
 .home-suggestions .text-link,.gyste-home-stories .text-link{min-height:44px}
 .home-launch [data-tab=reels]{border-color:#447c77;background:#163b43;color:#c1fbec;font-weight:800}
 .gyste-demo-disclosure>summary{cursor:pointer;color:var(--mint);padding:4px 0;font-weight:700}
@@ -711,8 +722,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
  .page-discovery-card:focus-visible {outline:2px solid #6be4cf;outline-offset:1px}
 [data-reel-comment-box] .reel-media-tools{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
 .reel-media-tools span{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
-.reel-comment .reel-media-expand{margin-top:.35rem}
-.reel-comment .reel-comment-attachment{display:block;width:auto;max-width:min(100%,260px);max-height:230px;object-fit:contain;border-radius:12px;margin-top:.35rem}
+.comment .reel-media-expand{margin-top:.35rem}
+.comment .reel-comment-attachment{display:block;width:auto;max-width:min(100%,260px);max-height:230px;object-fit:contain;border-radius:12px;margin-top:.35rem}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -2707,6 +2718,20 @@ function bindReelComments(stage,view,active){
  list.setAttribute("aria-label","Lista de comentarios");
  input.setAttribute("aria-label","Escribe un comentario");
  const origin=box.parentNode;
+ const replyDraft=document.createElement("div");replyDraft.className="reel-reply-draft";replyDraft.hidden=true;
+ const replyLabel=document.createElement("span");replyLabel.setAttribute("role","status");
+ const clear=document.createElement("button");clear.type="button";clear.textContent="✕";clear.setAttribute("aria-label","Cancelar respuesta");
+ const reset=()=>{delete form.dataset.replyTo;replyLabel.textContent="";replyDraft.hidden=true;};
+ form.addEventListener("gyste-reel-reply-sent",reset);clear.onclick=()=>{if(input.disabled)return;reset();input.focus({preventScroll:true});};
+ // Enviar stays first in DOM for the shared sendComment handler.
+ replyDraft.append(replyLabel,clear);form.append(replyDraft);replyDraft.style.gridRow="1";
+ list.addEventListener("click",event=>{
+  const button=event.target.closest?.("[data-reel-reply-to]");
+  if(!active()||!button||!list.contains(button)||input.disabled)return;
+  form.dataset.replyTo=button.dataset.reelReplyTo;
+  replyLabel.textContent="En respuesta a "+button.dataset.reelReplyName;replyDraft.hidden=false;
+  input.focus({preventScroll:true});
+ });
  const emojis=document.createElement("div");emojis.className="reel-comment-emojis";
  emojis.setAttribute("role","group");emojis.setAttribute("aria-label","Emojis rápidos");
  for(const [emoji,label] of [["❤️","Corazón"],["🙌","Celebración"],["🔥","Fuego"],["👏","Aplausos"],["😢","Tristeza"],["😍","Me encanta"],["😮","Sorpresa"],["😂","Risa"]]){
@@ -2716,7 +2741,7 @@ function bindReelComments(stage,view,active){
   emojis.append(b);
  }
  // Keep the existing Enviar button first in DOM for sendComment's button lookup.
- form.append(emojis);emojis.style.gridRow="1";
+ form.append(emojis);emojis.style.gridRow="2";
  const close=sheet.querySelector("[data-reel-close-comments]"),vp=window.visualViewport;
  let opener,swipe,added=false;
  const viewport=()=>{if(!dialog.isConnected){detach();return;}if(vp){dialog.style.setProperty("--reel-visible-top",vp.offsetTop+"px");dialog.style.setProperty("--reel-visible-height",vp.height+"px");}};
@@ -3625,12 +3650,13 @@ function prepareHomeSuggestions(valid){
    const people=result.profiles.filter(p=>p.user_id!==uid&&!following.has(p.user_id));
    const cards=document.createDocumentFragment();
    for(const p of people){
-    const button=document.createElement("button"),face=document.createElement("span"),name=document.createElement("strong");
+    const button=document.createElement("button"),face=document.createElement("span"),copy=document.createElement("span"),name=document.createElement("strong"),view=document.createElement("small");
     button.type="button";button.className="home-suggestion-card";
     const label=p.display_name||p.username||"Miembro";
     button.setAttribute("aria-label","Ver perfil de "+label);
-    face.className="face";face.setAttribute("aria-hidden","true");face.innerHTML=avatarContent(p);
-    name.textContent=label;button.append(face,name);
+    face.className="face home-suggestion-photo";face.setAttribute("aria-hidden","true");face.innerHTML=avatarContent({display_name:label,avatar_url:p.avatar_url});
+    copy.className="home-suggestion-copy";name.textContent=label;view.textContent="Ver perfil ›";
+    copy.append(name,view);button.append(face,copy);
     button.onclick=()=>{if(active())openMemberProfile(p.user_id);};cards.append(button);
    }
    list.replaceChildren(cards);
@@ -4384,6 +4410,7 @@ if(!box.classList.contains("hidden"))await loadComments(id);
 const commentLoads=new WeakMap(),commentSendLocks=new Set();
 const REEL_MEDIA_BUCKET="gyste-reel-comment-media",REEL_MEDIA_MAX=4194304;
 const REEL_MEDIA_TYPES={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif"};
+const REEL_MEDIA_ONLY="[Adjunto de GYSTE]";
 const reelMediaDrafts=new WeakMap(),reelMediaDisplays=new WeakMap();
 function reelMediaType(bytes){
  const match=(offset,...signature)=>signature.every((b,i)=>bytes[offset+i]===b);
@@ -4393,34 +4420,76 @@ function reelMediaType(bytes){
  if(match(0,82,73,70,70)&&match(8,87,69,66,80))return "image/webp";
  return "";
 }
+function reelMediaDimensions(bytes,mime){
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const widthHeight=(width,height)=>width>0&&height>0&&width<=4096&&height<=4096&&width*height<=12000000;
+ if(mime==="image/gif"&&bytes.length>=10)return widthHeight(view.getUint16(6,true),view.getUint16(8,true));
+ if(mime==="image/png"&&bytes.length>=24&&view.getUint32(12)===0x49484452)return widthHeight(view.getUint32(16),view.getUint32(20));
+ if(mime==="image/webp"&&bytes.length>=30){
+  const chunk=view.getUint32(12),u24=i=>bytes[i]|bytes[i+1]<<8|bytes[i+2]<<16;
+  if(chunk===0x56503858)return widthHeight(1+u24(24),1+u24(27));
+  if(chunk===0x5650384c&&bytes[20]===47)return widthHeight(1+(view.getUint16(21,true)&0x3fff),1+((u24(22)>>6)&0x3fff));
+  if(chunk===0x56503820&&u24(23)===0x2a019d)return widthHeight(view.getUint16(26,true)&0x3fff,view.getUint16(28,true)&0x3fff);
+ }
+ if(mime==="image/jpeg"){
+  let i=2;
+  while(i+9<bytes.length&&bytes[i++]===255){
+   while(bytes[i]===255)i++;
+   const marker=bytes[i++];
+   if(marker===0xda||marker===0xd9||i+1>=bytes.length)break;
+   const length=view.getUint16(i);
+   if(length<2||i+length>bytes.length)break;
+   if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&length>=8)
+    return widthHeight(view.getUint16(i+5),view.getUint16(i+3));
+   i+=length;
+  }
+ }
+ return false;
+}
+const REEL_MEDIA_PATH=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(jpg|png|webp|gif)$/;
+async function getReelMedia(path) {
+ if(!REEL_MEDIA_PATH.test(path))throw new Error("Ruta de adjunto no válida.");
+ const {data,error}=await db.auth.getSession(),token=data?.session?.access_token;
+ if(error||!token)throw new Error("Sesión no disponible.");
+ const response=await fetch(URL_DB+"/storage/v1/object/authenticated/"+REEL_MEDIA_BUCKET+"/"+path,{
+  headers:{Authorization:"Bearer "+token,apikey:KEY_DB},cache:"no-store",redirect:"error"
+ });
+ if(!response.ok)throw new Error("Adjunto no disponible.");
+ return response.blob();
+}
 async function checkReelMedia(file,mode){
  if(!file?.size||file.size>REEL_MEDIA_MAX)throw new Error("El archivo debe ocupar como máximo 4 MB.");
- const mime=reelMediaType(new Uint8Array(await file.slice(0,12).arrayBuffer()));
+ const bytes=new Uint8Array(await file.arrayBuffer()),mime=reelMediaType(bytes);
  if(!mime||(file.type&&file.type!==mime)||(mode==="gif"?mime!=="image/gif":mime==="image/gif"))
   throw new Error(mode==="gif"?"Selecciona un GIF válido.":"Selecciona una imagen JPG, PNG o WebP válida.");
+ if(!reelMediaDimensions(bytes,mime))throw new Error('Imagen dañada o demasiado grande (máximo 4096 píxeles por lado y 12 megapíxeles).');
  return mime;
 }
 function clearReelMediaDisplay(list){
  const screen=reelMediaDisplays.get(list);if(!screen)return;
- reelMediaDisplays.delete(list);
+ reelMediaDisplays.delete(list);screen.observer?.disconnect();
  for(const url of screen.urls)URL.revokeObjectURL(url);
 }
+function reelMediaCaption(c){return c.attachment_path&&c.content===REEL_MEDIA_ONLY?"":c.content;}
 function reelMediaMarkup(c){
  const path=c.attachment_path;
- if(typeof path!=="string"||!path.startsWith(c.user_id+"/")||!/^[-0-9a-f]{36}\/[-0-9a-f]{36}\/[-0-9a-f]{36}\.(jpg|png|webp|gif)$/.test(path))return "";
+ if(typeof path!=="string"||!path.startsWith(c.user_id+"/")||!REEL_MEDIA_PATH.test(path))return "";
  return `<button type="button" class="secondary reel-media-expand" data-reel-media-path="${esc(path)}">${path.endsWith(".gif")?"Reproducir GIF":"Ver imagen"}</button>`;
 }
 function bindReelMediaDisplay(list,valid){
+ const buttons=list.querySelectorAll("[data-reel-media-path]");if(!buttons.length)return;
  const screen={urls:new Set()};reelMediaDisplays.set(list,screen);
- for(const button of list.querySelectorAll("[data-reel-media-path]"))button.onclick=async()=>{
+ screen.observer=new MutationObserver(()=>{if(!list.isConnected)clearReelMediaDisplay(list);});
+ screen.observer.observe(document.body,{childList:true,subtree:true});
+ for(const button of buttons)button.onclick=async()=>{
   if(button.disabled)return;
   button.disabled=true;const original=button.textContent;button.textContent="Cargando…";
   try{
-   const {data,error}=await db.storage.from(REEL_MEDIA_BUCKET).download(button.dataset.reelMediaPath);
+   const data=await getReelMedia(button.dataset.reelMediaPath);
    if(!valid()||screen!==reelMediaDisplays.get(list)||!button.isConnected)return;
-   if(error||!data?.size||data.size>REEL_MEDIA_MAX)throw error||new Error("Archivo no válido");
-   const mime=reelMediaType(new Uint8Array(await data.slice(0,12).arrayBuffer()));
-   if(!mime||mime!==data.type||(!button.dataset.reelMediaPath.endsWith("."+REEL_MEDIA_TYPES[mime])))
+   if(!data?.size||data.size>REEL_MEDIA_MAX)throw new Error("Archivo no válido");
+   const bytes=new Uint8Array(await data.arrayBuffer()),mime=reelMediaType(bytes);
+   if(!mime||mime!==data.type||!reelMediaDimensions(bytes,mime)||(!button.dataset.reelMediaPath.endsWith("."+REEL_MEDIA_TYPES[mime])))
     throw new Error("Archivo no válido");
    if(!valid()||screen!==reelMediaDisplays.get(list)||!button.isConnected)return;
    const picture=document.createElement("img"),url=URL.createObjectURL(data);
@@ -4481,8 +4550,9 @@ async function uploadReelCommentAttachment(draft,uid,postId){
   if(error){
    // A previous response may have been lost. The random path is unique to
    // this draft; only recover if this exact upload exists and matches.
-   const {data:existing,error:readError}=await bucket.download(draft.path);
-   if(readError||!existing||existing.size!==draft.file.size||existing.type!==draft.mime)throw error;
+   let existing;
+   try{existing=await getReelMedia(draft.path);}catch{throw error;}
+   if(!existing||existing.size!==draft.file.size||existing.type!==draft.mime)throw error;
   }
   draft.uploaded=true;
  }
@@ -4502,30 +4572,33 @@ async function loadComments(id,{more=false}={}){
  const oldScroll=more?list.scrollTop:0;
  if(!more){clearReelMediaDisplay(list);list.innerHTML='<p class="muted">Cargando comentarios…</p>';}
  try{
-  const makeQuery=media=>{
-   let query=db.from("gyste_comments").select("id,user_id,content,created_at"+(media?",attachment_path":"")).eq("post_id",id).order("created_at",{ascending:!reel});
-   if(reel)query=query.order("id",{ascending:false}).limit(limit+1);
-   return query;
+  const read=(replies,media)=>{
+   let q=db.from("gyste_comments").select("id,user_id,content,created_at"+(replies?",parent_comment_id":"")+(media?",attachment_path":"")).eq("post_id",id).order("created_at",{ascending:!reel});
+   if(reel)q=q.order("id",{ascending:false}).limit(limit+1);
+   return q;
   };
-  let media=reel,result=await makeQuery(media);
-  if(!valid())return;
-  if(media&&["42703","PGRST204"].includes(result.error?.code)){
-   media=false;result=await makeQuery(false);
+  let replies=reel&&list.dataset.repliesUnsupported!=="true",media=list.dataset.commentMediaUnsupported!=="true",result;
+  for(let attempt=0;attempt<3;attempt++){
+   result=await read(replies,media);if(!valid())return;
+   if(!["42703","PGRST204"].includes(result.error?.code)||(!replies&&!media))break;
+   const cause=result.error?.message||"";
+   if(replies&&(!media||cause.includes("parent_comment_id"))){replies=false;list.dataset.repliesUnsupported="true";}
+   else{media=false;list.dataset.commentMediaUnsupported="true";}
   }
-  const {data,error}=result;
-  if(!valid())return;if(error)throw error;
+  if(!valid())return;
+  const {data,error}=result;if(error)throw error;
   const comments=reel?(data||[]).slice(0,limit):(data||[]);
   const ids=[...new Set(comments.map(c=>c.user_id))],map=Object.create(null);
   if(ids.length){const {data:u}=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);if(!valid())return;(u||[]).forEach(x=>map[x.user_id]=x);}
   if(!valid())return;
+  const byId=new Map(comments.map(c=>[c.id,c]));
+  const replyIdOK=id=>typeof id==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
+  const replyLabel=c=>{const p=byId.get(c.parent_comment_id);return p?"En respuesta a "+(map[p.user_id]?.display_name||"Miembro"):"En respuesta a un comentario";};
   clearReelMediaDisplay(list);
-  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(c.content)}</div>${media?reelMediaMarkup(c):""}</div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(c.content)}</div><small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
+  list.innerHTML=comments.map(c=>reel?`<article class="comment reel-comment"><span class="face" aria-hidden="true">${avatarContent(map[c.user_id])}</span><div><div class="reel-comment-meta"><strong>${esc(map[c.user_id]?.display_name||"Miembro")}</strong><small>${time(c.created_at)}</small></div><div class="reel-comment-text">${esc(media?reelMediaCaption(c):c.content)}</div>${media?reelMediaMarkup(c):""}${replies&&replyIdOK(c.parent_comment_id)?`<small class="reel-reply-label">${esc(replyLabel(c))}</small>`:replies&&replyIdOK(c.id)?`<button type="button" class="reel-reply-link" data-reel-reply-to="${esc(c.id)}" data-reel-reply-name="${esc(map[c.user_id]?.display_name||"Miembro")}">Responder</button>`:""}</div></article>`:`<div class="comment"><div class="comment-author"><span class="face">${avatarContent(map[c.user_id])}</span><b>${esc(map[c.user_id]?.display_name||"Miembro")}</b></div><div>${esc(media?reelMediaCaption(c):c.content)}</div>${media?reelMediaMarkup(c):""}<small>${time(c.created_at)}</small></div>`).join("")||'<p class="muted">Sé el primero en comentar.</p>';
+  if(media)bindReelMediaDisplay(list,valid);
   if(reel){
-   if(media){
-    const box=document.getElementById("comments-"+id);
-    enableReelMedia(box?.querySelector("[data-comment-form]"),id);
-    bindReelMediaDisplay(list,valid);
-   }
+   if(media)enableReelMedia(document.getElementById("comments-"+id)?.querySelector("[data-comment-form]"),id);
    list.dataset.reelLimit=String(limit);list.scrollTop=oldScroll;
    if((data||[]).length>limit){
     if(limit===300){const note=document.createElement("p");note.className="muted";note.textContent="Mostrando los 300 comentarios más recientes.";list.append(note);}
@@ -4549,17 +4622,19 @@ async function sendComment(e){
  commentSendLocks.add(key);button.disabled=true;input.disabled=true;button.textContent="Enviando…";if(status)status.textContent="";
  if(state){state.busy=true;state.render();}
  try{
+  const replyTo=form.dataset.replyTo||"";
+  if(replyTo&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(replyTo))throw Error("Referencia de comentario inválida");
   const media=draft?await uploadReelCommentAttachment(draft,uid,id):{};
-  if(!active())return;
+  if(!active()){if(draft?.uploaded&&!draft.unknown&&me?.id===uid)void db.storage.from(REEL_MEDIA_BUCKET).remove([draft.path]).catch(()=>{});return;}
   if(draft)draft.unknown=true;
-  const {error}=await db.from("gyste_comments").insert({post_id:id,user_id:uid,content,...media});
-  if(error)throw error;if(!active())return;
+  const {error}=await db.from("gyste_comments").insert({post_id:id,user_id:uid,content:content||(draft?REEL_MEDIA_ONLY:""),...(replyTo?{parent_comment_id:replyTo}:{}),...media});
+  if(error){if(draft&&/^[0-9A-Z]{5}$/.test(error.code||"")&&error.code!=="23505")draft.unknown=false;throw error;}if(!active())return;
   if(state){state.draft=null;state.render();}
-  input.value="";if(status)status.textContent="Comentario publicado.";await loadComments(id);
+  input.value="";delete form.dataset.replyTo;form.dispatchEvent(new Event("gyste-reel-reply-sent"));if(status)status.textContent="Comentario publicado.";await loadComments(id);
  }catch{
   const confirmed=draft?.unknown&&await confirmReelCommentAttachment(draft,uid,id);
   if(confirmed&&active()){
-   state.draft=null;state.render();input.value="";
+   state.draft=null;state.render();input.value="";delete form.dataset.replyTo;form.dispatchEvent(new Event("gyste-reel-reply-sent"));
    if(status)status.textContent="Comentario publicado.";
    await loadComments(id);
   }else if(active()&&status){

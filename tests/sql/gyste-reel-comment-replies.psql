@@ -1,0 +1,60 @@
+\set ON_ERROR_STOP on
+-- Run only against a fresh, disposable database with this exact name.
+select current_database()='gyste_reels_reply_fixture' as fixture_db \gset
+\if :fixture_db
+\else
+\echo 'Choose the fresh disposable database gyste_reels_reply_fixture'
+\quit
+\endif
+create role authenticated nologin;
+create role anon nologin;
+create table public.gyste_comments (
+ id uuid primary key default gen_random_uuid(), post_id uuid not null,
+ user_id uuid not null, content text not null
+);
+alter table public.gyste_comments enable row level security;
+grant select,insert,delete on public.gyste_comments to authenticated;
+create policy comments_visible_fixture on public.gyste_comments for select to authenticated using (true);
+create policy comments_hidden_fixture on public.gyste_comments as restrictive for select to authenticated using (content <> 'blocked parent');
+create policy comments_insert_fixture on public.gyste_comments for insert to authenticated
+with check (user_id=current_setting('gyste_fixture.uid')::uuid);
+create policy comments_delete_fixture on public.gyste_comments for delete to authenticated
+using (user_id=current_setting('gyste_fixture.uid')::uuid);
+\ir ../../ops/gyste-reel-comment-replies.sql
+insert into public.gyste_comments(id,post_id,user_id,content) values
+ ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000201','public parent'),
+ ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000102','00000000-0000-4000-8000-000000000201','different reel'),
+ ('00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000202','blocked parent');
+set role authenticated;
+set gyste_fixture.uid='00000000-0000-4000-8000-000000000202';
+insert into public.gyste_comments(id,post_id,user_id,content,parent_comment_id) values
+ ('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000202','reply','00000000-0000-4000-8000-000000000001');
+do $$
+declare parent uuid;
+begin
+ for parent in select unnest(array['00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004']::uuid[]) loop
+  begin
+   insert into public.gyste_comments(post_id,user_id,content,parent_comment_id)
+   values ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000202','invalid',parent);
+   raise exception 'Unexpected reply accepted';
+  exception when check_violation then null;
+  end;
+ end loop;
+ begin
+  insert into public.gyste_comments(post_id,user_id,content,parent_comment_id)
+  values ('00000000-0000-4000-8000-000000000101','00000000-0000-4000-8000-000000000201','wrong user','00000000-0000-4000-8000-000000000001');
+  raise exception 'Other account forged a reply';
+ exception when insufficient_privilege then null;
+ end;
+end;
+$$;
+set gyste_fixture.uid='00000000-0000-4000-8000-000000000201';
+delete from public.gyste_comments where id='00000000-0000-4000-8000-000000000001';
+reset role;
+do $$
+begin
+ if not exists (
+  select 1 from public.gyste_comments where id='00000000-0000-4000-8000-000000000004' and parent_comment_id is null
+ ) then raise exception 'Reply not preserved after parent deletion'; end if;
+end;
+$$;
