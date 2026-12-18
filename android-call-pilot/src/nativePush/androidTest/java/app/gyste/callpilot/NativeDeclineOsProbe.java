@@ -143,6 +143,51 @@ public final class NativeDeclineOsProbe extends Instrumentation {
         }
     }
 
+    private void verifyLockedNativePresentation(Context app, NotificationManager notices) throws java.io.IOException {
+        PowerManager power = app.getSystemService(PowerManager.class);
+        KeyguardManager keyguard = app.getSystemService(KeyguardManager.class);
+        var ui = getUiAutomation();
+        var sleep = ui.executeShellCommand("input keyevent KEYCODE_SLEEP");
+        try (var reply = new ParcelFileDescriptor.AutoCloseInputStream(sleep)) {
+            while (reply.read() != -1) { /* wait for input to finish */ }
+        }
+        long wait = SystemClock.elapsedRealtime() + 5000;
+        while ((power.isInteractive() || !keyguard.isDeviceLocked()) && SystemClock.elapsedRealtime() < wait) {
+            SystemClock.sleep(80);
+        }
+        must(!power.isInteractive() && keyguard.isDeviceLocked(), "fixture did not lock for native presentation");
+        UUID id = UUID.randomUUID(), recipient = UUID.randomUUID();
+        try {
+            NativeIncomingAlert.show(app, new IncomingCallReceiver.Alert(id, false, Instant.now().plusSeconds(24)),
+                    recipient, null);
+            waitFor(notices, id, true);
+            must(find(notices, id).getNotification().fullScreenIntent != null, "native notification lacks full-screen route");
+            wait = SystemClock.elapsedRealtime() + 10_000;
+            boolean clicked = false;
+            while (!clicked && SystemClock.elapsedRealtime() < wait) {
+                var root = ui.getRootInActiveWindow();
+                if (root != null && app.getPackageName().equals(String.valueOf(root.getPackageName()))
+                        && !root.findAccessibilityNodeInfosByText("La llamada no se abre hasta que tú lo decidas.").isEmpty()) {
+                    must(power.isInteractive() && keyguard.isDeviceLocked(), "native presentation did not stay securely locked");
+                    must(!root.findAccessibilityNodeInfosByText("Abrir llamada").isEmpty(), "explicit open action absent");
+                    for (var node : root.findAccessibilityNodeInfosByText("Silenciar")) {
+                        if (node.getText() != null && "Silenciar".equalsIgnoreCase(node.getText().toString())
+                                && node.isVisibleToUser() && node.isClickable() && node.isEnabled()) {
+                            clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            if (clicked) break;
+                        }
+                    }
+                }
+                if (!clicked) SystemClock.sleep(120);
+            }
+            must(clicked, "native lock screen did not show a usable Silenciar action");
+            waitFor(notices, id, false);
+            must(keyguard.isDeviceLocked(), "silencing must not unlock a secure Android device");
+        } finally {
+            NativeIncomingAlert.cancel(app, id);
+        }
+    }
+
     private static boolean hasLocalNotice(NotificationManager notices, String id) {
         for (var n : notices.getActiveNotifications()) {
             if (n.getId() == 1 && id.equals(n.getTag())) return true;
@@ -200,10 +245,14 @@ public final class NativeDeclineOsProbe extends Instrumentation {
             verifyLockedButton(app, notices, "Aceptar", CallAlert.ACCEPT);
             SystemClock.sleep(2200); // Some System UI builds rate-limit consecutive full-screen launches.
             verifyLockedButton(app, notices, "Rechazar", CallAlert.DECLINE);
+            SystemClock.sleep(3000);
+            verifyLockedNativePresentation(app, notices);
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE PASS: display asleep; active notifications used r140; "
                     + "synthetic failure preserved both; verified rejection, acceptance and cancellation removed only the target, "
                     + "including a receiver with no previous state. Both local UI buttons were clicked while securely locked "
-                    + "and removed their notifications without unlocking. No FCM, call media or acoustic verification.\n");
+                    + "and removed their notifications without unlocking. Verified native notification opened "
+                    + "its passive locked screen, where Silenciar removed its exact notification without unlocking. "
+                    + "No FCM, call media or acoustic verification.\n");
             finish(Activity.RESULT_OK, report);
         } catch (Throwable failure) {
             report.putString("stream", "\nGYSTE_NATIVE_DECLINE_OS_PROBE FAIL: " + failure + "\n");

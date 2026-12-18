@@ -15,6 +15,8 @@
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
         <activity android:name=".NativeOpenCallActivity" android:exported="false" />
+        <activity android:name=".NativeIncomingScreen" android:exported="false"
+            android:showWhenLocked="true" android:turnScreenOn="true" android:excludeFromRecents="true" />
         <receiver android:name=".NativeSilenceReceiver" android:exported="false" />
     </application>
 </manifest>
