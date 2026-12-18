@@ -630,6 +630,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .gyste-home-inbox{position:relative;display:flex;align-items:center;gap:7px;min-height:44px;background:#1a3e50;border:1px solid #47707f;color:#eafafb;border-radius:12px;padding:7px 9px;text-align:left;font-size:12px;line-height:1.12;flex:none}
 .gyste-home-inbox .gyste-icon{width:20px;height:20px;color:#a6f1dc}.gyste-home-inbox small{display:block;color:#a8cdd0;font-size:10px;margin-top:3px}
 .gyste-home-inbox .unread-count{position:absolute;top:-7px;right:-5px}
+.gyste-home-stories{padding:10px 12px}.gyste-home-stories h2,.home-suggestions h2{margin:0;font-size:17px}
+#home-story-rail{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 8px;overscroll-behavior-inline:contain;scrollbar-width:thin}
+#home-story-rail>button{flex:0 0 96px;height:132px;position:relative;overflow:hidden;padding:0;scroll-snap-align:start;border-radius:14px;isolation:isolate;text-align:left;background:linear-gradient(155deg,#204657,#11253d);color:#fff}
+#home-story-create{height:132px;display:grid;place-content:center;justify-items:center;gap:5px;text-align:center;padding:5px;font-size:12px}
+#home-story-create .face{width:37px;height:37px}#home-story-create span:nth-child(2){font-size:20px;line-height:1;color:#9be9dc}
+#home-story-rail:has(> :only-child) #home-story-create{height:44px;display:flex;align-items:center}
+.gyste-home-stories [role=status],.home-suggestions [role=status]{font-size:12px;margin:2px 0}
+.gyste-home-stories [role=status]:empty,.home-suggestions [role=status]:empty{display:none}
+.home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(108px,25%);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
+.home-suggestion-rail:empty{display:none}
+.home-suggestion-card{min-height:84px;display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;padding:7px;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:12px;scroll-snap-align:start;font-size:12px}
+.home-suggestion-card .face{width:40px;height:40px}.home-suggestion-card strong{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-suggestions .text-link,.gyste-home-stories .text-link{min-height:44px}
+.home-launch [data-tab=reels]{border-color:#447c77;background:#163b43;color:#c1fbec;font-weight:800}
 .gyste-demo-disclosure>summary{cursor:pointer;color:var(--mint);padding:4px 0;font-weight:700}
 #home-story-rail:has(> :only-child) #home-story-create{flex:0 1 auto!important;min-height:44px!important;flex-direction:row!important;padding:7px 12px}
 #home-story-rail:has(> :only-child) #home-story-create .face{width:26px;height:26px;font-size:12px}
@@ -907,6 +921,7 @@ function revealOwnAdmin(client,button,uid,isCurrent){
  }catch{return false;}})();
 }
 function shell(content){
+ homeSuggestionObserver?.disconnect();homeSuggestionObserver=null;
  reelCommentView?.cleanup?.();reelCommentView=null;
  gysteCallPark();
  applyAssist(me?.id);
@@ -3521,7 +3536,49 @@ function groupActiveStories(items,uid,now=Date.now()){
  for(const story of items||[]){if(!story?.id||!story.user_id||!(Date.parse(story.expires_at)>now))continue;if(story.audience==="only_me"&&story.user_id!==uid)continue;const list=groups.get(story.user_id)||[];list.push(story);groups.set(story.user_id,list);}
  return [...groups.entries()].map(([author,stories])=>({author,stories:stories.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))})).sort((a,b)=>Number(b.author===uid)-Number(a.author===uid)||Date.parse(b.stories[0].created_at)-Date.parse(a.stories[0].created_at));
 }
-function homeStoriesHTML(){return '<section class="panel" aria-label="Historias de 24 horas"><div class="section-heading"><h2>Historias</h2><button class="text-link" data-tab="stories">Ver todas</button></div><div id="home-story-rail" style="display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:3px 1px 9px" aria-label="Historias de usuarios"><button type="button" class="secondary" id="home-story-create" style="flex:0 0 112px;min-height:168px;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px"><span class="face lg">'+avatarContent(me)+'</span><span style="font-size:28px;line-height:1">＋</span><strong>Crear historia</strong></button></div><p id="home-story-status" class="muted" role="status" style="font-size:12px;margin:0">Cargando historias…</p></section>'}
+function homeStoriesHTML(){return '<section class="panel gyste-home-stories" aria-label="Historias de 24 horas"><div class="section-heading"><h2>Historias</h2><button class="text-link" data-tab="stories">Ver todas</button></div><div id="home-story-rail" aria-label="Historias de usuarios"><button type="button" class="secondary" id="home-story-create"><span class="face lg">'+avatarContent(me)+'</span><span aria-hidden="true">＋</span><strong>Crear historia</strong></button></div><p id="home-story-status" class="muted" role="status">Cargando historias…</p></section>'}
+function homeSuggestionsHTML(){return '<section class="panel home-suggestions" id="gyste-home-suggestions" aria-label="Personas que quizá conozcas"><div class="section-heading"><h2>Personas que quizá conozcas</h2><button class="text-link" type="button" data-tab="explore" aria-label="Explorar más personas">Ver más</button></div><p class="muted" role="status">Basadas en tus conexiones.</p><div class="home-suggestion-rail" aria-label="Sugerencias de perfiles"></div><button class="secondary" type="button" data-home-suggest-retry hidden>Reintentar</button></section>'}
+var homeSuggestionObserver=null;
+function prepareHomeSuggestions(valid){
+ const panel=document.getElementById("gyste-home-suggestions"),uid=me?.id;
+ if(!panel||!uid)return;
+ const list=panel.querySelector(".home-suggestion-rail"),status=panel.querySelector("[role=status]"),retry=panel.querySelector("[data-home-suggest-retry]");
+ const active=()=>valid()&&panel.isConnected&&me?.id===uid&&session?.user?.id===uid;
+ let busy=false;
+ async function load(){
+  if(!active()||busy)return;
+  busy=true;retry.hidden=true;status.textContent="Buscando personas…";
+  try{
+   const {loadSuggestions}=await import("/gyste-sugerencias-v01.mjs");
+   if(!active())return;
+   const result=await loadSuggestions(db,uid,{limit:6});
+   if(!active())return;
+   // Reuse visibility and block checks from Explorar. If either direction of
+   // blocking could not be read, do not promote those profiles in Inicio.
+   if(!result.receivedBlocksAvailable)throw Error("blocks");
+   const people=result.profiles.filter(p=>p.user_id!==uid&&!following.has(p.user_id));
+   const cards=document.createDocumentFragment();
+   for(const p of people){
+    const button=document.createElement("button"),face=document.createElement("span"),name=document.createElement("strong");
+    button.type="button";button.className="home-suggestion-card";
+    const label=p.display_name||p.username||"Miembro";
+    button.setAttribute("aria-label","Ver perfil de "+label);
+    face.className="face";face.setAttribute("aria-hidden","true");face.innerHTML=avatarContent(p);
+    name.textContent=label;button.append(face,name);
+    button.onclick=()=>{if(active())openMemberProfile(p.user_id);};cards.append(button);
+   }
+   list.replaceChildren(cards);
+   status.textContent=people.length?"Basadas en las personas que sigues.":"Aún no hay sugerencias a partir de tus conexiones.";
+  }catch{if(active()){status.textContent="No se pudieron cargar las sugerencias.";retry.hidden=false;}}
+  finally{busy=false;}
+ }
+ retry.onclick=load;
+ if(typeof IntersectionObserver!=="function"){void load();return;}
+ const observer=new IntersectionObserver(entries=>{
+  if(!active()||entries.some(e=>e.isIntersecting)){observer.disconnect();if(homeSuggestionObserver===observer)homeSuggestionObserver=null;if(active())void load();}
+ },{rootMargin:"80px 0px"});
+ homeSuggestionObserver=observer;observer.observe(panel);
+}
 async function loadHomeStories(valid){
  const uid=me?.id,rail=document.getElementById("home-story-rail"),status=document.getElementById("home-story-status"),create=document.getElementById("home-story-create");
  if(!uid||!rail||!status||!create)return;
@@ -3541,12 +3598,12 @@ async function loadHomeStories(valid){
  if(!active())return;
  for(const g of groups){
  const st=g.stories[0],person=profiles.get(g.author)||(g.author===uid?me:null);
- const button=document.createElement("button");button.type="button";button.className="secondary";button.style.cssText="flex:0 0 112px;height:168px;position:relative;overflow:hidden;padding:0;scroll-snap-align:start;border-radius:12px;isolation:isolate;text-align:left;background:var(--panel);color:var(--txt)";
+ const button=document.createElement("button");button.type="button";button.className="secondary";
  const name=g.author===uid?"Tu historia":person?.display_name||"Miembro";
  button.setAttribute("aria-label","Ver "+name+(g.stories.length>1?", "+g.stories.length+" historias":""));
  const imageURL=urls.get(st.media_path);if(imageURL){const img=document.createElement("img");img.src=imageURL;img.alt="";img.loading="lazy";img.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1";img.onerror=()=>img.remove();button.append(img);}
- const face=document.createElement("span");face.className="face";face.style.cssText="position:absolute;top:8px;left:8px;border:2px solid #34c5b3;width:34px;height:34px";face.innerHTML=avatarContent(person||{});button.append(face);
- const preview=document.createElement("span");preview.style.cssText="position:absolute;inset:46px 8px 40px;display:grid;place-items:center;overflow:hidden;font-size:13px;text-align:center;overflow-wrap:anywhere";
+ const face=document.createElement("span");face.className="face";face.style.cssText="position:absolute;top:7px;left:7px;border:2px solid #89e8d8;width:30px;height:30px";face.innerHTML=avatarContent(person||{});button.append(face);
+ const preview=document.createElement("span");preview.style.cssText="position:absolute;inset:40px 6px 29px;display:grid;place-items:center;overflow:hidden;font-size:13px;text-align:center;overflow-wrap:anywhere";
  if(st.media_type?.startsWith("video/")){preview.textContent="▶ Vídeo";preview.style.fontSize="20px";}else if(!imageURL){preview.textContent=st.content?.slice(0,85)||"Historia";}button.append(preview);
  const label=document.createElement("span");label.style.cssText="position:absolute;bottom:0;left:0;right:0;padding:16px 8px 8px;background:linear-gradient(transparent,rgba(0,0,0,.92));color:#fff;font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";label.textContent=name+(g.stories.length>1?" · "+g.stories.length:"");button.append(label);
  button.onclick=()=>{if(!active())return;const latest=g.stories.find(x=>Date.parse(x.expires_at)>Date.now());if(!latest){button.remove();return;}goTab("stories",latest.id);};rail.append(button);
@@ -3699,14 +3756,13 @@ shell(`
 ${contentFirst?`<section class="gyste-home-heading" aria-label="Inicio de GYSTE"><div><p class="gyste-home-eyebrow">TU RED, A TU RITMO</p><h1>Inicio</h1><p class="gyste-home-sub">Comparte, descubre y mantén el contacto.</p></div><button type="button" class="gyste-home-inbox" data-tab="messages">${gysteIcon("messages")}<span>Mensajes<small>Ver quién te escribió</small></span>${unreadBadge("messages")}</button></section>`:""}
 ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?homeCircleHTML():""}
-${general&&page===0&&homeFilter==="all"?'<div id="gyste-creations-showcase"></div>':""}
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
-<div id="feed">${communityCards[0]||""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
+<div id="feed">${communityCards[0]||""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
@@ -3731,7 +3787,7 @@ bindPostComposer();
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
- if(contentFirst){void loadHomeStories(valid);void loadHomeCircle(valid);}
+ if(contentFirst){void loadHomeStories(valid);void loadHomeCircle(valid);prepareHomeSuggestions(valid);}
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);
