@@ -28,7 +28,8 @@ test("reuses bounded suggestions only when near view; real profile buttons omit 
  const x=fixture();x.visible(false);assert.equal(x.calls.length,0);assert.equal(x.disconnected,false);
  x.visible();await wait();assert.deepEqual(x.calls,[["me",{limit:6}]]);
  assert.equal(x.disconnected,true);assert.equal(x.list.children.length,1);
- const card=x.list.children[0];assert.equal(card.children[1].textContent,"<Nombre>");card.onclick();assert.deepEqual(x.opened,["new"]);
+ const card=x.list.children[0],copy=card.children.find(node=>node.className==="home-suggestion-copy");
+ assert.equal(copy?.children[0]?.textContent,"<Nombre>");assert.equal(card.attributes["aria-label"],"Ver perfil de <Nombre>");card.onclick();assert.deepEqual(x.opened,["new"]);
  x.navigate();card.onclick();assert.deepEqual(x.opened,["new"]);
 });
 test("no cards when block lookup fails; explicit retry only",async()=>{
