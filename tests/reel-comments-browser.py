@@ -82,6 +82,16 @@ with sync_playwright() as pw:
   page.wait_for_function('document.querySelector("#reelvideo").currentTime > '+str(before[0]+0.18))
   assert page.locator('#reelvideo').evaluate('(v)=>v===window.savedReel && !v.paused && v.offsetHeight<'+str(before[1]))
   page.locator('[data-reel-comment-list] .comment').last.wait_for()
+  geometry=page.evaluate("""()=>{const v=document.querySelector('#reelvideo'),d=document.querySelector('.reel-comments-view'),s=document.querySelector('.reel-comments-sheet'),l=document.querySelector('[data-reel-comment-list]'),f=document.querySelector('.reel-comments-sheet .commentform');const r=e=>e.getBoundingClientRect();return {top:r(v).top,videoBottom:r(v).bottom,videoWidth:r(v).width,dialogWidth:r(d).width,sheetTop:r(s).top,composerBottom:r(f).bottom,dialogBottom:r(d).bottom,scroll:l.scrollHeight>l.clientHeight,overflow:d.scrollWidth>d.clientWidth,rounded:parseFloat(getComputedStyle(v).borderRadius),sheetRounded:parseFloat(getComputedStyle(s).borderTopLeftRadius),emoji:document.querySelectorAll('.reel-comment-emojis button').length};}""")
+  assert 0<geometry["videoWidth"]<geometry["dialogWidth"] and geometry["videoBottom"]<=geometry["sheetTop"],geometry
+  assert geometry["rounded"]>=16 and geometry["sheetRounded"]>=24 and geometry["emoji"]==8,geometry
+  assert geometry["composerBottom"]<=geometry["dialogBottom"]+1 and geometry["scroll"] and not geometry["overflow"],geometry
+  listbox=page.locator('[data-reel-comment-list]')
+  listbox.evaluate('(el)=>el.scrollTop=120')
+  assert listbox.evaluate('(el)=>el.scrollTop')>0
+  if width==390 and environ.get('GYSTE_REEL_SCREENSHOT'):
+   listbox.evaluate('(el)=>el.scrollTop=0')
+   page.screenshot(path=environ['GYSTE_REEL_SCREENSHOT'],animations='disabled')
   assert page.locator('[data-reel-comment-list] .comment').count()==20
   page.get_by_role('button',name='Ver comentarios anteriores').click()
   page.wait_for_function('document.querySelectorAll("[data-reel-comment-list] .comment").length === 40')
