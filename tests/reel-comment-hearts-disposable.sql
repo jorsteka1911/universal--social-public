@@ -49,6 +49,33 @@ begin
  if r.hearts<>1 or r.liked then raise exception 'Third party removed heart'; end if;
  select * into strict r from public.gyste_reel_comment_heart_set(c,true);
  if r.hearts<>2 or not r.liked then raise exception 'Adding a second account failed'; end if;
+ select * into strict r from public.gyste_reel_comment_heart_set(c,false);
+ if r.hearts<>1 or r.liked then raise exception 'Own heart was not deactivated'; end if;
+ select * into strict r from public.gyste_reel_comment_heart_set(c,false);
+ if r.hearts<>1 or r.liked then raise exception 'Deactivation not idempotent'; end if;
+ if not exists(select 1 from public.gyste_reel_comment_hearts h where h.comment_id=c and h.user_id=auth.uid() and not h.active)
+ then raise exception 'Inactive row was physically removed or hidden from owner'; end if;
+ begin
+   update public.gyste_reel_comment_hearts h set user_id='00000000-0000-0000-0000-000000000001' where h.comment_id=c and h.user_id=auth.uid();
+   raise exception 'Actor column writable';
+ exception when insufficient_privilege then null; end;
+end$$;
+set "request.jwt.claim.sub"='00000000-0000-0000-0000-000000000002';
+do $$
+declare c uuid:='20000000-0000-0000-0000-000000000001'; r record;
+begin
+ if exists(select 1 from public.gyste_reel_comment_hearts h where h.comment_id=c and not h.active) then raise exception 'Inactive heart leaked to third party'; end if;
+ update public.gyste_reel_comment_hearts h set active=false where h.comment_id=c and h.user_id <> auth.uid();
+ select * into strict r from public.gyste_reel_comment_heart_state(array[c]);
+ if r.hearts<>1 or not r.liked then raise exception 'Third party altered a heart'; end if;
+end$$;
+set "request.jwt.claim.sub"='00000000-0000-0000-0000-000000000003';
+do $$
+declare c uuid:='20000000-0000-0000-0000-000000000001'; r record;
+begin
+ select * into strict r from public.gyste_reel_comment_heart_set(c,true);
+ if r.hearts<>2 or not r.liked then raise exception 'Reactivation failed'; end if;
+ if (select count(*) from public.gyste_reel_comment_hearts h where h.comment_id=c and h.user_id=auth.uid())<>1 then raise exception 'Reactivation created another row'; end if;
 end$$;
 reset role;
 insert into public.gyste_blocks values ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003');

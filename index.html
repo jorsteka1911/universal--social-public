@@ -674,10 +674,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 #home-story-rail:has(> :only-child) #home-story-create{height:44px;display:flex;align-items:center}
 .gyste-home-stories [role=status],.home-suggestions [role=status]{font-size:12px;margin:2px 0}
 .gyste-home-stories [role=status]:empty,.home-suggestions [role=status]:empty{display:none}
-.home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(108px,25%);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
+.home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(128px,38%,162px);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
 .home-suggestion-rail:empty{display:none}
-.home-suggestion-card{min-height:84px;display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;padding:7px;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:12px;scroll-snap-align:start;font-size:12px}
-.home-suggestion-card .face{width:40px;height:40px}.home-suggestion-card strong{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-suggestion-card{display:grid;grid-template-rows:auto 1fr;min-width:0;padding:0;overflow:hidden;text-align:left;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:14px;scroll-snap-align:start;font-size:14px}
+.home-suggestion-card:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.home-suggestion-card .home-suggestion-photo{position:relative;width:100%;height:auto;aspect-ratio:4/3;min-width:0;border-radius:0;color:#e5fff7;background:radial-gradient(ellipse at top left,#285769,#162c43);font-size:30px}
+.home-suggestion-card .home-suggestion-copy{min-width:0;display:grid;align-content:start;gap:4px;padding:8px 9px}
+.home-suggestion-card strong{min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.home-suggestion-card small{color:var(--mint);font-size:12px;font-weight:600}
 .home-suggestions .text-link,.gyste-home-stories .text-link{min-height:44px}
 .home-launch [data-tab=reels]{border-color:#447c77;background:#163b43;color:#c1fbec;font-weight:800}
 .gyste-demo-disclosure>summary{cursor:pointer;color:var(--mint);padding:4px 0;font-weight:700}
@@ -3656,12 +3660,13 @@ function prepareHomeSuggestions(valid){
    const people=result.profiles.filter(p=>p.user_id!==uid&&!following.has(p.user_id));
    const cards=document.createDocumentFragment();
    for(const p of people){
-    const button=document.createElement("button"),face=document.createElement("span"),name=document.createElement("strong");
+    const button=document.createElement("button"),face=document.createElement("span"),copy=document.createElement("span"),name=document.createElement("strong"),view=document.createElement("small");
     button.type="button";button.className="home-suggestion-card";
     const label=p.display_name||p.username||"Miembro";
     button.setAttribute("aria-label","Ver perfil de "+label);
-    face.className="face";face.setAttribute("aria-hidden","true");face.innerHTML=avatarContent(p);
-    name.textContent=label;button.append(face,name);
+    face.className="face home-suggestion-photo";face.setAttribute("aria-hidden","true");face.innerHTML=avatarContent({display_name:label,avatar_url:p.avatar_url});
+    copy.className="home-suggestion-copy";name.textContent=label;view.textContent="Ver perfil ›";
+    copy.append(name,view);button.append(face,copy);
     button.onclick=()=>{if(active())openMemberProfile(p.user_id);};cards.append(button);
    }
    list.replaceChildren(cards);

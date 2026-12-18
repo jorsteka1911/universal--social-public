@@ -1,31 +1,35 @@
--- Apply only after disposable integration checks. Keep this additive schema
--- on UI rollback; never remove reactions just to hide a control.
+-- First deployment only. Fresh names are deliberate: any collision rolls
+-- back this transaction rather than changing an existing object.
 begin;
-create table if not exists public.gyste_reel_comment_hearts (
-  comment_id uuid not null references public.gyste_comments(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
+create table public.gyste_reel_comment_hearts (
+  comment_id uuid not null,
+  user_id uuid not null,
+  active boolean not null default true,
   primary key (comment_id,user_id)
 );
-create index if not exists gyste_reel_comment_hearts_user_idx on public.gyste_reel_comment_hearts(user_id);
+-- IDs are validated by RLS at write time. Do not put foreign-key deletion
+-- hooks on existing comments or accounts. Orphans are inaccessible under RLS
+-- and cannot prevent the app from removing a comment/account as before.
 alter table public.gyste_reel_comment_hearts enable row level security;
 revoke all on public.gyste_reel_comment_hearts from public, anon, authenticated;
-grant select,insert,delete on public.gyste_reel_comment_hearts to authenticated;
-drop policy if exists heart_visible on public.gyste_reel_comment_hearts;
+grant select on public.gyste_reel_comment_hearts to authenticated;
+grant insert (comment_id,user_id), update (active) on public.gyste_reel_comment_hearts to authenticated;
 create policy heart_visible on public.gyste_reel_comment_hearts for select to authenticated
-using (gyste_private.can_contact(user_id) and exists (
+using ((user_id = (select auth.uid()) or (active and gyste_private.can_contact(user_id))) and exists (
   select 1 from public.gyste_comments c where c.id = comment_id
 ));
-drop policy if exists heart_insert_own on public.gyste_reel_comment_hearts;
 create policy heart_insert_own on public.gyste_reel_comment_hearts for insert to authenticated
+with check (user_id = (select auth.uid()) and active and exists (
+  select 1 from public.gyste_comments c where c.id = comment_id
+));
+create policy heart_update_own on public.gyste_reel_comment_hearts for update to authenticated
+using (user_id = (select auth.uid()) and exists (
+  select 1 from public.gyste_comments c where c.id = comment_id
+))
 with check (user_id = (select auth.uid()) and exists (
   select 1 from public.gyste_comments c where c.id = comment_id
 ));
-drop policy if exists heart_delete_own on public.gyste_reel_comment_hearts;
-create policy heart_delete_own on public.gyste_reel_comment_hearts for delete to authenticated
-using (user_id = (select auth.uid()) and exists (
-  select 1 from public.gyste_comments c where c.id = comment_id
-));
-create or replace function public.gyste_reel_comment_heart_state(p_comment_ids uuid[])
+create function public.gyste_reel_comment_heart_state(p_comment_ids uuid[])
 returns table(comment_id uuid, hearts integer, liked boolean)
 language plpgsql stable security invoker set search_path = ''
 as $func$
@@ -35,12 +39,12 @@ begin
   return query
     select c.id, count(h.user_id)::integer, coalesce(bool_or(h.user_id = auth.uid()), false)
     from public.gyste_comments c
-    left join public.gyste_reel_comment_hearts h on h.comment_id = c.id
+    left join public.gyste_reel_comment_hearts h on h.comment_id = c.id and h.active
     where c.id = any(p_comment_ids)
     group by c.id;
 end;
 $func$;
-create or replace function public.gyste_reel_comment_heart_set(p_comment_id uuid, p_liked boolean)
+create function public.gyste_reel_comment_heart_set(p_comment_id uuid, p_liked boolean)
 returns table(comment_id uuid, hearts integer, liked boolean)
 language plpgsql volatile security invoker set search_path = ''
 as $func$
@@ -50,9 +54,12 @@ begin
     then raise insufficient_privilege; end if;
   if p_liked is null then raise exception 'Missing desired state' using errcode = '22023'; end if;
   if p_liked then
-    insert into public.gyste_reel_comment_hearts values (p_comment_id,v_uid) on conflict do nothing;
+    -- Named constraint avoids ambiguity with the output column comment_id.
+    insert into public.gyste_reel_comment_hearts as h (comment_id,user_id) values (p_comment_id,v_uid)
+      on conflict on constraint gyste_reel_comment_hearts_pkey do update set active=true where not h.active;
   else
-    delete from public.gyste_reel_comment_hearts h where h.comment_id=p_comment_id and h.user_id=v_uid;
+    update public.gyste_reel_comment_hearts h set active=false
+    where h.comment_id=p_comment_id and h.user_id=v_uid and h.active;
   end if;
   return query select * from public.gyste_reel_comment_heart_state(array[p_comment_id]);
 end;
