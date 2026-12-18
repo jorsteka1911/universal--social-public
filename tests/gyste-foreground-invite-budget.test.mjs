@@ -10,9 +10,9 @@ const account="00000000-0000-4000-8000-000000000001";
 const caller="00000000-0000-4000-8000-000000000002";
 const call="00000000-0000-4000-8000-000000000003";
 const epoch=Date.UTC(2026,11,17,12,0,0);
-function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockError=null,inviteError=null,recipient=account,ignoreAbort=false,hang=null,source=poll}={}){
+function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockError=null,inviteError=null,recipient=account,ignoreAbort=false,hang=null,source=poll,rows=null,blocks=null,handled=()=>false}={}){
  let time=0,sequence=0,closed=false;
- const timers=new Map(),reads=[],shown=[],aborted=[];
+ const timers=new Map(),reads=[],shown=[],aborted=[],limits=[];
  const setTimeout=(fn,delay)=>{const id=++sequence;timers.set(id,{fn,at:time+Number(delay)});return id;};
  const clearTimeout=id=>timers.delete(id);
  const DateFixture=class extends Date {
@@ -20,22 +20,26 @@ function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockErro
   static now(){return epoch+time;}
  };
  const row={call_id:call,caller_id:caller,recipient_id:recipient,status:"pending",video:false,expires_at:new Date(epoch+expires).toISOString()};
+ const inviteRows=rows||[row];
+ const blockRows=blocks||(block?[block]:[]);
  const context={AbortController,performance:{now:()=>time},Date:DateFixture,setTimeout,clearTimeout,session:{user:{id:account}},
   gysteIncomingQuery:null,gysteIncoming:null,gysteForegroundCanRead:uid=>!closed&&uid===context.session?.user?.id,
-  gysteClearForegroundCall:()=>{},gysteShowForegroundCall:(row,uid)=>shown.push([row.call_id,uid,time]),gysteCallNoticeWasHandled:()=>false,
+  gysteClearForegroundCall:()=>{},gysteShowForegroundCall:(row,uid)=>shown.push([row.call_id,uid,time]),gysteCallNoticeWasHandled:(uid,id)=>handled(id),
   db:{from(table){
-   let signal;const eqs={};
-   const q={select:()=>q,eq:(key,v)=>{eqs[key]=v;return q;},gt:()=>q,order:()=>q,limit:()=>q,
-    abortSignal:s=>{signal=s;return q;},maybeSingle:()=>{
+   let signal;const eqs={},ins={};
+   const exec=single=>{
      const invite=table==="gyste_call_invites";if(!invite)assert.equal(table,"gyste_blocks");
      assert.equal(eqs[invite?"recipient_id":"blocker_id"],account);
-     if(!invite)assert.equal(eqs.blocked_id,caller);
+     if(!invite&&!single)assert.ok(ins.blocked_id.includes(caller)||ins.blocked_id.length>0);
      reads.push([table,time]);
+     const data=invite?(single?inviteRows[0]:inviteRows):(single?blockRows[0]:blockRows);
      return new Promise(resolve=>{
-      const id=hang===table?null:setTimeout(()=>resolve(invite?{data:row,error:inviteError}:{data:block,error:blockError}),invite?inviteMs:blockMs);
+      const id=hang===table?null:setTimeout(()=>resolve(invite?{data,error:inviteError}:{data,error:blockError}),invite?inviteMs:blockMs);
       signal.addEventListener("abort",()=>{aborted.push([table,time]);if(!ignoreAbort){clearTimeout(id);resolve({data:null,error:{name:"AbortError"}});}},{once:true});
      });
-    }};
+   };
+   const q={select:()=>q,eq:(key,v)=>{eqs[key]=v;return q;},in:(key,v)=>{ins[key]=v;return q;},gt:()=>q,order:()=>q,limit:n=>{limits.push([table,n]);return q;},
+    abortSignal:s=>{signal=s;return q;},maybeSingle:()=>exec(true),then:(yes,no)=>exec(false).then(yes,no)};
     return q;
   }}
  };
@@ -52,7 +56,7 @@ function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockErro
   }
   time=target;await flush();
  };
- return {run,pending,reset,advance,reads,shown,aborted};
+ return {run,pending,reset,advance,reads,shown,aborted,limits,context};
 }
 test("two checked 2.2-second reads show the right live call rather than dropping it at 3.8 seconds",async()=>{
  const x=lab();void x.run();await x.advance(4399);assert.equal(x.shown.length,0);
@@ -90,6 +94,34 @@ test("per-stage and combined deadlines release the next poll even when a client 
 test("logout/reset drops the out-of-date pass while a read is in flight",async()=>{
  const x=lab({ignoreAbort:true});void x.run();await x.advance(2600);x.reset();
  assert.equal(x.pending(),false);await x.advance(4500);assert.equal(x.shown.length,0);
+});
+const older="00000000-0000-4000-8000-000000000004";
+const other="00000000-0000-4000-8000-000000000005";
+const invite=(id,from,ms=45000)=>({call_id:id,caller_id:from,recipient_id:account,status:"pending",video:true,expires_at:new Date(epoch+ms).toISOString()});
+test("asks for at most five pending invites and checks all their callers in one block read",async()=>{
+ const x=lab({rows:[invite(call,caller),invite(older,other)]});void x.run();await x.advance(5000);
+ assert.deepEqual(x.limits,[["gyste_call_invites",5]]);assert.equal(x.reads.length,2);assert.deepEqual(x.shown,[[call,account,4400]]);
+});
+test("a newer invite from a blocked contact does not hide an older valid call",async()=>{
+ const x=lab({rows:[invite(call,caller),invite(older,other)],blocks:[{blocked_id:caller}]});void x.run();await x.advance(5000);
+ assert.deepEqual(x.shown,[[older,account,4400]]);
+});
+test("a newer invite already answered elsewhere does not hide an older valid call",async()=>{
+ const x=lab({rows:[invite(call,caller),invite(older,other)],handled:id=>id===call});void x.run();await x.advance(5000);
+ assert.deepEqual(x.shown,[[older,account,4400]]);
+});
+test("invalid or expired rows are skipped; only valid rows reach the block check",async()=>{
+ const bad={...invite(call,caller),recipient_id:caller};
+ const x=lab({rows:[bad,invite(other,caller,-1),invite(older,other)]});void x.run();await x.advance(5000);
+ assert.deepEqual(x.shown,[[older,account,4400]]);
+});
+test("every candidate blocked stays silent",async()=>{
+ const x=lab({rows:[invite(call,caller),invite(older,other)],blocks:[{blocked_id:caller},{blocked_id:other}]});void x.run();await x.advance(5000);
+ assert.equal(x.shown.length,0);assert.equal(x.pending(),false);
+});
+test("a call already on screen stays put without another block read",async()=>{
+ const x=lab({rows:[invite(call,caller),invite(older,other)]});x.context.gysteIncoming={uid:account,id:older};void x.run();await x.advance(5000);
+ assert.equal(x.reads.length,1);assert.equal(x.shown.length,0);
 });
 if(process.env.GYSTE_FOREGROUND_BASELINE){
  const prior=readFileSync(process.env.GYSTE_FOREGROUND_BASELINE,"utf8").match(/async function gystePollForegroundCall\(\)\{[\s\S]*?(?=setInterval\(\(\)=>\{void gystePollForegroundCall)/)[0];

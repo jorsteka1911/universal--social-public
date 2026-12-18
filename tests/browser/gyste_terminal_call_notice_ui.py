@@ -67,7 +67,7 @@ def run(browser, content, scenario):
  problems=[];page.on("pageerror",lambda e:problems.append(str(e)))
  def route(r):
   url=r.request.url; path=url.split("?")[0].split("/")[-1]
-  if url.startswith("https://cdn.jsdelivr.net") and "supabase-js" in url:
+  if "supabase-js" in url:
    return r.fulfill(content_type="text/javascript",body=mock)
   if path=="gyste-call-bell-v01.mjs":return r.fulfill(content_type="text/javascript",body=bell)
   if path=="gyste-calls-v02.mjs":return r.fulfill(content_type="text/javascript",body=engine)

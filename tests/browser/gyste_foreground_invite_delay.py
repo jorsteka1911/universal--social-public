@@ -18,7 +18,7 @@ SDK=r'''
  const user={id:uid,email:"qa@example.test",user_metadata:{}},session={user,access_token:"test-only"};
  const profiles=[{user_id:uid,display_name:"QA destinatario",username:"qa_a"},{user_id:peer,display_name:"QA emisor",username:"qa_b"}];
  const qa=window.qa={uid,peer,call,times:[],mode:null,expires:0,turn:0};
- const mock=(table,one,equals,signal)=>{
+ const mock=(table,one,equals,signal,ins={})=>{
   if(table==="gyste_profiles")return Promise.resolve({data:one?profiles.find(x=>x.user_id===equals.user_id)||profiles[0]:profiles,error:null});
   const names=["gyste_call_invites","gyste_blocks"];
   if(!qa.mode||!names.includes(table))return Promise.resolve({data:one?null:[],error:null,count:0});
@@ -28,7 +28,8 @@ SDK=r'''
    const timer=setTimeout(()=>{
     let data=null;
     if(invite&&equals.recipient_id===uid)data={call_id:call,caller_id:peer,recipient_id:uid,video:false,status:"pending",expires_at:new Date(qa.expires).toISOString()};
-    if(!invite&&qa.mode==="blocked"&&equals.blocker_id===uid&&equals.blocked_id===peer)data={blocked_id:peer};
+    if(!invite&&qa.mode==="blocked"&&equals.blocker_id===uid&&(equals.blocked_id===peer||ins.blocked_id?.includes(peer)))data={blocked_id:peer};
+    if(!one)data=data?[data]:[];
     signal?.removeEventListener("abort",abort);
     qa.times.push([label,"return",Math.round(performance.now()-qa.started)]);
     resolve({data,error:null});
@@ -38,10 +39,10 @@ SDK=r'''
   });
  };
  const from=table=>{
-  let equals={},one=false,signal;let q;
+  let equals={},ins={},one=false,signal;let q;
   q=new Proxy({}, {get(obj,key){
-   if(key==="then")return (yes,no)=>mock(table,one,equals,signal).then(yes,no);
-   return (...a)=>{if(key==="eq")equals[a[0]]=a[1];if(key==="single"||key==="maybeSingle")one=true;if(key==="abortSignal")signal=a[0];return q;};
+   if(key==="then")return (yes,no)=>mock(table,one,equals,signal,ins).then(yes,no);
+   return (...a)=>{if(key==="eq")equals[a[0]]=a[1];if(key==="in")ins[a[0]]=a[1];if(key==="single"||key==="maybeSingle")one=true;if(key==="abortSignal")signal=a[0];return q;};
   }});return q;
  };
  const channel=()=>{const c={on:()=>c,subscribe:fn=>{queueMicrotask(()=>fn("SUBSCRIBED"));return c;},send:async()=> "ok",unsubscribe:async()=>"ok",track:async()=>"ok",presenceState:()=>({})};return c;};
@@ -56,7 +57,7 @@ def attempt(browser, source, mode, should_show, expected_event):
  problems=[];page.on("pageerror",lambda e:problems.append(str(e)))
  def route(r):
   url=r.request.url;path=url.split("?")[0].split("/")[-1]
-  if url.startswith("https://cdn.jsdelivr.net") and "supabase-js" in url:return r.fulfill(content_type="text/javascript",body=SDK)
+  if "supabase-js" in url:return r.fulfill(content_type="text/javascript",body=SDK)
   if path=="gyste-calls-v02.mjs":return r.fulfill(content_type="text/javascript",body=ENGINE)
   if path=="gyste-call-bell-v01.mjs":return r.fulfill(content_type="text/javascript",body=BELL)
   if not path and url.startswith("https://gyste.test/"):return r.fulfill(content_type="text/html; charset=utf-8",body=source)

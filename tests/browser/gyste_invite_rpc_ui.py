@@ -56,7 +56,7 @@ def run(browser, serving,mode,scenario):
  problems=[];page.on("pageerror",lambda e:problems.append(str(e)))
  def route(r):
   url=r.request.url; path=url.split("?")[0].split("/")[-1]
-  if url.startswith("https://cdn.jsdelivr.net") and "supabase-js" in url: return r.fulfill(content_type="text/javascript",body=mock)
+  if "supabase-js" in url: return r.fulfill(content_type="text/javascript",body=mock)
   if path.endswith(".mjs"):
    f=modroot/path
    if f.exists():return r.fulfill(content_type="text/javascript",body=f.read_text())
