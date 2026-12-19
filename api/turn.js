@@ -2,7 +2,12 @@
 // owner sets FREE credentials in Vercel env (never in GitHub):
 //   METERED_TURN_DOMAIN (e.g. "gyste.metered.live") + METERED_TURN_API_KEY
 //     -> asks Metered for short-lived credentials (free plan is hard-capped).
+//   TURN_URLS (comma list, e.g. "turns:turn.example.org:443?transport=tcp")
+//     + TURN_SHARED_SECRET -> own coturn server with use-auth-secret:
+//     temporary credentials (1 h), standard TURN REST (HMAC-SHA1).
+// Own coturn is preferred over Metered when both exist.
 // Nothing configured -> STUN only (same behaviour as before r164).
+const crypto=require("node:crypto");
 const STUN={urls:["stun:stun.l.google.com:19302","stun:stun.cloudflare.com:3478"]};
 const ALLOWED_ORIGINS=["https://gyste2025.vercel.app","https://gyste-app.vercel.app"];
 const DOMAIN_RE=/^[a-z0-9-]{1,63}\.metered\.live$/;
@@ -33,16 +38,25 @@ async function meteredServers(env,fetchImpl){
   return list.some(s=>s.urls.some(u=>/^turns?:/i.test(u)))?list:null;
  }catch{return null;}finally{clearTimeout(t);}
 }
+function coturnServers(env,now=Date.now()){
+ const secret=String(env.TURN_SHARED_SECRET||"");
+ const urls=String(env.TURN_URLS||"").split(",").map(u=>u.trim()).filter(u=>URL_RE.test(u)&&/^turns?:/i.test(u)).slice(0,6);
+ if(secret.length<16||!urls.length)return null;
+ const username=Math.floor(now/1000+3600)+":gyste";
+ const credential=crypto.createHmac("sha1",secret).update(username).digest("base64");
+ return [{urls,username,credential}];
+}
 async function handler(req,res,deps={}){
  const env=deps.env||process.env,fetchImpl=deps.fetch||globalThis.fetch;
  res.setHeader("X-Content-Type-Options","nosniff");
  const origin=req.headers?.origin||"";
  if(origin&&!ALLOWED_ORIGINS.includes(origin)){res.setHeader("Cache-Control","no-store");return res.status(403).json({error:"origin_not_allowed"});}
  if(req.method!=="GET"){res.setHeader("Allow","GET");res.setHeader("Cache-Control","no-store");return res.status(405).json({error:"method_not_allowed"});}
- const turn=await meteredServers(env,fetchImpl);
+ const turn=coturnServers(env,deps.now)||await meteredServers(env,fetchImpl);
  // Credentials must not be stored by shared caches.
  res.setHeader("Cache-Control",turn?"private, no-store":"public, max-age=300, s-maxage=3600");
  return res.status(200).json({iceServers:turn?[STUN,...turn]:[STUN],turn:Boolean(turn)});
 }
 module.exports=handler;
 module.exports.cleanList=cleanList;
+module.exports.coturnServers=coturnServers;

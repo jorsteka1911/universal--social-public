@@ -21,7 +21,7 @@ test("secreto.html is offline-only with strict CSP and no external resources",as
  assert.doesNotMatch(h,/https?:\/\/(?!www\.w3)/);assert.doesNotMatch(h,/localStorage|fetch\(/);
 });
 test("DB proposals are additive only",async()=>{
- for(const f of ["supabase/proposals/20261219120000_gyste_admin_overview_v2.sql","supabase/proposals/20261219121000_gyste_advisors_search_path.sql"]){
+ for(const f of ["supabase/migrations/20261219120000_gyste_admin_overview_v2.sql","supabase/migrations/20261219121000_gyste_advisors_search_path.sql"]){
   const s=(await read(f)).split("\n").filter(l=>!l.trim().startsWith("--")).join("\n");
   assert.doesNotMatch(s,/\b(drop|truncate|delete)\b/i,f);
  }
