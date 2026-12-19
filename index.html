@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r154-modo-charla">
+<meta name="gyste-build" content="2026-12-19-r155-descubrir">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -875,6 +875,34 @@ html.gyste-can-translate .comment-translate{display:inline-block}
 .gyste-watch-video .media-frame>p.muted,.gyste-watch-video [data-photo-post]{display:none!important}
 .gyste-watch-photo .gyste-watch-video .album-index{display:block!important;position:absolute;top:8px;right:8px}
 .gyste-watch-video .media-expand,.gyste-watch-video .load-photo~.media-expand{display:none!important}
+/* r155 · Descubrir: notas a dos columnas y vista vertical */
+.gyste-discover-head h2{margin:0 0 4px}
+.gyste-notes{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+@media(min-width:900px){.gyste-discover{max-width:760px;margin:0 auto}}
+.gyste-notes-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.gyste-note{display:flex;flex-direction:column;gap:4px;width:100%;padding:0 0 8px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--txt);text-align:left;overflow:hidden;cursor:pointer}
+.gyste-note:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+.gyste-note-media{position:relative;display:block;width:100%;aspect-ratio:4/5;background:linear-gradient(160deg,#10283a,#0b3b4a);overflow:hidden}
+.gyste-note.is-video .gyste-note-media,.gyste-note-short .gyste-note-media{aspect-ratio:9/16}
+.gyste-note-media img,.gyste-note-media video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.gyste-note-placeholder{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:15px}
+.gyste-note-play{position:absolute;top:8px;right:8px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:#081722cc;color:var(--mint);font-size:13px}
+.gyste-note-badge{position:absolute;left:8px;top:8px;padding:2px 8px;border-radius:10px;background:linear-gradient(145deg,#4de3be,#25aacf);color:#062333;font-size:11px;font-weight:800}
+.gyste-note-count{position:absolute;left:8px;bottom:8px;padding:2px 7px;border-radius:9px;background:#081722cc;color:#f3f8f9;font-size:11px}
+.gyste-note-title{padding:0 9px;font-size:13.5px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.gyste-note-meta{display:flex;justify-content:space-between;gap:6px;padding:0 9px;color:var(--muted);font-size:12px;min-width:0}
+.gyste-note-author{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gyste-note-likes{flex:none;color:#ff8fa3}
+#gyste-discover-more{margin-top:10px}
+html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
+.gyste-immersive{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;background:#050f17}
+.gyste-immersive-top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:max(8px,env(safe-area-inset-top)) 12px 8px;color:var(--muted)}
+.gyste-immersive-close{min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:#10283a;color:#f3f8f9}
+.gyste-immersive-stage{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 0 8px}
+.gyste-immersive-stage .post{max-width:600px;margin:0 auto;border-radius:0;border-left:0;border-right:0}
+.gyste-immersive-stage .media-frame:not(.media-overlay):not(:fullscreen) video,.gyste-immersive-stage .media-frame img.media{max-height:68dvh;width:100%;object-fit:contain;background:#000}
+.gyste-immersive-nav{display:flex;gap:8px;padding:8px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.gyste-immersive-nav button{flex:1;min-height:44px}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -966,10 +994,10 @@ let tab="feed";
 let homeFilter="all"; // all | following | mine
 function readHomeFeedPreference(uid){
  if(!uid)return "all";
- try{return localStorage.getItem("gyste-home-feed-v1:"+uid)==="following"?"following":"all";}catch{return "all";}
+ try{const v=localStorage.getItem("gyste-home-feed-v1:"+uid);return v==="following"||v==="discover"?v:"all";}catch{return "all";}
 }
 function saveHomeFeedPreference(uid,value){
- if(!uid||!["all","following"].includes(value))return;
+ if(!uid||!["all","following","discover"].includes(value))return;
  try{localStorage.setItem("gyste-home-feed-v1:"+uid,value);}catch{}
 }
 let sharedPostId=null;
@@ -1213,7 +1241,7 @@ bindCaribbeanBulletins();
 bindCubaBrief();
 app.querySelectorAll("[data-filter]").forEach(b=>b.onclick=async event=>{
 event.preventDefault();event.stopPropagation();if(!confirmNavigationDraft())return;
-const requested=b.dataset.filter;if(!["all","following","mine"].includes(requested))return;
+const requested=b.dataset.filter;if(!["all","following","mine","discover"].includes(requested))return;
 saveHomeFeedPreference(me?.id===session?.user?.id?me?.id:null,requested);resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=requested;tab="feed";await renderTab();if(tab==="feed"&&homeFilter===requested){const target=document.querySelector(".home-tabs")||document.getElementById("feed");target?.scrollIntoView({block:"start",behavior:"auto"});}
 });
 }
@@ -1681,6 +1709,7 @@ function filtersHTML(){
 return `<div class="home-tabs" role="group" aria-label="Elegir publicaciones">
 <button type="button" data-filter="all" aria-pressed="${homeFilter==="all"&&!selectedSpaceId}" class="${homeFilter==="all"&&!selectedSpaceId?"active":""}">Para ti</button>
 <button type="button" data-filter="following" aria-pressed="${homeFilter==="following"&&!selectedSpaceId}" class="${homeFilter==="following"&&!selectedSpaceId?"active":""}">Siguiendo</button>
+<button type="button" data-filter="discover" aria-pressed="${homeFilter==="discover"&&!selectedSpaceId}" class="${homeFilter==="discover"&&!selectedSpaceId?"active":""}">Descubrir</button>
 <button type="button" data-filter="mine" aria-pressed="${homeFilter==="mine"&&!selectedSpaceId}" class="${homeFilter==="mine"&&!selectedSpaceId?"active":""}">Mis estados</button>
 </div>`;
 }
@@ -4150,8 +4179,51 @@ const quickStudio=document.getElementById("quick-studio");if(quickStudio)quickSt
  };
 restorePostNavigationDraft();
 }
+// r155 · Descubrir: publicaciones con foto o vídeo en dos columnas y vista vertical al tocar.
+const DISCOVER_PAGE=24;
+async function discoverView(epoch,viewKey){
+ const uid=me?.id,valid=()=>epoch===feedViewEpoch&&tab==="feed"&&session&&me?.id===uid&&homeFilter==="discover"&&!sharedPostId&&!selectedSpaceId;
+ shell(`<section class="panel gyste-discover-head"><h2>Descubrir</h2><p class="muted">Fotos y vídeos de la comunidad. Toca una nota para verla en grande; desliza para pasar a la siguiente.</p></section>${filtersHTML()}<section class="gyste-discover" aria-live="polite"><div id="gyste-discover-grid"><p class="panel muted" role="status">Cargando Descubrir…</p></div><button type="button" class="secondary full" id="gyste-discover-more" hidden>Ver más</button><p class="muted" id="gyste-discover-status" role="status"></p></section>`);
+ const host=document.getElementById("gyste-discover-grid"),more=document.getElementById("gyste-discover-more"),status=document.getElementById("gyste-discover-status");
+ let mod,shortsMod,rows=[],cards=[],page=0,hasNext=false,viewer=null,immersive=null;
+ try{[mod,shortsMod]=await Promise.all([import("/gyste-descubrir-v01.mjs?v=r155"),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null)]);}catch{mod=null;}
+ if(!valid())return;
+ if(typeof mod?.mountDiscoverGrid!=="function"){host.innerHTML='<p class="panel error">Descubrir no está disponible ahora. Vuelve a intentarlo más tarde.</p>';return;}
+ const shortsViewer=()=>viewer||(viewer=shortsMod?.createShortViewer?.(document,{saver:()=>gysteDataSaver()})||null);
+ const load=async()=>{
+  let q=db.from("posts").select(POST_COLUMNS+(spacesReady?",space_id":"")).or("media_type.like.image/*,media_type.like.video/*").order("created_at",{ascending:false}).order("id",{ascending:false});
+  const offset=page*DISCOVER_PAGE,res=await q.range(offset,offset+DISCOVER_PAGE);
+  if(!valid())return false;if(res.error)throw res.error;
+  const got=(res.data||[]).filter(p=>!p.repost_of&&postMediaItems(p).length);
+  hasNext=(res.data||[]).length>DISCOVER_PAGE;
+  const seen=new Set(rows.map(p=>p.id));rows=[...rows,...got.slice(0,DISCOVER_PAGE).filter(p=>!seen.has(p.id))];
+  const html=await prepareCards(rows,{split:true});if(!valid())return false;
+  cards=Array.isArray(html)?html:[];return true;
+ };
+ const draw=()=>{
+  const items=rows.map((p,index)=>{const media=postMediaItems(p),first=media[0];return{kind:"post",index,id:p.id,title:noteTitleSafe(p.content),author:postAuthors[p.user_id]?.display_name||(p.user_id===uid?me?.display_name:"")||"Miembro",cover:first?mediaItemUrl(first,p):"",isVideo:!!first?.type?.startsWith("video/"),count:media.length,likes:reactionTotals.has(p.id)?reactionTotals.get(p.id):Number(p.likes||0)};});
+  const shorts=Array.isArray(shortsMod?.shorts)?shortsMod.shorts:[],mixed=[];let s=0;
+  items.forEach((it,i)=>{mixed.push(it);if((i+1)%5===0&&s<shorts.length)mixed.push({kind:"short",short:shorts[s++]});});
+  if(items.length<6)while(s<shorts.length&&mixed.length<8)mixed.push({kind:"short",short:shorts[s++]});
+  if(!mixed.length){host.innerHTML='<p class="panel muted">Todavía no hay fotos ni vídeos públicos. ¡Publica el primero!</p>';return;}
+  mod.mountDiscoverGrid(host,{items:mixed,saver:gysteDataSaver(),onOpen:(i,trigger)=>immersive?.open(i,trigger),onShort:id=>shortsViewer()?.open(id)});
+  more.hidden=!hasNext;
+  status.textContent=items.length?"":"Aún no hay fotos ni vídeos de miembros. Mientras tanto, mira estos vídeos cortos de GYSTE.";
+ };
+ immersive=mod.createImmersive(app,{count:()=>cards.length,render:(i,stage)=>{
+  stage.innerHTML=cards[i]||'<p class="muted">Publicación no disponible.</p>';
+  bindPostActions();
+  const v=stage.querySelector("video[data-feed-video]");
+  if(v&&!gysteDataSaver()){v.preload="metadata";const p=v.play();if(p?.catch)p.catch(()=>{});}
+ }});
+ try{if(!await load())return;}catch{if(valid()){gysteFault("publicaciones");host.innerHTML='<p class="panel error">No se pudo cargar Descubrir. Comprueba tu conexión.</p><button type="button" class="secondary full" id="gyste-discover-retry">Reintentar</button>';document.getElementById("gyste-discover-retry").onclick=()=>{if(valid())feedView();};}return;}
+ draw();
+ more.onclick=async()=>{if(!valid()||more.disabled)return;more.disabled=true;status.textContent="Cargando más…";page++;try{if(await load()){draw();status.textContent="";}}catch{page--;if(valid())status.textContent="No se pudieron cargar más. Inténtalo de nuevo.";}finally{more.disabled=false;}};
+}
+function noteTitleSafe(text){const line=String(text||"").replace(/\s+/g," ").trim();return line.length>70?line.slice(0,69).trimEnd()+"…":line;}
 async function feedView(requestedPage=null){
 const epoch=++feedViewEpoch,filter=selectedSpaceId?"space":homeFilter,viewKey=JSON.stringify([me?.id,selectedSpaceId,homeFilter,sharedPostId]);
+if(homeFilter==="discover"&&!sharedPostId&&!selectedSpaceId)return discoverView(epoch,viewKey);
 const valid=()=>epoch===feedViewEpoch&&tab==="feed"&&session&&JSON.stringify([me?.id,selectedSpaceId,homeFilter,sharedPostId])===viewKey;
 const page=sharedPostId?0:Number.isSafeInteger(requestedPage)&&requestedPage>=0?requestedPage:feedPageState.key===viewKey?feedPageState.page:0;
 feedPageState={key:viewKey,page};
