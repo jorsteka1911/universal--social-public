@@ -3,6 +3,12 @@
 -- NO borra ninguna fila ni tabla: conserva las columnas nuevas de la tabla de solicitudes y la copia
 -- gyste_backup_20261219_r181. Si hubiera solicitudes de prueba, siguen guardadas (no se borran).
 begin;
+-- Candado: solo se revierte si la Fase 1 se aplicó de verdad (existe su copia). Así nunca quita objetos ajenos con el mismo nombre.
+do $$ begin
+  if not exists(select 1 from pg_namespace where nspname='gyste_backup_20261219_r181') then
+    raise exception 'la Fase 1 no está aplicada (no existe gyste_backup_20261219_r181): no se revierte nada';
+  end if;
+end $$;
 drop policy if exists gyste_account_hidden_posts on public.posts;
 drop policy if exists gyste_account_hidden_profiles on public.gyste_profiles;
 drop policy if exists gyste_account_hidden_stories on public.gyste_stories;
