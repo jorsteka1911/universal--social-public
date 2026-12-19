@@ -161,3 +161,14 @@ servidor: `supabase/functions/gyste-fcm-send/index.ts` + migración aditiva para
 2. **1.2 + 1.3** → sabremos si falla el aviso o la conexión.
 3. Si suena pero no conecta → **Diagnóstico** de la llamada → casi seguro falta TURN → decidir coturn.
 4. Para el timbre con la app cerrada → app nativa (unificar con Dot).
+
+## Resultado de la consulta de solo lectura (19/12/2026, autorizada)
+Últimas 15 invitaciones (sin nombres ni ids; personas anonimizadas):
+- **Todas llegaron al servidor** y todas generaron aviso push; Google aceptó el envío en 0–4 s.
+- **Ninguna fue aceptada ni rechazada**: todas acabaron «cancelada» (quien llamaba colgó a los 6–32 s) o «caducada».
+- 16:20:00 y 16:20:05 (hora de España): las dos personas se llamaron a la vez → ninguna vio la llamada de la otra.
+- **Persona 3:** su teléfono confirma la recepción del push en 2–3 s (6 recibos en 3 días). El aviso llega, pero no
+  sonó o no se vio.
+- **Persona 2:** Google acepta los avisos, pero su teléfono **nunca** ha devuelto un recibo de entrega (0 en toda la
+  historia). Su suscripción push se renovó hoy a las 16:18.
+- Como ninguna llamada llegó a aceptarse, **todavía no se ha probado la conexión de audio/vídeo (TURN)**.
