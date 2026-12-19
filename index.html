@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r152-ahorro-datos">
+<meta name="gyste-build" content="2026-12-19-r153-retos-calistenia">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -843,6 +843,31 @@ html.gyste-can-translate .comment-translate{display:inline-block}
 .gyste-short-noposter{background:linear-gradient(160deg,#10283a,#0b3b4a)!important}
 .gyste-short-load{position:absolute;z-index:3;left:50%;top:42%;transform:translate(-50%,-50%);min-height:52px;padding:10px 22px;font-size:16px;border-radius:26px;box-shadow:0 6px 24px #0008;white-space:nowrap}
 .home-story-saver::after{content:"📷";position:absolute;top:8px;right:8px;font-size:16px}
+/* r153 · Retos de calistenia */
+.gyste-retos-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gyste-retos-head h2{margin:0}
+.gyste-retos-tag{padding:3px 10px;border-radius:12px;background:linear-gradient(145deg,#4de3be,#25aacf);color:#062333;font-weight:800;font-size:12px}
+.gyste-retos-list{display:grid;gap:10px}
+@media(min-width:700px){.gyste-retos-list{grid-template-columns:repeat(3,1fr)}}
+.gyste-reto-option{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#081722}
+.gyste-reto-option small{color:var(--mint);font-weight:700}
+.gyste-reto-option p{margin:2px 0 8px;color:var(--muted);font-size:13px;flex:1}
+.gyste-reto-name{margin:8px 0 6px;font-weight:800}
+.gyste-reto-dots{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 10px}
+.gyste-reto-dots li{flex:1;height:30px;display:grid;place-items:center;border-radius:15px;border:1px solid var(--line);color:var(--muted);font-size:13px;font-weight:700}
+.gyste-reto-dots li.is-done{background:linear-gradient(145deg,#4de3be,#25aacf);border-color:transparent;color:#062333}
+.gyste-reto-dots li.is-today{border-color:var(--mint);color:var(--mint)}
+.gyste-reto-status{margin:4px 0;font-weight:700}
+.gyste-reto-streak{margin:2px 0;color:#ffcf6e;font-weight:700}
+.gyste-reto-exercises{margin:6px 0 10px;padding-left:20px;display:grid;gap:4px}
+.gyste-reto-actions{display:flex;flex-wrap:wrap;gap:8px}
+.gyste-reto-actions button{min-height:44px}
+.gyste-reto-medal{text-align:center;padding:14px;border-radius:14px;background:#5de1c314;border:1px solid var(--mint);margin-bottom:10px}
+.gyste-reto-medal-icon{display:block;font-size:44px}
+.gyste-reto-medals{margin:10px 0 0;font-size:13px;color:var(--mint)}
+.gyste-reto-note:empty{display:none}
+.gyste-reto-note{color:var(--mint);font-size:13px}
+.gyste-reto-safety{display:block;margin-top:8px;font-size:11px}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -4143,7 +4168,7 @@ ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">←
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
-<div id="feed">${communityCards[0]||""}${contentFirst&&page===0?'<div id="gyste-shorts-slot"></div>':""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
+<div id="feed">${communityCards[0]||""}${contentFirst&&page===0?'<div id="gyste-shorts-slot"></div><div id="gyste-retos-slot"></div>':""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
@@ -4198,6 +4223,14 @@ bindPostComposer();
   let shortsViewer=null;
   const viewer=m=>shortsViewer||(shortsViewer=m.createShortViewer(document,{saver:()=>gysteDataSaver()}));
   void shortsModule.then(m=>{if(m&&valid()&&shortsSlot?.isConnected)m.mountShortsRail(shortsSlot,{viewer:viewer(m),noPosters:()=>gysteMaxSaver(),goReels:()=>{if(valid())goTab("reels");}});});
+  const retosSlot=document.getElementById("gyste-retos-slot");
+  void import("/gyste-retos-v01.mjs?v=r153").then(r=>{
+   if(typeof r?.mountChallenges!=="function"||!valid()||!retosSlot?.isConnected)return;
+   const uid=me.id;
+   r.mountChallenges(retosSlot,{uid,
+    openTechnique:()=>void shortsModule.then(m=>{if(m&&valid())viewer(m).open("calistenia-sentadilla");}),
+    share:text=>{if(!valid()||me?.id!==uid||!revealPostComposer(true))return false;const input=document.getElementById("posttext");if(input&&!input.value.trim()){input.value=text;input.dispatchEvent(new Event("input",{bubbles:true}));}input?.scrollIntoView({block:"center"});return true;}});
+  },()=>{});
   void loadHomeStories(valid).then(()=>shortsModule).then(m=>{
    const rail=document.getElementById("home-story-rail"),status=document.getElementById("home-story-status");
    if(!m||!valid()||!rail?.isConnected||rail.children.length>1)return;
