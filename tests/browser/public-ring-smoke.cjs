@@ -1,7 +1,8 @@
 const assert=require("node:assert/strict");const fs=require("node:fs");const http=require("node:http");const {chromium}=require("playwright");
 (async()=>{
- const portable=(await import("@sparticuz/chromium")).default;
- const browser=await chromium.launch({executablePath:await portable.executablePath(),args:portable.args,headless:true});
+ const local=process.env.CHROMIUM_BIN||process.env.GYSTE_CHROMIUM_EXE||(fs.existsSync("/opt/pw-browsers/chromium")?"/opt/pw-browsers/chromium":"");
+ const portable=local?null:(await import("@sparticuz/chromium")).default;
+ const browser=await chromium.launch(local?{executablePath:local,args:["--no-sandbox","--disable-dev-shm-usage","--autoplay-policy=no-user-gesture-required"],headless:true}:{executablePath:await portable.executablePath(),args:portable.args,headless:true});
  const server=http.createServer((req,res)=>{
   const files={"/prueba-timbre.html":"text/html","/gyste-call-bell-v01.mjs":"text/javascript","/audio-gyste/timbre-telefonico.mp3":"audio/mpeg"};
   if(!files[req.url]){res.writeHead(404);return res.end();}

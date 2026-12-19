@@ -1,5 +1,5 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
-import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r140';
+import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r172';
 import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
@@ -198,7 +198,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  function stopRing(){const wasRinging=ringTimer!==null;clearInterval(ringTimer);ringTimer=null;for(const o of ringNodes){try{o.stop();}catch{}}ringNodes.clear();if(wasRinging)try{navigator.vibrate?.(0);}catch{}}
  function ringPulse(){try{
   if(!ringing())return;
-  if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([440,120,440]);}catch{}
+  if(call.phase==="incoming"&&!document.hidden)try{navigator.vibrate?.([800,250,800]);}catch{}
   if(!ringContext||ringContext.state!=="running"||ringNodes.size)return;
   const incoming=call.phase==="incoming";
   if(playPhoneBell(ringContext,ringNodes,incoming)||bellLoad)return;
@@ -212,6 +212,11 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   syncRing();
   const c=call;const busy=!!c||opening||ending;audio.disabled=video.disabled=busy;
   if(host.dataset)host.dataset.callBusy=busy?"1":"0";
+  // r172: una videollamada en curso ocupa toda la pantalla (CSS en index.html,
+  // .call-panel[data-videocall-live="1"]). Sin barra de reproductor en vídeo; en
+  // llamadas de voz se conservan los controles nativos del audio remoto.
+  if(host.dataset){host.dataset.videocallLive=c?.video?"1":"0";host.dataset.videocallPhase=c?.phase||"";}
+  remote.controls=extra.controls=!c?.video;
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
   const mic=c?.stream?.getAudioTracks()[0];const micLost=mic?.readyState==="ended";
   mute.disabled=!!micLost;recoverMic.hidden=!micLost;recoverMic.disabled=!c||c.phase!=="active"||c.micLock.active();
@@ -329,7 +334,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  }
  async function media(c){
   if(c.stream)return c.stream;
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:c.video?{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:"user"}:false});
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:c.video?{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:20},facingMode:"user"}:false});
   if(!alive()||call!==c){stream.getTracks().forEach(t=>t.stop());throw Error("Cancelada");}
   c.stream=stream;c.localTrace.mark("media_available");watchMicrophone(c,stream.getAudioTracks()[0]);local.srcObject=stream;void local.play().catch(()=>{});if(c.video)videoWatchTimer=setInterval(()=>void checkVideo(c),5000);ui();return stream;
  }
@@ -550,7 +555,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   try{
    if(!c?.stream?.getVideoTracks().length||call!==c)return;
    if(automatic&&(!c.stream.getVideoTracks()[0].enabled||document.hidden))return;
-   let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:320},height:{ideal:240},frameRate:{ideal:12,max:15},facingMode:next}});}catch{say("No se pudo cambiar de cámara.");return;}
+   let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:20},facingMode:next}});}catch{say("No se pudo cambiar de cámara.");return;}
    const track=stream.getVideoTracks()[0];
    if(call!==c||!track){stream.getTracks().forEach(t=>t.stop());return;}
    const old=c.stream.getVideoTracks()[0];if(automatic&&(!old?.enabled||document.hidden)){track.stop();return;}

@@ -1,6 +1,7 @@
 """Exact foreground slow-path comparison in real Chromium, with fake Supabase latency.
 
-python tests/browser/gyste_foreground_invite_delay.py BASE_HTML CANDIDATE_HTML [CHROMIUM]
+python tests/browser/gyste_foreground_invite_delay.py [--chromium PATH]            (regresión: index.html actual)
+python tests/browser/gyste_foreground_invite_delay.py BASE_HTML CANDIDATE_HTML [CHROMIUM]  (comparación histórica)
 No HTTP integration, account login, Realtime, media or physical phone is used.
 """
 import argparse,json
@@ -8,9 +9,15 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("baseline",type=Path);parser.add_argument("candidate",type=Path)
-parser.add_argument("chromium",nargs="?",default="/tmp/chromium")
+import os
+REPO=Path(__file__).resolve().parents[2]
+parser.add_argument("baseline",type=Path,nargs="?");parser.add_argument("candidate",type=Path,nargs="?")
+parser.add_argument("chromium_pos",nargs="?")
+parser.add_argument("--chromium",default=None)
 args=parser.parse_args()
+args.chromium=args.chromium or args.chromium_pos or os.environ.get("GYSTE_CHROMIUM_EXE") or "/opt/pw-browsers/chromium"
+if args.baseline and not args.candidate:parser.error("CANDIDATE_HTML requerido con BASE_HTML")
+if not args.baseline:args.candidate=REPO/"index.html"
 SDK=r'''
 (()=>{
  const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -83,9 +90,12 @@ def attempt(browser, source, mode, should_show, expected_event):
  finally:page.close()
 with sync_playwright() as pw:
  br=pw.chromium.launch(executable_path=args.chromium,headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
- base=args.baseline.read_text();new=args.candidate.read_text()
- assert "finishBy=performance.now()+5600" not in base and "finishBy=performance.now()+5600" in new
- attempt(br,base,"allowed",False,"abort")
+ new=args.candidate.read_text()
+ assert "finishBy=performance.now()+5600" in new
+ if args.baseline:
+  base=args.baseline.read_text()
+  assert "finishBy=performance.now()+5600" not in base
+  attempt(br,base,"allowed",False,"abort")
  attempt(br,new,"allowed",True,"return")
  attempt(br,new,"blocked",False,"return")
  attempt(br,new,"expired",False,"abort")

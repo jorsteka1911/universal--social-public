@@ -1,6 +1,9 @@
 export const PHONE_BELL_URL="/audio-gyste/timbre-telefonico-r140.mp3";
-export const PHONE_BELL_REPEAT_MS=3200;
+// r172: timbre casi continuo (como WhatsApp): el MP3 dura 2,38 s y se repite cada 2,5 s.
+export const PHONE_BELL_REPEAT_MS=2500;
 export const PHONE_RINGBACK_LEVEL=.75;
+// r172: refuerzo de volumen SOLO para la llamada entrante; el compresor evita la distorsión.
+export const PHONE_BELL_BOOST=2.2;
 const byContext=new WeakMap();
 
 // Preload only in a local AudioContext. No microphone, notifications or network call signaling.
@@ -24,10 +27,19 @@ export function playPhoneBell(ctx,nodes,incoming=true){
  const source=ctx.createBufferSource();
  source.buffer=buffer;
  const out=incoming?null:ctx.createGain();
+ let boost=null,limiter=null;
  if(out){out.gain.value=PHONE_RINGBACK_LEVEL;source.connect(out);out.connect(ctx.destination);}
+ else if(typeof ctx.createGain==="function"&&typeof ctx.createDynamicsCompressor==="function"){
+  try{
+   boost=ctx.createGain();boost.gain.value=PHONE_BELL_BOOST;
+   limiter=ctx.createDynamicsCompressor();
+   limiter.threshold.value=-12;limiter.knee.value=6;limiter.ratio.value=12;limiter.attack.value=.003;limiter.release.value=.12;
+   source.connect(boost);boost.connect(limiter);limiter.connect(ctx.destination);
+  }catch{try{boost?.disconnect();limiter?.disconnect();}catch{}boost=limiter=null;source.connect(ctx.destination);}
+ }
  else source.connect(ctx.destination);
  nodes.add(source);
- const cleanup=()=>{nodes.delete(source);source.disconnect();out?.disconnect();};
+ const cleanup=()=>{nodes.delete(source);source.disconnect();out?.disconnect();boost?.disconnect();limiter?.disconnect();};
  source.onended=cleanup;
  try{source.start();}catch(error){cleanup();throw error;}
  return true;

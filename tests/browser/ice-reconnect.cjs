@@ -128,7 +128,7 @@ window.report=async()=>{
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  let b;
  try {
- const executablePath=process.env.CHROMIUM_BIN||await require("@sparticuz/chromium").executablePath();
+ const executablePath=process.env.CHROMIUM_BIN||process.env.GYSTE_CHROMIUM_EXE||(fs.existsSync("/opt/pw-browsers/chromium")?"/opt/pw-browsers/chromium":await require("@sparticuz/chromium").executablePath());
  b=await chromium.launch({executablePath,args:["--no-sandbox","--disable-dev-shm-usage","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--allow-loopback-in-peer-connection","--force-webrtc-ip-handling-policy=default","--disable-features=WebRtcHideLocalIpsWithMdns"]});
  for(const [tree,kind] of [...(baselineRoot?[["main","offer"],["main","answer"],["mix-a","answer"],["mix-b","offer"]]:[]),["patch","offer"],["patch","answer"],["patch","none"]]){
   drop(); const expectsRecovery=tree!=="main";
