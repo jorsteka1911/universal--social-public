@@ -1,10 +1,11 @@
-// r173: timbre original de GYSTE (melodía tipo marimba, 2,9 s). El anterior se conserva en audio-gyste/.
-export const PHONE_BELL_URL="/audio-gyste/timbre-gyste-r173.mp3";
-// r173: timbre continuo: el MP3 dura 2,9 s y se repite cada 3 s.
+// r174: timbre original de GYSTE, potente: notas sostenidas y brillantes (2,95 s, volumen medio
+// -5,5 dBFS frente a -13 dBFS del anterior). Los timbres anteriores se conservan en audio-gyste/.
+export const PHONE_BELL_URL="/audio-gyste/timbre-gyste-r174.mp3";
+// r174: timbre continuo: el MP3 dura 2,95 s y se repite cada 3 s.
 export const PHONE_BELL_REPEAT_MS=3000;
 export const PHONE_RINGBACK_LEVEL=.75;
-// r172: refuerzo de volumen SOLO para la llamada entrante; el compresor evita la distorsión.
-export const PHONE_BELL_BOOST=2.2;
+// r174: sin refuerzo ni compresor: el archivo ya está al máximo; el compresor de r172 bajaba los picos.
+export const PHONE_BELL_BOOST=1;
 const byContext=new WeakMap();
 
 // Preload only in a local AudioContext. No microphone, notifications or network call signaling.
@@ -28,19 +29,10 @@ export function playPhoneBell(ctx,nodes,incoming=true){
  const source=ctx.createBufferSource();
  source.buffer=buffer;
  const out=incoming?null:ctx.createGain();
- let boost=null,limiter=null;
  if(out){out.gain.value=PHONE_RINGBACK_LEVEL;source.connect(out);out.connect(ctx.destination);}
- else if(typeof ctx.createGain==="function"&&typeof ctx.createDynamicsCompressor==="function"){
-  try{
-   boost=ctx.createGain();boost.gain.value=PHONE_BELL_BOOST;
-   limiter=ctx.createDynamicsCompressor();
-   limiter.threshold.value=-12;limiter.knee.value=6;limiter.ratio.value=12;limiter.attack.value=.003;limiter.release.value=.12;
-   source.connect(boost);boost.connect(limiter);limiter.connect(ctx.destination);
-  }catch{try{boost?.disconnect();limiter?.disconnect();}catch{}boost=limiter=null;source.connect(ctx.destination);}
- }
  else source.connect(ctx.destination);
  nodes.add(source);
- const cleanup=()=>{nodes.delete(source);source.disconnect();out?.disconnect();boost?.disconnect();limiter?.disconnect();};
+ const cleanup=()=>{nodes.delete(source);source.disconnect();out?.disconnect();};
  source.onended=cleanup;
  try{source.start();}catch(error){cleanup();throw error;}
  return true;

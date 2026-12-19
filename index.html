@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r173-llamada">
+<meta name="gyste-build" content="2026-12-19-r174-llamada">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -6175,11 +6175,17 @@ async function gystePollNotices(){
  try{const rows=await gysteReadNotices(uid,25);if(me?.id!==uid||session?.user?.id!==uid||state!==gysteLiveNotice||document.hidden)return;
  const fresh=rows.filter(n=>!n.is_read&&!state.seen.has(n.id));for(const n of rows)state.seen.add(n.id);if(state.seen.size>500)state.seen=new Set(rows.map(n=>n.id));
  if(!state.ready){state.ready=true;return;}if(!fresh.length)return;
- const n=fresh[0];if(tab==="messages"&&n.kind==="message"&&chatUser===n.actor_id)return;
+ // r174: si llega un aviso de llamada, buscar la llamada entrante al instante.
+ const callNotice=fresh.find(x=>x.kind==="call"&&x.actor_id);if(callNotice)void gystePollForegroundCall();
+ const n=callNotice||fresh[0];if(tab==="messages"&&n.kind==="message"&&chatUser===n.actor_id)return;
+ if(n.kind==="call"&&document.getElementById("gyste-foreground-call"))return;
  const old=document.getElementById("gyste-live-toast");old?.remove();
  const toast=document.createElement("aside");toast.id="gyste-live-toast";toast.setAttribute("role","status");Object.assign(toast.style,{position:"fixed",top:"8px",left:"8px",right:"8px",maxWidth:"480px",margin:"auto",zIndex:"9999",background:"#17364d",color:"#fff",padding:"12px",borderRadius:"12px",boxShadow:"0 2px 12px #0005"});
  const label=document.createElement("strong");label.textContent=gysteNoticeLabel(n);const preview=document.createElement("p");preview.textContent=n.preview||"";preview.style.overflowWrap="anywhere";
- const open=document.createElement("button");open.textContent="Abrir avisos";open.onclick=()=>{if(me?.id===uid){toast.remove();goTab("notifications");}};const close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>toast.remove();toast.append(label,preview,open,close);document.body.append(toast);setTimeout(()=>toast.remove(),9000);void refreshUnreadBadges(true);
+ const isCall=n.kind==="call"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(n.actor_id||"");
+ const open=document.createElement("button");open.textContent=isCall?"📞 Abrir llamada":"Abrir avisos";open.onclick=()=>{if(me?.id!==uid)return;toast.remove();if(isCall){if(!confirmNavigationDraft())return;chatUser=n.actor_id;goTab("messages",null,true);}else goTab("notifications");};
+ if(isCall){label.textContent="📞 "+label.textContent;open.className="primary";}
+ const close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>toast.remove();toast.append(label,preview,open,close);document.body.append(toast);setTimeout(()=>toast.remove(),isCall?45000:9000);void refreshUnreadBadges(true);
  }catch{}finally{state.busy=false;}
 }
 let notificationEpoch=0,notificationFilter="all";
@@ -6212,7 +6218,7 @@ async function notificationView(){
  app.querySelectorAll("[data-notice-filter]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.noticeFilter===notificationFilter)));
  bulk.disabled=busy||!displayed.some(n=>!n.is_read);
  box.innerHTML=notificationMarkup(displayed,busy);
- box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"){if(!confirmNavigationDraft())return;noticeChatJump=n.target_message_id?{uid,peer:n.actor_id,id:n.target_message_id}:null;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
+ box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"||n.kind==="call"){if(!confirmNavigationDraft())return;noticeChatJump=n.kind==="call"?null:n.target_message_id?{uid,peer:n.actor_id,id:n.target_message_id}:null;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
  box.querySelectorAll("[data-read-index]").forEach(b=>b.onclick=()=>mark([displayed[Number(b.dataset.readIndex)].id]));
  };
  const mark=async(ids)=>{
@@ -6514,7 +6520,7 @@ async function messagesView(page=0){
   callPanel.addEventListener(event,e=>{if(event!=="gyste-call-end"||e?.detail?.incoming===true)gysteHandleLocalCallNotice(uid,e?.detail?.id);});
  }
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r173").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r174").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
@@ -6816,11 +6822,14 @@ function gysteShowForegroundCall(row,uid,expiresAt){
  const label=document.createElement("strong");
  label.setAttribute("role","status");
  label.textContent=row.video?"Videollamada entrante":"Llamada de voz entrante";
- const open=document.createElement("button"),silence=document.createElement("button");
- open.type=silence.type="button";open.className="primary";silence.className="secondary";
- open.textContent="Abrir llamada";silence.textContent="Silenciar";
+ const open=document.createElement("button"),silence=document.createElement("button"),decline=document.createElement("button");
+ open.type=silence.type=decline.type="button";open.className="primary";silence.className=decline.className="secondary";
+ // r174: un solo toque para contestar (como una llamada normal) y botón Rechazar.
+ open.textContent="📞 Contestar";silence.textContent="Silenciar";decline.textContent="Rechazar";
+ Object.assign(open.style,{background:"#1fae6a",borderColor:"#1fae6a",color:"#fff",fontWeight:"700"});
+ Object.assign(decline.style,{background:"#d8364b",borderColor:"#d8364b",color:"#fff",fontWeight:"700"});
  Object.assign(element.style,{position:"fixed",top:"max(12px,env(safe-area-inset-top))",left:"8px",right:"8px",maxWidth:"460px",margin:"auto",zIndex:"10001",padding:"12px",border:"1px solid #8797aa",borderRadius:"12px",background:"var(--panel,#fff)",color:"var(--text,#101923)",boxShadow:"0 3px 14px #0005",display:"flex",alignItems:"center",flexWrap:"wrap",gap:"8px"});
- element.append(label,open,silence);document.body.append(element);
+ element.append(label,open,decline,silence);document.body.append(element);
  const incoming={uid,id:row.call_id,element,expiresAt,expiry:null,ring:null,nodes:new Set(),vibrated:false,muted:false};gysteIncoming=incoming;
  const current=()=>gysteIncoming===incoming&&gysteForegroundCanRead(uid)&&expiresAt>Date.now()&&!gysteCallNoticeWasHandled(uid,row.call_id);
  const stopIfUnavailable=()=>{if(gysteIncoming===incoming&&!current())gysteClearForegroundCall();};
@@ -6830,11 +6839,17 @@ function gysteShowForegroundCall(row,uid,expiresAt){
   if(!current())return stopIfUnavailable();
   if(!confirmNavigationDraft(true)||!current())return;
   try{
-   sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({uid,callId:row.call_id,from:row.caller_id,video:row.video,expiresAt,accept:false,reject:false}));
+   sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({uid,callId:row.call_id,from:row.caller_id,video:row.video,expiresAt,accept:true,reject:false}));
   }catch{label.textContent="No se pudo abrir la llamada. Vuelve a intentarlo.";return;}
   gysteClearForegroundCall();chatUser=row.caller_id;goTab("messages",null,true);
  };
- void import("/gyste-call-bell-v01.mjs?v=r173").then(bell=>{
+ decline.onclick=()=>{
+  if(!current())return stopIfUnavailable();
+  try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({uid,callId:row.call_id,from:row.caller_id,video:row.video,expiresAt,accept:false,reject:true}));}
+  catch{label.textContent="No se pudo rechazar. Vuelve a intentarlo.";return;}
+  gysteClearForegroundCall();chatUser=row.caller_id;goTab("messages",null,true);
+ };
+ void import("/gyste-call-bell-v01.mjs?v=r174").then(bell=>{
   if(!current()||incoming.muted)return;
   const pulse=()=>{
    if(!current()||incoming.muted)return stopIfUnavailable();
@@ -6857,10 +6872,12 @@ async function gystePollForegroundCall(){
  const current=()=>gysteIncomingQuery===controller&&!controller.signal.aborted&&gysteForegroundCanRead(uid);
  // Preserve the original per-request budget without making the required block
  // check share it. The entire pass remains shorter than the six-second poll.
- const finishBy=performance.now()+5600;
+ // r174: redes lentas (Cuba): hasta 10 s por consulta y 14 s por pasada. El sondeo de 6 s
+ // nunca se solapa (gysteIncomingQuery), así que una pasada lenta solo retrasa la siguiente.
+ const finishBy=performance.now()+14000;
  const cancelled=new Promise(resolve=>controller.signal.addEventListener("abort",()=>resolve(null),{once:true}));
  const read=async (query,expiresAt=Infinity)=>{
-  const budget=Math.floor(Math.min(3800,finishBy-performance.now(),expiresAt-Date.now()));
+  const budget=Math.floor(Math.min(10000,finishBy-performance.now(),expiresAt-Date.now()));
   if(!current()||budget<=0)return null;
   const timeout=setTimeout(()=>controller.abort(),budget);
   try{return await Promise.race([query().abortSignal(controller.signal),cancelled]);}
