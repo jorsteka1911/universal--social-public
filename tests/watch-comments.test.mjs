@@ -20,3 +20,17 @@ test("copy falls back to selecting the text when the clipboard is refused",()=>{
  assert.match(html,/navigator\.clipboard\?\.writeText/);
  assert.match(html,/Mantén pulsado el texto para copiarlo/);
 });
+test("Modo Charla: Comentar on any photo or video post opens the chat view, reels keep their own",()=>{
+ assert.match(html,/const target=gysteChatTarget\(box\.closest\("\.post"\)\);if\(target\)\{await gysteOpenWatch\(target\);return;\}/);
+ assert.match(html,/if\(!post\|\|post\.closest\("#reelstage"\)\)return null;/);
+ assert.match(html,/return gallery\.querySelector\("\.media-frame img"\)\?gallery:null;/);
+});
+test("feed videos start muted and only the visible and next one are prepared",()=>{
+ assert.match(html,/<video class="media" controls playsinline muted preload="none" data-feed-video/);
+ assert.match(html,/rootMargin:"0px 0px 100% 0px"/);
+ assert.match(html,/if\(gysteDataSaver\(\)\)return;/);
+});
+test("closing returns to the same point of the feed",()=>{
+ assert.match(html,/scrollY=window\.scrollY/);
+ assert.match(html,/window\.scrollTo\(\{top:scrollY,left:0,behavior:"instant"\}\)/);
+});

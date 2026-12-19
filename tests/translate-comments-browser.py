@@ -29,7 +29,7 @@ def page_for(browser,init):
  page.route('**/*',route);page.goto('https://translate-fixture.test/')
  post=page.locator('#feed article.post',has=page.locator('[data-comments="video-dos"]'));post.wait_for(timeout=10000)
  post.locator('[data-comments="video-dos"]').click()
- com=post.locator('#list-video-dos .comment',has_text='Comentario 7').first;com.wait_for(timeout=8000)
+ com=page.locator('#list-video-dos .comment',has_text='Comentario 7').first;com.wait_for(timeout=8000)
  return ctx,page,com,errs
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=environ.get("GYSTE_CHROMIUM_EXE") or None)

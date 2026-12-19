@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r153-retos-calistenia">
+<meta name="gyste-build" content="2026-12-19-r154-modo-charla">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -868,6 +868,13 @@ html.gyste-can-translate .comment-translate{display:inline-block}
 .gyste-reto-note:empty{display:none}
 .gyste-reto-note{color:var(--mint);font-size:13px}
 .gyste-reto-safety{display:block;margin-top:8px;font-size:11px}
+/* r154 · Modo Charla: fotos arriba y comentarios abajo */
+.gyste-watch-video>.media-gallery{width:100%;height:100%;margin:0;display:flex;gap:0;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior:contain}
+.gyste-watch-video>.media-gallery>.media-frame{position:relative;flex:0 0 100%;scroll-snap-align:center;display:flex;align-items:center;justify-content:center;background:#000}
+.gyste-watch-video .media-frame img.media{width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0}
+.gyste-watch-video .media-frame>p.muted,.gyste-watch-video [data-photo-post]{display:none!important}
+.gyste-watch-photo .gyste-watch-video .album-index{display:block!important;position:absolute;top:8px;right:8px}
+.gyste-watch-video .media-expand,.gyste-watch-video .load-photo~.media-expand{display:none!important}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -3200,7 +3207,7 @@ function postMediaHTML(p){
   const url=mediaItemUrl(m,p);if(!url)return '<p class="muted">Archivo no disponible temporalmente.</p>';
   const video=m.type?.startsWith("video/");
   const deferred=!video&&gysteDataSaver();
-  const element=video?`<video class="media" controls playsinline preload="none" src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
+  const element=video?`<video class="media" controls playsinline muted preload="none" data-feed-video src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
   return `<div class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button>${album&&m.path?photoReactionHTML(p.id,m.path):""}</div>`;
  }).join("")}</div>`;
 }
@@ -3279,6 +3286,7 @@ function bindMediaActions(){
    frame.classList.add("media-overlay");refresh();void gysteShowLiveComments(frame);
   };
  });
+ gysteWatchFeedVideos(app);
 }
 document.addEventListener("keydown",e=>{if(e.key==="Escape")app.querySelectorAll(".media-overlay .media-expand").forEach(b=>b.click());});
 // r150 · Ver y comentar: el mismo <video> sigue sonando arriba mientras se leen los comentarios abajo.
@@ -3304,13 +3312,21 @@ function gysteBindWatch(frame,video){
  hide.onclick=()=>{const off=live.dataset.off!=="1";live.dataset.off=off?"1":"";live.hidden=off;hide.textContent=off?"Mostrar comentarios":"Ocultar comentarios";if(!off)void gysteShowLiveComments(frame);};
  frame.append(live,hide,open);
 }
+// Modo Charla (r154): qué se sube arriba al tocar Comentar. Vídeo: el que suena, o el primero. Fotos: la galería entera.
+function gysteChatTarget(post){
+ if(!post||post.closest("#reelstage"))return null;
+ const gallery=post.querySelector(".media-gallery");if(!gallery)return null;
+ const videos=[...gallery.querySelectorAll(".media-frame video")];
+ if(videos.length)return(videos.find(v=>!v.paused&&!v.ended)||videos[0]).closest(".media-frame");
+ return gallery.querySelector(".media-frame img")?gallery:null;
+}
 async function gysteOpenWatch(frame){
  if(gysteWatch||!frame?.isConnected)return;
- const id=gysteWatchPostId(frame),box=id&&document.getElementById("comments-"+id),video=frame.querySelector("video");if(!box||!video)return;
- const playing=!video.paused&&!video.ended;
+ const id=gysteWatchPostId(frame),box=id&&document.getElementById("comments-"+id),video=frame.querySelector("video");if(!box||(!video&&!frame.querySelector("img")))return;
+ const playing=!!video&&!video.paused&&!video.ended,scrollY=window.scrollY,photo=!video;
  if(document.fullscreenElement===frame){try{await document.exitFullscreen();}catch{}}
  frame.classList.remove("media-overlay");
- const dock=document.createElement("div");dock.className="gyste-watch-dock";dock.setAttribute("role","dialog");dock.setAttribute("aria-modal","true");dock.setAttribute("aria-label","Vídeo y comentarios");
+ const dock=document.createElement("div");dock.className="gyste-watch-dock";dock.setAttribute("role","dialog");dock.setAttribute("aria-modal","true");dock.setAttribute("aria-label",photo?"Foto y comentarios":"Vídeo y comentarios");if(photo)dock.classList.add("gyste-watch-photo");
  const top=document.createElement("div");top.className="gyste-watch-video";
  const bar=document.createElement("div");bar.className="gyste-watch-bar";
  const title=document.createElement("b");title.textContent="Comentarios";
@@ -3319,21 +3335,22 @@ async function gysteOpenWatch(frame){
  const bottom=document.createElement("div");bottom.className="gyste-watch-comments";
  dock.append(top,bar,bottom);document.body.append(dock);
  const framePh=document.createComment("gyste-watch-frame"),boxPh=document.createComment("gyste-watch-box");
- const wasHidden=box.classList.contains("hidden"),expand=frame.querySelector(".media-expand"),expandHidden=expand?.hidden;
+ const wasHidden=box.classList.contains("hidden"),expands=[...frame.querySelectorAll(".media-expand")],expandHidden=expands.map(x=>x.hidden);
  frame.before(framePh);box.before(boxPh);
  top.append(frame);bottom.append(box);// mismo elemento, movido en la misma tarea: no se pausa
- if(expand)expand.hidden=true;
+ expands.forEach(x=>{x.hidden=true;});
  box.classList.remove("hidden");document.documentElement.classList.add("gyste-watch-open");
  if(playing&&video.paused)video.play().catch(()=>{});
  const restore=()=>{
   if(!gysteWatch)return;gysteWatch=null;
-  const keep=!video.paused&&!video.ended;
+  const keep=!!video&&!video.paused&&!video.ended;
   if(framePh.isConnected){framePh.replaceWith(frame);}else frame.remove();
   if(boxPh.isConnected){boxPh.replaceWith(box);if(wasHidden)box.classList.add("hidden");}else box.remove();
-  if(expand)expand.hidden=expandHidden;
+  expands.forEach((x,i)=>{x.hidden=expandHidden[i];});
   dock.remove();document.documentElement.classList.remove("gyste-watch-open");
+  window.scrollTo({top:scrollY,left:0,behavior:"instant"});// vuelve al mismo punto del feed
   if(keep&&video.paused&&video.isConnected)video.play().catch(()=>{});
-  frame.querySelector(".media-comments")?.focus({preventScroll:true});
+  const back=frame.closest(".post")?.querySelector("[data-comments]");try{back?.focus({preventScroll:true});}catch{}
  };
  gysteWatch={dock,restore};
  close.onclick=restore;
@@ -3342,6 +3359,17 @@ async function gysteOpenWatch(frame){
  await loadComments(id);
 }
 document.addEventListener("fullscreenchange",()=>{const f=document.fullscreenElement;if(f?.classList?.contains("media-frame"))void gysteShowLiveComments(f);});
+// r154 · Solo se prepara el vídeo visible y el siguiente (metadatos, no el vídeo entero). Con ahorro de datos, ninguno.
+let gysteVideoPrep=null;
+function gysteWatchFeedVideos(root=document){
+ const vids=[...root.querySelectorAll("video[data-feed-video]")];if(!vids.length||typeof IntersectionObserver!=="function")return;
+ gysteVideoPrep?.disconnect();
+ gysteVideoPrep=new IntersectionObserver(entries=>{
+  if(gysteDataSaver())return;
+  for(const e of entries){if(!e.isIntersecting)continue;const v=e.target;if(v.preload==="none"&&!v.dataset.prepared){v.dataset.prepared="1";v.preload="metadata";}}
+ },{rootMargin:"0px 0px 100% 0px"});
+ vids.forEach(v=>gysteVideoPrep.observe(v));
+}
 // r151 · Traducir comentarios con el traductor integrado del navegador (en el propio teléfono, sin APIs de pago).
 const gysteTr={det:null,pairs:new Map()};
 function gysteCanTranslate(){return typeof self.Translator?.create==="function"&&typeof self.LanguageDetector?.create==="function";}
@@ -4751,7 +4779,7 @@ async function downloadPostVideo(id,b){
 }
 async function toggleComments(id){
 const box=document.getElementById("comments-"+id);if(!box)return;
-if(box.classList.contains("hidden")&&!gysteWatch){const v=[...(box.closest(".post")?.querySelectorAll(".media-frame video")||[])].find(x=>!x.paused&&!x.ended);if(v&&v.closest(".media-frame")?.querySelector(".media-comments")){await gysteOpenWatch(v.closest(".media-frame"));return;}}
+if(box.classList.contains("hidden")&&!gysteWatch){const target=gysteChatTarget(box.closest(".post"));if(target){await gysteOpenWatch(target);return;}}
 box.classList.toggle("hidden");
 if(!box.classList.contains("hidden"))await loadComments(id);
 }
