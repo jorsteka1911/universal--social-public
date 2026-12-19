@@ -1,6 +1,7 @@
-export const PHONE_BELL_URL="/audio-gyste/timbre-telefonico-r140.mp3";
-// r172: timbre casi continuo (como WhatsApp): el MP3 dura 2,38 s y se repite cada 2,5 s.
-export const PHONE_BELL_REPEAT_MS=2500;
+// r173: timbre original de GYSTE (melodía tipo marimba, 2,9 s). El anterior se conserva en audio-gyste/.
+export const PHONE_BELL_URL="/audio-gyste/timbre-gyste-r173.mp3";
+// r173: timbre continuo: el MP3 dura 2,9 s y se repite cada 3 s.
+export const PHONE_BELL_REPEAT_MS=3000;
 export const PHONE_RINGBACK_LEVEL=.75;
 // r172: refuerzo de volumen SOLO para la llamada entrante; el compresor evita la distorsión.
 export const PHONE_BELL_BOOST=2.2;

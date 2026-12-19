@@ -1,5 +1,5 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
-import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r172';
+import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r173';
 import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
@@ -49,6 +49,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  recoverMic.type="button";recoverMic.className="secondary";recoverMic.hidden=true;
  recoverMic.textContent="Volver a conectar el micrófono";
  note.before(recoverMic);
+ for(const [el,k] of [[restore,"callRestore"],[recoverMic,"callRecover"],[playbackHint,"callHint"]])if(el.dataset)el.dataset[k]=""; // r173
  // The separate copy action never exports the visible freeform diagnostic.
  const copyReport=document.createElement("button"),copyReportStatus=document.createElement("p"),copyReportText=document.createElement("textarea");
  copyReport.type="button";copyReport.className="secondary";copyReport.hidden=true;copyReport.textContent="Copiar diagnóstico";
@@ -56,6 +57,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  copyReportText.className="field";copyReportText.rows=8;copyReportText.readOnly=true;copyReportText.hidden=true;
  copyReportText.setAttribute("aria-label","Diagnóstico local para copiar manualmente");
  note.before(copyReport,copyReportStatus,copyReportText);
+ if(copyReport.dataset)copyReport.dataset.callCopy=""; // r173: diseño de videollamada a pantalla completa
  let lastPrivateReport=null,privateReportExpiry=null,reportJob=null;
  function clearPrivateCopy(){
   reportJob=null;copyReport.disabled=false;copyReportStatus.hidden=copyReportText.hidden=true;
@@ -215,7 +217,13 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   // r172: una videollamada en curso ocupa toda la pantalla (CSS en index.html,
   // .call-panel[data-videocall-live="1"]). Sin barra de reproductor en vídeo; en
   // llamadas de voz se conservan los controles nativos del audio remoto.
-  if(host.dataset){host.dataset.videocallLive=c?.video?"1":"0";host.dataset.videocallPhase=c?.phase||"";}
+  if(host.dataset){
+   host.dataset.videocallLive=c?.video?"1":"0";host.dataset.videocallPhase=c?.phase||"";
+   // r173: los botones solo se ocultan con la videollamada conectada (al tocar la
+   // imagen o 5 s después de conectar); al aceptar, llamar o reconectar se ven siempre.
+   if(!c?.video||c.phase!=="active")host.dataset.videocallUi="on";
+   else if(!c.uiTimer)c.uiTimer=setTimeout(()=>{if(call===c&&c.phase==="active"&&!c.uiTouched)host.dataset.videocallUi="off";},5000);
+  }
   remote.controls=extra.controls=!c?.video;
   accept.hidden=reject.hidden=c?.phase!=="incoming";end.hidden=!c;mute.hidden=!c?.stream;cam.hidden=!c?.stream?.getVideoTracks().length;
   const mic=c?.stream?.getAudioTracks()[0];const micLost=mic?.readyState==="ended";
@@ -313,7 +321,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);}
   const complete=()=>{ending=false;ui();if(c&&!unannounced){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id,incoming:c.owner!==uid}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(smartTimer);smartTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
-  if(c){clearTimeout(c.timer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.smart?.close();l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
+  if(c){clearTimeout(c.timer);clearTimeout(c.uiTimer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.smart?.close();l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
   local.srcObject=null;for(const el of players)detachRemote(el);mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
   if(!peers.length){if(!ending)complete();return;}
   let timer=null;
@@ -350,7 +358,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
    if(state==="connected"){clearInterval(l.retry);clearTimeout(l.reconnect);l.reconnect=null;clearTimeout(l.watchdog);l.watchdog=null;l.iceRestarts=0;c.phase="active";c.localTrace.mark("connected");clearTimeout(c.timer);void checkSmart(c);say("Conectado · "+(1+[...c.legs.values()].filter(x=>x.pc.connectionState==="connected").length)+" participantes");ui();}
-   else if(state==="disconnected"||state==="failed"){say(state==="disconnected"?"Conexión interrumpida. Reconectando…":"Conexión perdida. Reconectando…");scheduleRecovery(c,l);}
+   else if(state==="disconnected"||state==="failed"){if(host.dataset)host.dataset.videocallUi="on";say(state==="disconnected"?"Conexión interrumpida. Reconectando…":"Conexión perdida. Reconectando…");scheduleRecovery(c,l);}
   };
   return l;
  }
@@ -631,6 +639,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   clearInterval(diagTimer);diagTimer=setInterval(()=>{if(!call){clearInterval(diagTimer);diagTimer=null;diagout.hidden=true;return;}void refreshDiag();},5000);
  };
  remote.onclick=()=>playRemote(remote);extra.onclick=()=>playRemote(extra);
+ // r173: tocar la imagen muestra u oculta los botones (como en una videollamada normal).
+ const toggleCallUi=()=>{const c=call;if(!c?.video||c.phase!=="active"||!host.dataset)return;c.uiTouched=true;host.dataset.videocallUi=host.dataset.videocallUi==="off"?"on":"off";};
+ for(const el of [remote,extra,local])el?.addEventListener?.("click",toggleCallUi);
  async function profileName(id){const {data}=await db.from("gyste_profiles").select("display_name").eq("user_id",id).maybeSingle();return data?.display_name||"Contacto de Gyste";}
  add.onclick=async()=>{
   const c=call;if(!c||add.hidden)return;c.picking=!c.picking;ui();if(!c.picking)return;pick.replaceChildren();const hint=document.createElement("p");hint.textContent="Selecciona una conversación previa. La otra persona debe aprobar la incorporación.";pick.append(hint);
