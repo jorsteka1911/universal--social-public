@@ -21,10 +21,10 @@ entries.push({id:P_OWN,user_id:uid,content:"Mis pulseras nuevas",likes:0,audienc
 entries.push({id:P_SEC,user_id:second,content:"Mermelada casera de guayaba",likes:0,audience:"public",media_url:null,media_type:null,created_at:new Date(2026,2,1).toISOString()});
 const businesses=[{id:BZ_ME,owner_id:uid,name:"Pulseras Prueba",category:"artesania",city:"Matanzas",description:"Hechas a mano",status:"approved",created_at:new Date(2026,1,1).toISOString()},{id:BZ_SEC,owner_id:second,name:"Dulces Seguido",category:"comercio",city:"La Habana",description:"Dulces caseros",status:"approved",created_at:new Date(2026,1,2).toISOString()}];
 const products=[
- {id:PR_JAM,business_id:BZ_SEC,owner_id:second,title:"Mermelada de guayaba",price_text:"300 CUP",contact_kind:"whatsapp",contact_value:"+5351234567",active:true,created_at:new Date(2026,2,1).toISOString()},
+ {id:PR_JAM,business_id:BZ_SEC,owner_id:second,title:"Mermelada de guayaba",price_text:"3,00 €",contact_kind:"whatsapp",contact_value:"+5351234567",active:true,created_at:new Date(2026,2,1).toISOString()},
  {id:PR_OFF,business_id:BZ_SEC,owner_id:second,title:"Producto retirado secreto",price_text:"1 CUP",contact_kind:"whatsapp",contact_value:"+5351234567",active:false,created_at:new Date(2026,2,1).toISOString()},
  {id:PR_BAD,business_id:BZ_SEC,owner_id:second,title:"Enlace trampa",price_text:"",contact_kind:"enlace",contact_value:"javascript:alert(document.cookie)",active:true,created_at:new Date(2026,2,1).toISOString()},
- {id:PR_MINE,business_id:BZ_ME,owner_id:uid,title:"Pulsera de semillas",price_text:"500 CUP",contact_kind:"mensaje_gyste",contact_value:null,active:true,created_at:new Date(2026,2,1).toISOString()}];
+ {id:PR_MINE,business_id:BZ_ME,owner_id:uid,title:"Pulsera de semillas",price_text:"5,00 €",contact_kind:"mensaje_gyste",contact_value:null,active:true,created_at:new Date(2026,2,1).toISOString()}];
 const tags=[{post_id:P_SEC,product_id:PR_JAM,owner_id:second,media_index:0,x:null,y:null,hidden:false},{post_id:P_SEC,product_id:PR_OFF,owner_id:second,media_index:0,x:null,y:null,hidden:false},{post_id:P_SEC,product_id:PR_BAD,owner_id:second,media_index:0,x:null,y:null,hidden:false}];
 let seq=0;
 const comments=''',1)
@@ -60,6 +60,7 @@ SVG=b'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect wid
 types={'.mjs':'application/javascript','.js':'application/javascript','.webp':'image/webp','.vtt':'text/vtt'}
 P_OWN="44444444-4444-4444-8444-444444444441";P_SEC="44444444-4444-4444-8444-444444444442";BZ_SEC="22222222-2222-4222-8222-222222222222"
 
+def N(x):return str(x).replace('\xa0',' ').replace('\u202f',' ')
 def check(b,width):
  ctx=b.new_context(viewport={"width":width,"height":820},is_mobile=width<700,has_touch=width<700,service_workers='block')
  page=ctx.new_page();errs=[];page.on("pageerror",lambda e:errs.append(str(e)))
@@ -68,6 +69,7 @@ def check(b,width):
   url=r.request.url;path=urlparse(url).path
   if 'supabase-js' in url:return r.fulfill(body=stub,content_type='application/javascript')
   if url.split('?')[0]=='https://comercio-fixture.test/':return r.fulfill(body=(repo/'index.html').read_bytes(),content_type='text/html')
+  if path=='/api/fx':return r.fulfill(body='{"base":"EUR","date":"2026-12-18","rates":{"USD":"1.0412"},"source":"Banco Central Europeo"}',content_type='application/json')
   if url.startswith('https://comercio-fixture.test/foto.svg'):return r.fulfill(body=SVG,content_type='image/svg+xml')
   f=(repo/path.lstrip('/')).resolve()
   if str(f).startswith(str(repo)) and f.is_file() and f.suffix in types and f.parent==repo:return r.fulfill(body=f.read_bytes(),content_type=types[f.suffix])
@@ -77,8 +79,8 @@ def check(b,width):
  # 1 · tags under someone else's post: active product shown, inactive one never
  sec=page.locator(f'article[data-post-card="{P_SEC}"]');sec.wait_for(timeout=10000)
  strip=sec.locator('.gyste-tag-strip');strip.wait_for(timeout=10000)
- t=strip.inner_text()
- assert 'Mermelada de guayaba' in t and '300 CUP' in t,t
+ t=N(strip.inner_text())
+ assert 'Mermelada de guayaba' in t and '3,00 €' in t,t
  assert 'Producto retirado secreto' not in page.content(),"inactive product must not reach the page"
  # 2 · product sheet: safe WhatsApp link
  strip.locator('button:has-text("Mermelada")').click()
@@ -86,7 +88,8 @@ def check(b,width):
  a=sheet.locator('a.primary');href=a.get_attribute('href')
  assert href.startswith('https://wa.me/5351234567?text='),href
  assert 'noopener' in a.get_attribute('rel') and a.get_attribute('target')=='_blank'
- assert 'Dulces Seguido' in sheet.inner_text() and 'no cobra' in sheet.inner_text()
+ st=N(sheet.inner_text())
+ assert 'Dulces Seguido' in st and 'no procesa pagos' in st and '3,00 €' in st and '≈ 3,12 $' in st and '18/12/2026' in st and 'Comisión de GYSTE: 0 €' in st,st
  if environ.get("GYSTE_SHOTS"):page.screenshot(path=environ["GYSTE_SHOTS"]+f"/comercio-ficha-{width}.png")
  sheet.locator('[data-com-close]').click();sheet.wait_for(state='detached',timeout=5000)
  # 3 · a javascript: link stored in the database is never rendered
@@ -122,7 +125,8 @@ def check(b,width):
  page.locator('#gyste-catalog-slot [data-com-list] .gyste-product').first.wait_for(timeout=5000)
  before=len(page.evaluate('qa.writes'))
  slot.locator('[data-com-title]').fill('Collar artesanal')
- slot.locator('[data-com-price]').fill('800 CUP')
+ slot.locator('[data-com-price]').fill('8,5')
+ slot.locator('[data-com-currency]').select_option('USD')
  slot.locator('[data-com-kind]').select_option('enlace')
  slot.locator('[data-com-value]').fill('javascript:alert(1)')
  slot.locator('[data-com-save]').click()
@@ -132,20 +136,29 @@ def check(b,width):
  slot.locator('[data-com-save]').click()
  page.locator('#gyste-catalog-slot .gyste-product:has-text("Collar artesanal")').wait_for(timeout=5000)
  ins=[x for x in page.evaluate('qa.writes') if x[0]=='gyste_products' and x[1]=='insert']
- assert len(ins)==1 and ins[0][2]['contact_value']=='https://pulseras.example/collar' and set(ins[0][2])=={'business_id','title','price_text','contact_kind','contact_value','active'},ins
+ assert len(ins)==1 and ins[0][2]['contact_value']=='https://pulseras.example/collar' and N(ins[0][2]['price_text'])=='8,50 $' and set(ins[0][2])=={'business_id','title','price_text','contact_kind','contact_value','active'},ins
  card=page.locator('#gyste-catalog-slot .gyste-product:has-text("Collar artesanal")')
  card.locator('[data-com-toggle]').click()
  page.locator('#gyste-catalog-slot .gyste-product.off:has-text("Collar artesanal")').wait_for(timeout=5000)
  up=[x for x in page.evaluate('qa.writes') if x[0]=='gyste_products' and x[1]=='update']
  assert up and up[-1][2]=={'active':False},up
  if environ.get("GYSTE_SHOTS"):page.locator('#gyste-catalog-slot').scroll_into_view_if_needed();page.screenshot(path=environ["GYSTE_SHOTS"]+f"/comercio-catalogo-{width}.png")
+ # currency setting: USD first, then the product sheet shows dollars first
+ page.evaluate('goTab("appearance",null,true)')
+ page.locator('#gyste-fx-status:has-text("1 € = 1,0412 $")').wait_for(timeout=10000)
+ assert '18/12/2026' in N(page.locator('#gyste-fx-status').inner_text())
+ page.locator('[data-moneda="USD"]').click()
+ assert page.locator('[data-moneda="USD"]').get_attribute('aria-pressed')=='true'
+ if environ.get("GYSTE_SHOTS"):page.locator('#gyste-moneda-setting').scroll_into_view_if_needed();page.screenshot(path=environ["GYSTE_SHOTS"]+f"/moneda-ajuste-{width}.png")
+ page.evaluate('goTab("business",null,true)')
  # 6 · public catalog of another business loads only when tapped
  reads=page.evaluate('qa.reads.gyste_products||0')
  btn=page.locator(f'[data-business-catalog="{BZ_SEC}"]');btn.wait_for(timeout=5000)
  assert page.evaluate('qa.reads.gyste_products||0')==reads,"no catalog download before tapping"
  btn.click();boxc=btn.locator('xpath=following-sibling::div[contains(@class,"gyste-catalog-box")]')
  boxc.locator('.gyste-product').first.wait_for(timeout=5000)
- txt=boxc.inner_text();assert 'Mermelada de guayaba' in txt and 'retirado secreto' not in txt,txt
+ txt=N(boxc.inner_text());assert 'Mermelada de guayaba' in txt and 'retirado secreto' not in txt,txt
+ assert '≈ 3,12 $' in txt and '3,00 € (precio del negocio)' in txt,txt
  # 7 · nothing else written, no errors, no sideways scroll
  tables={x[0] for x in page.evaluate('qa.writes')}
  assert tables<= {'gyste_products','gyste_post_tags'},tables
