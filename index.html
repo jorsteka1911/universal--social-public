@@ -6591,6 +6591,18 @@ async function bindPresenceChoice(){
 setInterval(()=>void presenceTick(),30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void presenceTick();});
 
+// r181: mensajes que enviaste a una cuenta que se eliminó. Se conservan para ti, en solo lectura.
+function gysteDeletedPeerRow(last){
+ return `<div class="chat-contact" data-chat-deleted-peer="1"><span class="face" aria-hidden="true">👤</span><span class="chat-contact-text"><span><b>Usuario eliminado</b><span class="chat-snippet">${esc((last?.content||"").slice(0,100))}</span></span></span><button type="button" class="secondary" data-openchat-deleted="1" aria-label="Ver mensajes enviados a una cuenta eliminada">Ver</button><span class="chat-last-time">${esc(chatClock(last?.created_at))}</span></div>`;
+}
+async function gysteDeletedChatView(uid){
+ if(!uid||me?.id!==uid)return;
+ const {data,error}=await db.from("gyste_messages").select("id,content,created_at").eq("sender_id",uid).is("recipient_id",null).order("created_at",{ascending:true}).limit(200);
+ if(me?.id!==uid||tab!=="messages")return;
+ const items=error?'<p class="error" role="status">No se pudieron cargar estos mensajes.</p>':(data||[]).map(m=>`<div class="msg mine" style="max-width:100%;overflow-wrap:anywhere"><p>${esc(m.content||"")}</p><small class="muted">${esc(chatClock(m.created_at))}</small></div>`).join("")||'<p class="muted">No hay mensajes.</p>';
+ shell(`<section class="panel" data-chat-deleted-view="1"><button type="button" class="secondary" id="chat-deleted-back">← Volver a conversaciones</button><h2>Usuario eliminado</h2><p class="muted">Esta persona eliminó su cuenta. Tus mensajes se conservan solo para ti; no se pueden enviar respuestas.</p>${items}</section>`);
+ const back=document.getElementById("chat-deleted-back");if(back)back.onclick=()=>{chatUser=null;messagesView();};
+}
 async function messagesView(page=0){
  page=Number.isSafeInteger(page)&&page>=0&&page<=10000?page:0;
  stopChatRefresh();stopVoiceCapture();chatRenderSignature="";chatMediaCache.clear();
@@ -6602,10 +6614,10 @@ async function messagesView(page=0){
   if(error){gysteFault("mensajes",error);shell('<section class="panel"><p class="error" role="status">No se pudieron cargar las conversaciones.</p><button type="button" id="inbox-retry">Reintentar</button></section>');document.getElementById("inbox-retry").onclick=()=>{if(valid())messagesView(page);};return;}
   const {rows,hasMore}=gysteInboxPage(data);
   if(page>0&&!rows.length){return messagesView(page-1);}
-  const ids=rows.map(m=>m.peer_id);let map={};
+  const ids=rows.map(m=>m.peer_id).filter(Boolean),gonePeer=rows.find(m=>!m.peer_id);let map={};
   if(ids.length){const {data:u}=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);(u||[]).forEach(x=>map[x.user_id]=x);}
   if(!valid())return;
-  shell(`<section class="panel chat-inbox"><h2>Gyste Chat</h2><p class="muted">Tus conversaciones privadas</p><button type="button" class="secondary" id="presence-choice" disabled>Comprobando mi actividad…</button><p id="presence-status" role="status" aria-live="polite">Comprobando privacidad de actividad…</p><p class="muted">Actívalo una sola vez para que tus contactos con mensajes previos puedan ver tu actividad. Puedes ocultarla cuando quieras.</p><div class="chat-inbox-list">${ids.map(id=>{const last=rows.find(m=>m.peer_id===id);const unread=Math.max(0,Number(last?.unread_count)||0);return `<div class="chat-contact"><button type="button" class="face" data-member-profile="${esc(id)}" aria-label="Ver perfil">${avatarContent(map[id])}</button><button type="button" class="chat-contact-text ghost" data-member-profile="${esc(id)}" aria-label="Ver perfil"><span><b>${esc(map[id]?.display_name||"Miembro")}</b><span class="chat-snippet" data-presence-peer="${esc(id)}">Comprobando actividad…</span><span class="chat-snippet">${esc((last?.content||"").slice(0,100))}</span></span></button><button type="button" class="secondary" data-openchat="${esc(id)}" aria-label="Abrir conversación">Mensaje</button><span class="chat-last-time">${esc(chatClock(last?.created_at))}</span>${unread?`<span class="chat-count" aria-label="${unread} mensajes sin leer">${unread}</span>`:""}</div>`;}).join("")||'<p class="muted">Aún no tienes conversaciones.</p>'}</div><div class="actions">${page>0?'<button type="button" id="inbox-prev">Anteriores</button>':""}${hasMore?'<button type="button" id="inbox-next">Más conversaciones</button>':""}</div></section>`);
+  shell(`<section class="panel chat-inbox"><h2>Gyste Chat</h2><p class="muted">Tus conversaciones privadas</p><button type="button" class="secondary" id="presence-choice" disabled>Comprobando mi actividad…</button><p id="presence-status" role="status" aria-live="polite">Comprobando privacidad de actividad…</p><p class="muted">Actívalo una sola vez para que tus contactos con mensajes previos puedan ver tu actividad. Puedes ocultarla cuando quieras.</p><div class="chat-inbox-list">${ids.map(id=>{const last=rows.find(m=>m.peer_id===id);const unread=Math.max(0,Number(last?.unread_count)||0);return `<div class="chat-contact"><button type="button" class="face" data-member-profile="${esc(id)}" aria-label="Ver perfil">${avatarContent(map[id])}</button><button type="button" class="chat-contact-text ghost" data-member-profile="${esc(id)}" aria-label="Ver perfil"><span><b>${esc(map[id]?.display_name||"Miembro")}</b><span class="chat-snippet" data-presence-peer="${esc(id)}">Comprobando actividad…</span><span class="chat-snippet">${esc((last?.content||"").slice(0,100))}</span></span></button><button type="button" class="secondary" data-openchat="${esc(id)}" aria-label="Abrir conversación">Mensaje</button><span class="chat-last-time">${esc(chatClock(last?.created_at))}</span>${unread?`<span class="chat-count" aria-label="${unread} mensajes sin leer">${unread}</span>`:""}</div>`;}).join("")+(gonePeer?gysteDeletedPeerRow(gonePeer):"")||'<p class="muted">Aún no tienes conversaciones.</p>'}</div><div class="actions">${page>0?'<button type="button" id="inbox-prev">Anteriores</button>':""}${hasMore?'<button type="button" id="inbox-next">Más conversaciones</button>':""}</div></section>`);
   void bindPresenceChoice();void presenceTick();
   const prev=document.getElementById("inbox-prev"),next=document.getElementById("inbox-next");
   if(prev)prev.onclick=()=>{if(valid())messagesView(page-1);};
@@ -6638,6 +6650,7 @@ async function messagesView(page=0){
   }
   bindMemberProfiles();
   document.querySelectorAll("[data-openchat]").forEach(b=>{b.onclick=()=>{chatUser=b.dataset.openchat;messagesView();};});
+  document.querySelectorAll("[data-openchat-deleted]").forEach(b=>{b.onclick=()=>{if(valid())void gysteDeletedChatView(uid);};});
   return;
  }
  const target=chatUser;

@@ -33,7 +33,10 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 | Comentarios y reacciones de OTROS en sus publicaciones | **Se borran con la publicación** | Ya existe así en la base (`ON DELETE CASCADE`); sin la publicación no tienen dónde mostrarse |
 | Sus comentarios en publicaciones de otros | **Se borran**; las respuestas de otros a ese comentario **se conservan** | Las respuestas quedan sueltas (`SET NULL`) |
 | Republicaciones de OTROS de sus publicaciones | **Se conservan** (dejan de enlazar) | Son de otras personas |
-| Mensajes (enviados y recibidos) y llamadas | **Se borran para los dos** | La base ya está hecha así (`CASCADE` en emisor y receptor). Conservar la copia del otro exigiría cambiar esa regla: opcional, más adelante |
+| Mensajes que ESA cuenta envió | **Se borran** | Son sus datos |
+| Mensajes que OTRAS personas le enviaron | **Se conservan** para quien los escribió, como «Usuario eliminado» (solo lectura) | Corrección 1 (Fase 2): el destinatario pasa a vacío; la app ya lo muestra |
+| Invitaciones de llamada | **Se borran** | Caducan en segundos; no tienen valor |
+| Comentarios de otros en publicaciones de esa cuenta | **Se borran con la publicación** | Igual que cuando alguien borra hoy una publicación suya |
 | Archivos de los mensajes que OTROS le enviaron | **Se conservan** | Están en la carpeta de la otra persona (regla 7) |
 | Sus fotos, vídeos, audios y avatar en Storage | **Se borran**, solo si dueño = esa cuenta **y** carpeta = esa cuenta | Cualquier archivo dudoso no se toca y se informa |
 | Avisos que OTROS recibieron por algo que hizo | **Se conservan como «Usuario eliminado»** | `actor_id` pasa a vacío (`SET NULL`, ya existe) |
@@ -65,3 +68,21 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 5. **Romper:** intenta entrar en la página con tu cuenta de fundador y pulsar Eliminar → «Esta cuenta está protegida».
 6. Para no esperar 30 días en la prueba: con tu autorización, adelanto la fecha **solo de la cuenta A** y pulsas «Procesar».
    Comprueba: A ya no puede entrar; B sigue funcionando; el comentario de B en una publicación de otra persona sigue.
+
+## Correcciones r181 pedidas por ChatGPT y DeepSeek (todas probadas en base aislada con cuentas ficticias)
+
+| # | Corrección | Dónde | Prueba |
+|---|---|---|---|
+| 1 | No destruir los mensajes que otros enviaron | Fase 2 `gyste_purge_prepare_v1` + chat «Usuario eliminado» | base aislada: «O1 a U → Usuario eliminado» conservado; navegador 360/390 |
+| 2 | Borrado automático y gratuito | Fase 2: pg_cron diario 03:17 UTC + llave de un solo uso (10 min) + interruptor `GYSTE_PURGE_ENABLED` + máx. 20 por día | llave válida una sola vez; sin vencidas no llama a nada |
+| 3 | Fundador protegido | Fase 1: id fijo + tabla; disparadores en solicitudes, en `auth.users` (borrado) y en la fila de fundadores | rechazo por la app, por el servidor y por SQL directo; si el id fijo no coincide, la migración entera no se aplica |
+| 4 | Sesiones antiguas sin poder actuar | Fase 1: se cierran todas sus sesiones al pedirlo + disparador que bloquea escrituras nuevas (publicar, comentar, mensajes, reacciones, seguir, historias, votos, llamadas) y escrituras hacia la cuenta oculta | 5 intentos de U y 3 de O1 rechazados; O1 sigue funcionando normal con otros |
+| 5 | Archivos de Storage | `purge-core.js` (solo carpeta propia, lotes de 100, si falla no borra el usuario) | 6 pruebas con cliente simulado; real solo en Fase 2 |
+| 6 | Republicaciones | Ya seguro: solo se republican publicaciones públicas, la republicación no copia el contenido y el original se lee con RLS (si está oculto o borrado: «Publicación original no disponible») | revisado en `index.html` `postCard` |
+| 7 | Sin contraseña | Se acepta identificarse hace <10 min por contraseña, código o enlace al correo; la web tiene «No tengo o no recuerdo la contraseña» | navegador: código malo rechazado |
+| 8 | Google Play y RGPD | `docs/r181-cumplimiento-google-play-rgpd.md` | — |
+| 9 | Pruebas aisladas | base PostgreSQL 16 local con 4 cuentas ficticias | ver arriba + revertir y volver a aplicar |
+| 10 | Evidencias | mesa compartida (issue #1) | — |
+
+Archivos SQL: `supabase/propuestas/20261219_eliminar_cuenta_fase1.sql` (+ `.down.sql`) y `..._fase2.sql` (+ `.down.sql`).
+La función del servidor debe desplegarse con «verificar JWT» desactivado (hace su propia comprobación: llave o fundador), como `gyste-push-v2`.

@@ -6,7 +6,10 @@ root=Path(__file__).resolve().parents[1]
 page_html=(root/"eliminar-cuenta.html").read_bytes()
 stub=r'''window.qa={calls:[],status:{mode:null,status:"active"},founder:false,signouts:[]};
 window.supabase={createClient:()=>({
- auth:{signInWithPassword:async({email,password})=>password==="buena"?{data:{},error:null}:{data:null,error:{message:"Invalid"}},signOut:async(o)=>{qa.signouts.push(o);return{error:null}}},
+ auth:{signInWithPassword:async({email,password})=>password==="buena"?{data:{},error:null}:{data:null,error:{message:"Invalid"}},signOut:async(o)=>{qa.signouts.push(o);return{error:null}},
+  getSession:async()=>({data:{session:null},error:null}),
+  signInWithOtp:async(a)=>{qa.otp=a;return{data:{},error:null}},
+  verifyOtp:async(a)=>a.token==="123456"?{data:{},error:null}:{data:null,error:{message:"bad"}}},
  rpc:async(name,args)=>{qa.calls.push([name,args]);
   if(name==="gyste_account_status")return{data:qa.status,error:null};
   if(name==="gyste_request_account_deletion"){if(qa.founder)return{data:null,error:{message:"gyste_account: la cuenta del fundador está protegida"}};qa.status={mode:args.p_mode,status:"pending",purge_after:args.p_mode==="delete"?"2027-01-18T10:00:00Z":null};return{data:qa.status,error:null};}
@@ -46,9 +49,26 @@ def run(b,w,founder=False):
   assert p.evaluate("qa.signouts[0].scope")=="global"
   assert "18 de enero de 2027" in p.inner_text("#status-text")
  assert not errs,errs;p.close()
+def run_email(b,w):
+ p=b.new_page(viewport={"width":w,"height":760},is_mobile=True,has_touch=True);errs=[]
+ p.on("pageerror",lambda e:errs.append(str(e)))
+ p.route("**/*",lambda r:r.fulfill(body=page_html,content_type="text/html") if r.request.url.endswith("/eliminar-cuenta.html") else r.fulfill(body=stub if "supabase-js" in r.request.url else "",content_type="application/javascript"))
+ p.goto("https://cuenta-fixture.test/eliminar-cuenta.html")
+ p.click("text=No tengo o no recuerdo la contraseña")
+ p.fill("#link-email","prueba@ficticio.invalid");p.click("text=Enviarme el enlace")
+ p.wait_for_selector("#code-form:not([hidden])")
+ o=p.evaluate("qa.otp");assert o["options"]["shouldCreateUser"] is False and o["options"]["emailRedirectTo"].endswith("/eliminar-cuenta.html"),o
+ assert "Si ese correo tiene una cuenta" in p.inner_text("#msg")
+ # Romper 3: código equivocado no deja pasar
+ p.fill("#code","000000");p.click("text=Comprobar código");p.wait_for_function("document.getElementById('msg').textContent.includes('incorrecto')")
+ assert p.is_visible("#login") and p.is_hidden("#actions")
+ p.fill("#code","123456");p.click("text=Comprobar código");p.wait_for_selector("#actions:not([hidden])")
+ assert p.evaluate("document.documentElement.scrollWidth")<=w,"desborda"
+ assert not errs,errs;p.close()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=environ.get("GYSTE_CHROMIUM_EXE"),args=["--no-sandbox"])
  for w in (360,390):run(b,w);print(f"eliminar cuenta {w}px: OK",flush=True)
  run(b,360,founder=True);print("fundador protegido: OK")
+ run_email(b,360);print("entrar sin contraseña (enlace/código) 360px: OK")
  b.close()
 print("Alcance: Chromium con datos ficticios; no sustituye la prueba real.")

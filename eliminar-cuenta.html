@@ -25,7 +25,13 @@
 <form id="login-form"><label for="email">Correo</label><input id="email" type="email" autocomplete="username" required>
 <label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required>
 <button class="soft" type="submit">Entrar para continuar</button></form>
-<p>¿No recuerdas la contraseña? Ábrela en <a href="/">Gyste</a> → «¿Olvidaste tu contraseña?», y vuelve aquí.</p></section>
+<details id="email-way"><summary>No tengo o no recuerdo la contraseña</summary>
+<p>Te enviamos un enlace a tu correo. Ábrelo en este mismo móvil y volverás aquí ya identificado. Si el correo trae un código de 6 cifras, escríbelo abajo.</p>
+<form id="link-form"><label for="link-email">Correo de tu cuenta</label><input id="link-email" type="email" autocomplete="username" required>
+<button class="soft" type="submit">Enviarme el enlace</button></form>
+<form id="code-form" hidden><label for="code">Código del correo</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+<button class="soft" type="submit">Comprobar código</button></form>
+<p class="muted">Si el enlace te abre Gyste en lugar de esta página, vuelve a abrir gyste2025.vercel.app/eliminar-cuenta.html y entra con tu contraseña nueva desde «¿Olvidaste tu contraseña?».</p></details></section>
 
 <section class="box" id="status" hidden><h2>2. Estado de tu cuenta</h2><p id="status-text"></p>
 <button class="ok" id="recover" hidden>Recuperar mi cuenta</button></section>
@@ -42,7 +48,7 @@
 </main>
 <script>
 (()=>{
-const db=supabase.createClient("https://fmmsfyenevlordrupzdw.supabase.co","sb_publishable_FYw0EYzzVvxnBtVQwwxCAg_zQR13mS2",{auth:{persistSession:false,autoRefreshToken:false}});
+const db=supabase.createClient("https://fmmsfyenevlordrupzdw.supabase.co","sb_publishable_FYw0EYzzVvxnBtVQwwxCAg_zQR13mS2",{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:true,flowType:"implicit"}});
 const $=id=>document.getElementById(id),msg=t=>{$("msg").textContent=t;};
 const dateEs=v=>new Date(v).toLocaleDateString("es-ES",{day:"numeric",month:"long",year:"numeric"});
 let busy=false;
@@ -63,6 +69,24 @@ $("login-form").onsubmit=async e=>{
   $("login").hidden=true;msg("");await refresh();}
  finally{busy=false;}
 };
+$("link-form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;msg("Enviando…");
+ try{const email=$("link-email").value.trim();
+  const {error}=await db.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+"/eliminar-cuenta.html"}});
+  // Mismo mensaje exista o no la cuenta, para no revelar quién está registrado.
+  msg(error&&/rate|limit|seconds/i.test(error.message)?"Espera unos minutos antes de pedir otro correo.":"Si ese correo tiene una cuenta en Gyste, te hemos enviado un enlace. Revisa también «spam».");
+  $("code-form").hidden=false;}
+ finally{busy=false;}
+};
+$("code-form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;msg("Comprobando…");
+ try{const {error}=await db.auth.verifyOtp({email:$("link-email").value.trim(),token:$("code").value.replace(/\D/g,""),type:"email"});
+  $("code").value="";
+  if(error){msg("Código incorrecto o caducado.");return;}
+  $("login").hidden=true;msg("");await refresh();}
+ finally{busy=false;}
+};
+(async()=>{try{const {data}=await db.auth.getSession();if(data?.session){history.replaceState(null,"",location.pathname);$("login").hidden=true;await refresh();}}catch{}})();
 async function request(mode){
  if(busy)return;
  const word=$("word").value.trim().toUpperCase(),want=mode==="delete"?"ELIMINAR":"DESACTIVAR";
@@ -72,7 +96,7 @@ async function request(mode){
  busy=true;msg("Guardando…");
  try{
   const {error}=await db.rpc("gyste_request_account_deletion",{p_mode:mode,p_confirm:want,p_source:"web"});
-  if(error){msg(/fundador/.test(error.message)?"Esta cuenta está protegida y no se puede eliminar desde aquí.":/contraseña/.test(error.message)?"Por seguridad, vuelve a escribir tu contraseña (han pasado más de 10 minutos).":"No se pudo completar. No se ha cambiado nada.");return;}
+  if(error){msg(/fundador/.test(error.message)?"Esta cuenta está protegida y no se puede eliminar desde aquí.":/contraseña/.test(error.message)?"Por seguridad, vuelve a identificarte (han pasado más de 10 minutos).":"No se pudo completar. No se ha cambiado nada.");return;}
   await refresh();
   await db.auth.signOut({scope:"global"});
   msg(mode==="delete"?"Hecho. Se ha cerrado tu sesión en todos los dispositivos.":"Hecho. Tu cuenta está desactivada y se ha cerrado tu sesión.");

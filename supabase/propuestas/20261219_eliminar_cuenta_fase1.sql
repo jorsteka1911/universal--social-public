@@ -1,5 +1,6 @@
--- PROPUESTA r181 (NO APLICADA): «Eliminar mi cuenta» y «Desactivar temporalmente».
--- Solo añade: columnas nuevas, funciones nuevas, políticas RESTRICTIVAS nuevas y una tabla de registro.
+-- r181 FASE 1 (corregida tras ChatGPT y DeepSeek): solicitud, desactivación, ocultación, cancelación y recuperación.
+-- SIN borrado definitivo (eso es la Fase 2, en otro archivo, con autorización aparte).
+-- Solo añade: columnas nuevas, funciones nuevas, políticas RESTRICTIVAS nuevas y disparadores de protección.
 -- No borra ninguna fila, no cambia políticas existentes, no toca la cuenta de nadie al aplicarse.
 -- Una transacción, con copia previa.
 begin;
@@ -28,22 +29,49 @@ do $$ begin
   end if;
 end $$;
 
--- 2. Registro de eliminaciones terminadas (sin datos personales: solo una huella irreversible del id y recuentos).
-create table if not exists gyste_private.account_deletion_log(
-  id bigint generated always as identity primary key,
-  user_hash text not null,
-  requested_at timestamptz,
-  purged_at timestamptz not null default now(),
-  counts jsonb not null default '{}'::jsonb
-);
-alter table gyste_private.account_deletion_log enable row level security;
-revoke all on gyste_private.account_deletion_log from public, anon, authenticated;
-
 -- 3. ¿Es esta cuenta del fundador? (protección especial: nunca se puede desactivar ni eliminar desde la app ni la web).
+--    Doble comprobación: id FIJO del fundador escrito aquí (no depende de ninguna tabla) O la tabla de fundadores.
 create or replace function gyste_private.is_founder_v1(p_user uuid)
 returns boolean language sql stable security definer set search_path to '' as $$
-  select exists(select 1 from gyste_admin_private.founders f where f.user_id = p_user);
+  select p_user = '9eb36c12-ab61-423c-bb78-9296e1eef72c'::uuid
+      or exists(select 1 from gyste_admin_private.founders f where f.user_id = p_user);
 $$;
+
+-- 3b. Protección en el servidor contra borrados accidentales o malintencionados de la cuenta del fundador:
+--     aunque alguien llame a la base por otro camino, la solicitud y el borrado del usuario se rechazan.
+create or replace function gyste_private.guard_founder_request_v1()
+returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  if gyste_private.is_founder_v1(new.user_id) then
+    raise exception 'gyste_account: la cuenta del fundador está protegida' using errcode='42501';
+  end if;
+  return new;
+end;$$;
+create or replace function gyste_private.guard_founder_user_v1()
+returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  if gyste_private.is_founder_v1(old.id) then
+    raise exception 'gyste_account: la cuenta del fundador no se puede borrar' using errcode='42501';
+  end if;
+  return old;
+end;$$;
+create or replace function gyste_private.guard_founder_row_v1()
+returns trigger language plpgsql security definer set search_path to '' as $$
+begin
+  if old.user_id = '9eb36c12-ab61-423c-bb78-9296e1eef72c'::uuid then
+    raise exception 'gyste_account: el registro del fundador está protegido' using errcode='42501';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;$$;
+
+create or replace trigger gyste_guard_founder_request before insert or update on public.gyste_account_deletion_requests
+  for each row execute function gyste_private.guard_founder_request_v1();
+
+create or replace trigger gyste_guard_founder_user before delete on auth.users
+  for each row execute function gyste_private.guard_founder_user_v1();
+
+create or replace trigger gyste_guard_founder_row before delete or update on gyste_admin_private.founders
+  for each row execute function gyste_private.guard_founder_row_v1();
 
 -- 4. ¿Se puede mostrar esta cuenta a los demás? (falso mientras está desactivada o pendiente de eliminación).
 create or replace function gyste_private.account_visible_v1(p_user uuid)
@@ -51,12 +79,14 @@ returns boolean language sql stable security definer set search_path to '' as $$
   select not exists(select 1 from public.gyste_account_deletion_requests r where r.user_id = p_user);
 $$;
 
--- 5. Verificación de identidad en el servidor: la sesión debe venir de escribir la contraseña hace menos de 10 minutos.
---    (Supabase guarda en el token «amr» el método y la hora del inicio de sesión; no se puede falsificar.)
+-- 5. Verificación de identidad en el servidor: la sesión debe venir de identificarse hace menos de 10 minutos,
+--    con contraseña, o con un código/enlace enviado a su correo (para quien no recuerde o no tenga contraseña).
+--    (Supabase guarda en el token «amr» el método y la hora del inicio de sesión; va firmado y no se puede falsificar.)
 create or replace function gyste_private.recent_password_auth_v1()
 returns boolean language sql stable security definer set search_path to '' as $$
   select coalesce((
-    select bool_or((e->>'method') = 'password' and (e->>'timestamp')::bigint >= extract(epoch from now())::bigint - 600)
+    select bool_or((e->>'method') in ('password','otp','magiclink','recovery','email/signup')
+                   and (e->>'timestamp')::bigint >= extract(epoch from now())::bigint - 600)
     from jsonb_array_elements(coalesce(auth.jwt()->'amr', '[]'::jsonb)) e), false);
 $$;
 
@@ -98,6 +128,10 @@ begin
         updated_at = now()
     where r.status = 'pending'
   returning * into v_row;
+  -- Cerrar TODAS sus sesiones abiertas (otros móviles u ordenadores): solo las de esta cuenta.
+  -- Los tokens que aún no han caducado tampoco pueden publicar, comentar ni escribir (punto 10).
+  delete from auth.refresh_tokens where user_id = v_uid::text;
+  delete from auth.sessions where user_id = v_uid;
   return jsonb_build_object('mode', v_row.mode, 'status', v_row.status, 'purge_after', v_row.purge_after);
 end;$$;
 
@@ -135,85 +169,57 @@ create policy gyste_account_hidden_stories on public.gyste_stories as restrictiv
 create policy gyste_account_hidden_comments on public.gyste_comments as restrictive for select to anon, authenticated
   using (user_id = (select auth.uid()) or gyste_private.account_visible_v1(user_id));
 
--- 10. Preparar el borrado definitivo de UNA cuenta vencida. Solo lo puede ejecutar el servidor (service_role),
---     desde la función gyste-account-purge, nunca una persona desde la app (sin permiso para anon ni authenticated).
---     Borra SOLO filas de esa cuenta que no se borrarían solas al eliminar el usuario (tablas sin clave ajena).
---     Lo demás lo borra la base de datos al eliminar el usuario (ON DELETE CASCADE ya existente).
-create or replace function public.gyste_purge_prepare_v1(p_user uuid)
-returns jsonb language plpgsql security definer set search_path to '' as $$
-declare v_req public.gyste_account_deletion_requests; c jsonb := '{}'::jsonb; n int;
+-- 10. Una cuenta desactivada o pendiente de eliminación NO puede actuar, aunque tenga una sesión antigua abierta:
+--     no publica, no comenta, no envía mensajes, no reacciona, no sigue, no sube historias, no vota, no llama.
+--     Tampoco se le pueden enviar mensajes, llamadas ni seguimientos nuevos mientras está oculta.
+--     Solo afecta a escrituras NUEVAS de esa cuenta; recuperar la cuenta (función 8) siempre funciona.
+--     Las acciones del servidor (sin usuario) no se bloquean.
+create or replace function gyste_private.block_hidden_account_v1()
+returns trigger language plpgsql security definer set search_path to '' as $$
+declare v_uid uuid := auth.uid(); v_target text;
 begin
-  if p_user is null then raise exception 'purga: sin usuario'; end if;
-  if gyste_private.is_founder_v1(p_user) then raise exception 'purga: la cuenta del fundador está protegida'; end if;
-  select * into v_req from public.gyste_account_deletion_requests where user_id = p_user for update;
-  if not found or v_req.mode <> 'delete' or v_req.status not in ('pending','processing') or v_req.purge_after > now() then
-    raise exception 'purga: no hay una eliminación vencida para esta cuenta';
+  if v_uid is not null and not gyste_private.account_visible_v1(v_uid) then
+    raise exception 'gyste_account: tu cuenta está desactivada o pendiente de eliminación. Recupérala para seguir usando GYSTE.' using errcode='42501';
   end if;
-  update public.gyste_account_deletion_requests set status='processing', updated_at=now() where user_id = p_user;
-
-  delete from public.gyste_call_invites where caller_id = p_user or recipient_id = p_user;          get diagnostics n=row_count; c:=c||jsonb_build_object('call_invites',n);
-  delete from public.gyste_story_poll_votes where user_id = p_user;                                  get diagnostics n=row_count; c:=c||jsonb_build_object('poll_votes',n);
-  delete from public.gyste_post_tags where owner_id = p_user;                                        get diagnostics n=row_count; c:=c||jsonb_build_object('post_tags',n);
-  delete from public.gyste_products where owner_id = p_user;                                         get diagnostics n=row_count; c:=c||jsonb_build_object('products',n);
-  delete from public.gyste_push_receipts where user_id = p_user;                                     get diagnostics n=row_count; c:=c||jsonb_build_object('push_receipts',n);
-  delete from public.gyste_push_rate_limits where sender_id = p_user;                                get diagnostics n=row_count; c:=c||jsonb_build_object('push_rate',n);
-  delete from public.gyste_push_subscribe_rate_limits where user_id = p_user;                        get diagnostics n=row_count; c:=c||jsonb_build_object('push_subscribe_rate',n);
-  delete from public.gyste_push_failed_deliveries where recipient_id = p_user or sender_id = p_user; get diagnostics n=row_count; c:=c||jsonb_build_object('push_failed',n);
-  -- Listas «publicación para personas elegidas» de OTRAS personas: solo se quita su id de la lista (la publicación se conserva).
-  update public.gyste_post_audience set member_ids = array_remove(member_ids, p_user) where p_user = any(member_ids);
-  get diagnostics n=row_count; c:=c||jsonb_build_object('audience_lists_cleaned',n);
-  -- Republicaciones de OTRAS personas de sus publicaciones: se conservan (dejan de apuntar a la publicación borrada).
-  update public.posts set repost_of = null
-   where user_id <> p_user and repost_of in (select id from public.posts where user_id = p_user);
-  get diagnostics n=row_count; c:=c||jsonb_build_object('reposts_kept',n);
-  return c;
+  if tg_nargs > 0 then
+    v_target := to_jsonb(new) ->> tg_argv[0];
+    if v_target is not null and v_target::uuid <> coalesce(v_uid, '00000000-0000-0000-0000-000000000000'::uuid)
+       and not gyste_private.account_visible_v1(v_target::uuid) then
+      raise exception 'gyste_account: esta cuenta no está disponible' using errcode='42501';
+    end if;
+  end if;
+  return new;
 end;$$;
-revoke all on function public.gyste_purge_prepare_v1(uuid) from public, anon, authenticated;
-grant execute on function public.gyste_purge_prepare_v1(uuid) to service_role;
+revoke all on function gyste_private.block_hidden_account_v1() from public, anon, authenticated;
+revoke all on function gyste_private.guard_founder_request_v1() from public, anon, authenticated;
+revoke all on function gyste_private.guard_founder_user_v1() from public, anon, authenticated;
+revoke all on function gyste_private.guard_founder_row_v1() from public, anon, authenticated;
 
--- 11. Lista de eliminaciones vencidas (para la función del servidor y el panel del fundador).
-create or replace function public.gyste_purge_due_v1()
-returns table(user_id uuid, requested_at timestamptz, purge_after timestamptz, status text)
-language sql stable security definer set search_path to '' as $$
-  select r.user_id, r.requested_at, r.purge_after, r.status from public.gyste_account_deletion_requests r
-  where r.mode='delete' and r.status in ('pending','processing') and r.purge_after <= now()
-    and not gyste_private.is_founder_v1(r.user_id)
-  order by r.purge_after limit 20;
-$$;
-revoke all on function public.gyste_purge_due_v1() from public, anon, authenticated;
-grant execute on function public.gyste_purge_due_v1() to service_role;
+create or replace trigger gyste_block_hidden_account before insert on public.posts for each row execute function gyste_private.block_hidden_account_v1();
 
--- 12. Registrar una eliminación terminada (solo servidor).
-create or replace function public.gyste_purge_log_v1(p_user uuid, p_requested timestamptz, p_counts jsonb)
-returns void language sql security definer set search_path to '' as $$
-  insert into gyste_private.account_deletion_log(user_hash, requested_at, counts)
-  values (encode(sha256(convert_to(p_user::text || ':gyste-borrado', 'UTF8')), 'hex'), p_requested, coalesce(p_counts,'{}'::jsonb));
-$$;
-revoke all on function public.gyste_purge_log_v1(uuid,timestamptz,jsonb) from public, anon, authenticated;
-grant execute on function public.gyste_purge_log_v1(uuid,timestamptz,jsonb) to service_role;
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_comments for each row execute function gyste_private.block_hidden_account_v1();
 
--- 13. Solo servidor: ¿la persona que pulsa «Procesar» en el panel es el fundador?
-create or replace function public.gyste_purge_caller_ok_v1(p_user uuid)
-returns boolean language sql stable security definer set search_path to '' as $$
-  select gyste_private.is_founder_v1(p_user);
-$$;
-revoke all on function public.gyste_purge_caller_ok_v1(uuid) from public, anon, authenticated;
-grant execute on function public.gyste_purge_caller_ok_v1(uuid) to service_role;
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_messages for each row execute function gyste_private.block_hidden_account_v1('recipient_id');
 
--- 14. Solo servidor: archivos que pertenecen ÚNICAMENTE a esa cuenta (dueño = la cuenta Y carpeta = la cuenta).
---     Cualquier archivo dudoso (dueño y carpeta no coinciden) NO se lista y NO se borra.
-create or replace function public.gyste_purge_objects_v1(p_user uuid)
-returns table(bucket_id text, name text) language sql stable security definer set search_path to '' as $$
-  select o.bucket_id, o.name from storage.objects o
-  where o.owner_id = p_user::text and split_part(o.name, '/', 1) = p_user::text
-    and exists(select 1 from public.gyste_account_deletion_requests r
-               where r.user_id = p_user and r.mode = 'delete' and r.status = 'processing')
-  order by 1, 2;
-$$;
-revoke all on function public.gyste_purge_objects_v1(uuid) from public, anon, authenticated;
-grant execute on function public.gyste_purge_objects_v1(uuid) to service_role;
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_call_invites for each row execute function gyste_private.block_hidden_account_v1('recipient_id');
 
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_follows for each row execute function gyste_private.block_hidden_account_v1('followed_id');
+
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_stories for each row execute function gyste_private.block_hidden_account_v1();
+
+create or replace trigger gyste_block_hidden_account before insert on public.reactions for each row execute function gyste_private.block_hidden_account_v1();
+
+create or replace trigger gyste_block_hidden_account before insert on public.photo_reactions for each row execute function gyste_private.block_hidden_account_v1();
+
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_story_poll_votes for each row execute function gyste_private.block_hidden_account_v1();
+
+create or replace trigger gyste_block_hidden_account before insert on public.gyste_reel_comment_hearts for each row execute function gyste_private.block_hidden_account_v1();
+
+-- Comprobación final dentro de la misma transacción: el fundador sigue presente y la copia está completa.
 do $$ begin
+  if not exists(select 1 from gyste_admin_private.founders where user_id='9eb36c12-ab61-423c-bb78-9296e1eef72c'::uuid) then
+    raise exception 'el id fijo del fundador no coincide con la tabla de fundadores: no se aplica nada';
+  end if;
   if (select count(*) from gyste_backup_20261219_r181.deletion_requests) > (select count(*) from public.gyste_account_deletion_requests) then
     raise exception 'copia incompleta';
   end if;
