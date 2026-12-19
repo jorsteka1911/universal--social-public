@@ -12,7 +12,7 @@ test("Inicio starts with the launch bar, then stories, people and the feed",()=>
  const stories=html.indexOf("${contentFirst?homeStoriesHTML()");
  const circle=html.indexOf("${contentFirst?homeCircleHTML()");
  assert.ok(launch>0&&launch<stories&&stories<circle&&circle<html.indexOf('<div id="feed">',circle));
- assert.match(html,/data-tab="messages" class="home-action-messages">\$\{gysteIcon\("messages"\)\}Mensajes\$\{unreadBadge\("messages"\)\}/);
+ assert.match(html,/\$\{navButton\("messages","Mensajes","✉"\)\}/);assert.match(html,/\["messages","notifications"\]\.includes\(dest\)\?unreadBadge\(dest\)/); // r167: inbox with badge in the bottom bar, no duplicate in the launch bar
 });
 test("shorts rail sits right after the first member post and loads lazily",()=>{
  assert.match(html,/<div id="feed">\$\{communityCards\[0\]\|\|""\}\$\{contentFirst&&page===0\?'<div id="gyste-shorts-slot"><\/div>(?:<div id="gyste-retos-slot"><\/div>)?':""\}/);

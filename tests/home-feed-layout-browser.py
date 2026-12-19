@@ -30,7 +30,8 @@ def run(browser,width,no_stories=False):
  assert page.locator('.gyste-home-heading').count()==0,"old hero card removed"
  assert launch.bounding_box()['y']<260,"launch bar is at the top"
  assert page.evaluate('!!(document.querySelector(".home-launch").compareDocumentPosition(document.querySelector("#home-story-rail"))&Node.DOCUMENT_POSITION_FOLLOWING)')
- for tab in ('reels','videos','messages'):assert launch.locator(f'[data-tab={tab}]').is_visible(),tab
+ for tab in ('reels','videos'):assert launch.locator(f'[data-tab={tab}]').is_visible(),tab
+ assert page.locator('.mobile-nav [data-tab=messages]' if width<700 else '.desktop-nav [data-tab=messages]').is_visible(),'inbox in the navigation (r167)'
  rail=page.locator('#home-story-rail')
  if no_stories:
   page.locator('#home-story-rail .gyste-short-story').first.wait_for(timeout=8000)

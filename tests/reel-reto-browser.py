@@ -31,6 +31,7 @@ def open_page(b,seed=None,width=390):
    return r.fulfill(body=f.read_bytes(),content_type=types[f.suffix])
   return r.fulfill(body='',content_type='application/javascript')
  page.route('**/*',route);page.goto('https://reto-reel-fixture.test/')
+ page.locator('#home-discover-folder > summary').click() # r167: retos live in the «Descubre más» folder
  card=page.locator('#gyste-retos-slot .gyste-retos');card.wait_for(timeout=10000)
  return ctx,page,errs,card
 with sync_playwright() as p:
