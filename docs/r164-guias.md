@@ -21,27 +21,32 @@ Pasos (Chrome en Android):
 
 Notas: si algún día lo cambias, los códigos vivos dejan de valer (caducan solos en 24 h); no se pierde nada.
 
-## 2. TURN gratuito y seguro (España ↔ Cuba)
+## 2. TURN gratuito y seguro (España ↔ Cuba) — revisado r166
 
-Situación: las llamadas usan solo STUN (Google y, desde r164, Cloudflare). Sin TURN, las llamadas
-fallan cuando alguno de los dos está detrás de NAT estricta (muy habitual en datos móviles y en la red de ETECSA).
+Situación: las llamadas usan solo STUN (Google y Cloudflare). Sin TURN fallan cuando alguno
+de los dos está detrás de NAT estricta (muy habitual en datos móviles y en la red de ETECSA).
 
-| Opción | Coste | Riesgo de cargos | Cuba | Recomendación |
-|---|---|---|---|---|
-| Metered «Open Relay» (gratis) | 0 € · 20 GB/mes | Ninguno: límite duro, sin tarjeta | Proveedor canadiense; puertos 80/443 y TLS ayudan con redes restrictivas. Hay que probarlo desde Cuba | **1ª opción** |
-| Cloudflare Realtime TURN | 1.000 GB/mes gratis, luego 0,05 $/GB | Puede generar cargos si se supera | Empresa de EE. UU. sujeta a sanciones; acceso desde Cuba no garantizado | Solo con tu autorización y límite de gasto |
-| coturn propio en VM gratuita | 0 € en teoría | Requiere tarjeta y mantenimiento | Depende del proveedor | No recomendado ahora |
+**Verificado el 19/12/2026 leyendo las condiciones de Metered (www.metered.ca/terms):**
+- Cláusula 2.3: «You must not use the Services if you are … from a territory subject to comprehensive
+  sanctions» según las leyes de Canadá, EE. UU., UE o Reino Unido. Cuba está bajo sanciones integrales de EE. UU.
+  → **usar Metered desde Cuba incumpliría sus condiciones. No se recomienda ni se activa.**
+- Su página de precios indica plan gratuito «No credit card required» y límite duro sin cargos; la página
+  Open Relay anuncia 20 GB/mes, pero la tabla de precios muestra «Free: 500 MB trial». Cifras contradictorias.
+- Cloudflare (EE. UU.) tiene el mismo problema de sanciones y además cobra a partir de 1.000 GB.
 
-Cómo activarlo (Metered, gratis, cuando lo autorices):
-1. Crea una cuenta gratuita en metered.ca → «Open Relay» / TURN Server (plan gratis, sin tarjeta).
-2. En Vercel → proyecto → Settings → Environment Variables añade:
-   - `METERED_TURN_DOMAIN` = tu subdominio (p. ej. `gyste.metered.live`)
-   - `METERED_TURN_API_KEY` = la clave que te da Metered (no la pegues en el chat).
-3. Redeploy. Comprobación: `https://gyste2025.vercel.app/api/turn` debe mostrar `"turn":true`.
-   Desde ese momento GYSTE usa TURN solo cuando la conexión directa falla.
+| Opción | Coste | Cuba | Estado |
+|---|---|---|---|
+| Metered Open Relay | 0 € | Prohibido por sus condiciones (cláusula 2.3) | **Descartado** |
+| Cloudflare TURN | 0 € hasta 1.000 GB, luego 0,05 $/GB | Empresa de EE. UU., sanciones | Descartado salvo autorización |
+| **coturn propio** (software libre) en un servidor europeo | ~4–6 €/mes (VPS) → **necesita tu autorización** | Depende de las condiciones del proveedor elegido (hay que leerlas antes) | **Recomendado**; GYSTE ya lo soporta |
 
-Pruebas que necesitan dos teléfonos físicos: España (wifi) ↔ Cuba (datos ETECSA), España (datos) ↔ Cuba (wifi Nauta),
-llamada de voz y vídeo, colgar/reconectar al cambiar wifi↔datos, timbre con la app cerrada.
+Soporte ya incluido (r166): si en Vercel existen `TURN_URLS` (p. ej. `turns:turn.tudominio:443?transport=tcp`)
+y `TURN_SHARED_SECRET` (el mismo `static-auth-secret` de coturn), `/api/turn` entrega credenciales
+temporales de 1 hora firmadas (HMAC). El secreto nunca sale del servidor. Puerto 443 con TLS ayuda con redes restrictivas.
+Sin estas variables: solo STUN, como ahora.
+
+Pruebas que necesitan dos teléfonos físicos: España (wifi) ↔ Cuba (datos ETECSA), España (datos) ↔ Cuba (wifi),
+voz y vídeo, cambio wifi↔datos en mitad de la llamada, timbre con la app cerrada y con el teléfono bloqueado.
 
 ## 3. Play Store (Android)
 

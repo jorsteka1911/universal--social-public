@@ -1,4 +1,4 @@
--- PROPUESTA (NO APLICADA). Requiere autorización expresa del propietario.
+-- APLICADA el 19/12/2026 con autorización del propietario (copia gyste_backup_20261219 verificada).
 -- Panel de administrador v2: solo aditivo (CREATE OR REPLACE de funciones
 -- NUEVAS). No modifica tablas, no borra nada, no toca la v1.
 -- Privacidad: solo moderadores (gyste_moderators). No devuelve correos,

@@ -55,3 +55,18 @@ test("calls module uses currentIce and index busts its cache",async()=>{
  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
  assert.match(html,/gyste-calls-v02\.mjs\?v=r164-ice/);
 });
+test("api/turn with own coturn returns 1 h HMAC credentials, preferred over Metered",async()=>{
+ const crypto=await import("node:crypto");
+ const r=res();const now=Date.parse("2026-12-19T12:00:00Z");
+ await handler({method:"GET",headers:{}},r,{now,env:{TURN_URLS:"turns:turn.gyste.example:443?transport=tcp, javascript:x",TURN_SHARED_SECRET:"0123456789abcdef0123",METERED_TURN_DOMAIN:"gyste.metered.live",METERED_TURN_API_KEY:"abcdefgh1234"},fetch:async()=>{throw new Error("must not fetch");}});
+ const t=r.body.iceServers[1];
+ assert.equal(r.body.turn,true);assert.deepEqual(t.urls,["turns:turn.gyste.example:443?transport=tcp"]);
+ assert.equal(t.username,String(now/1000+3600)+":gyste");
+ assert.equal(t.credential,crypto.createHmac("sha1","0123456789abcdef0123").update(t.username).digest("base64"));
+ assert.equal(JSON.stringify(r.body).includes("0123456789abcdef0123"),false,"secret never sent");
+ assert.equal(r.h["Cache-Control"],"private, no-store");
+});
+test("api/turn ignores a short coturn secret",async()=>{
+ const r=res();await handler({method:"GET",headers:{}},r,{env:{TURN_URLS:"turn:t.example.org:3478",TURN_SHARED_SECRET:"short"}});
+ assert.equal(r.body.turn,false);
+});
