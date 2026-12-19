@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r158-rachas">
+<meta name="gyste-build" content="2026-12-19-r159-actualizador">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -904,6 +904,11 @@ html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
 .gyste-immersive-nav{display:flex;gap:8px;padding:8px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .gyste-immersive-nav button{flex:1;min-height:44px}
 /* r156 · Mi Círculo */
+/* r159 · Actualizador */
+#gyste-update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));z-index:9500;width:min(520px,calc(100vw - 20px));display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:16px;background:linear-gradient(120deg,#123a4d,#1d2f55);border:1px solid #6ce6c4;color:#eaf6f8;box-shadow:0 8px 28px #000a}
+#gyste-update-banner span{flex:1 1 180px;font-weight:700}#gyste-update-banner small{font-weight:500;opacity:.8}
+#gyste-update-banner button{min-height:44px}
+.gyste-menu-version{display:grid;gap:6px;margin:0 0 10px}.gyste-menu-version p{margin:0}
 /* r158 · Rachas de círculo */
 .gyste-rachas-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:none}
 .gyste-racha{position:relative;flex:0 0 172px;scroll-snap-align:start;display:grid;justify-items:center;gap:4px;padding:12px 10px;border-radius:18px;border:1px solid #2a5568;background:linear-gradient(160deg,#10283a,#0b1c29);text-align:center}
@@ -1217,7 +1222,7 @@ ${navButton("reels","Reels","▶")}
 <button type="button" id="compose-btn" aria-label="Crear publicación"><b class="create-icon" aria-hidden="true">+</b>Crear</button>
 ${navButton("messages","Mensajes","✉")}
 ${navButton("profile","Perfil","○")}
-</nav><dialog id="quick-menu-dialog" class="gyste-menu-dialog" aria-labelledby="quick-menu-title"><div class="gyste-menu-head"><h2 id="quick-menu-title">Tu Gyste</h2><button type="button" id="quick-menu-close" class="secondary" aria-label="Cerrar menú">✕</button></div><div class="gyste-menu-scroll" tabindex="0" aria-label="Secciones de Gyste"><p class="muted" style="font-size:12px">Versión de comprobación: ${esc(GYSTE_BUILD)}</p><section><h3>Conectar</h3><div class="gyste-menu-grid"><button type="button" data-tab="explore"><span aria-hidden="true">⌕</span><span>Personas</span></button><button type="button" data-tab="messages"><span aria-hidden="true">✉</span><span>Mensajes</span></button><button type="button" data-tab="notifications"><span aria-hidden="true">🔔</span><span>Avisos</span></button><button type="button" data-tab="spaces"><span aria-hidden="true">✧</span><span>Comunidades</span></button></div></section><section><h3>Crear y descubrir</h3><div class="gyste-menu-grid"><button type="button" data-tab="studio"><span aria-hidden="true">✨</span><span>Estudio creativo</span></button><button type="button" data-tab="reels"><span aria-hidden="true">▶</span><span>Reels</span></button><button type="button" data-tab="videos"><span aria-hidden="true">🎥</span><span>Vídeos</span></button><button type="button" data-tab="stories"><span aria-hidden="true">⏳</span><span>Historias</span></button><button type="button" data-tab="saved"><span aria-hidden="true">🔖</span><span>Guardados</span></button><button type="button" data-tab="searchposts"><span aria-hidden="true">⌕</span><span>Buscar publicaciones</span></button><button type="button" data-tab="challenges"><span aria-hidden="true">🏆</span><span>Retos y talentos</span></button></div></section><section><h3>Aprender y disfrutar</h3><div class="gyste-menu-grid"><button type="button" data-tab="learn"><span aria-hidden="true">📚</span><span>Aprender</span></button><button type="button" data-tab="pages"><span aria-hidden="true">📰</span><span>Páginas y noticias</span></button><button type="button" data-tab="history"><span aria-hidden="true">📷</span><span>Historia documental</span></button><button type="button" data-tab="series"><span aria-hidden="true">🎬</span><span>Frutinovelas</span></button></div></section><section><h3>Negocios y proyectos</h3><div class="gyste-menu-grid"><button type="button" data-tab="business"><span aria-hidden="true">🏪</span><span>Negocios</span></button><button type="button" data-tab="commercial"><span aria-hidden="true">📈</span><span>Promocionar mi negocio</span></button><button type="button" data-tab="apps"><span aria-hidden="true">📱</span><span>Aplicaciones y proyectos</span></button></div></section><section><h3>Tu cuenta y ayuda</h3><div class="gyste-menu-grid"><button type="button" data-tab="assist"><span aria-hidden="true">♿</span><span>Accesibilidad</span></button><button type="button" data-tab="antiscam"><span aria-hidden="true">🛡</span><span>Revisar estafas</span></button><button type="button" data-tab="pending"><span aria-hidden="true">📤</span><span>Archivos pendientes</span></button><button type="button" data-tab="appearance"><span aria-hidden="true">🎨</span><span>Apariencia y ahorro de datos</span></button><button type="button" data-tab="safety"><span aria-hidden="true">🛡</span><span>Seguridad</span></button><button type="button" data-tab="feedback"><span aria-hidden="true">💡</span><span>Opiniones y errores · revisión con IA</span></button><button type="button" data-tab="help"><span aria-hidden="true">❔</span><span>Cómo usar Gyste</span></button><button type="button" data-tab="install"><span aria-hidden="true">📲</span><span>Instalar Gyste</span></button><button type="button" data-tab="about"><span aria-hidden="true">ℹ</span><span>Acerca de Gyste</span></button></div></section></div></dialog>`;
+</nav><dialog id="quick-menu-dialog" class="gyste-menu-dialog" aria-labelledby="quick-menu-title"><div class="gyste-menu-head"><h2 id="quick-menu-title">Tu Gyste</h2><button type="button" id="quick-menu-close" class="secondary" aria-label="Cerrar menú">✕</button></div><div class="gyste-menu-scroll" tabindex="0" aria-label="Secciones de Gyste"><div class="gyste-menu-version"><p>Versión de GYSTE: <b>${esc(gysteBuildLabel(GYSTE_BUILD))}</b></p><button type="button" class="secondary full" id="gyste-menu-update">🔄 Buscar actualizaciones</button><p id="gyste-menu-update-status" class="muted" role="status" aria-live="polite"></p></div><section><h3>Conectar</h3><div class="gyste-menu-grid"><button type="button" data-tab="explore"><span aria-hidden="true">⌕</span><span>Personas</span></button><button type="button" data-tab="messages"><span aria-hidden="true">✉</span><span>Mensajes</span></button><button type="button" data-tab="notifications"><span aria-hidden="true">🔔</span><span>Avisos</span></button><button type="button" data-tab="spaces"><span aria-hidden="true">✧</span><span>Comunidades</span></button></div></section><section><h3>Crear y descubrir</h3><div class="gyste-menu-grid"><button type="button" data-tab="studio"><span aria-hidden="true">✨</span><span>Estudio creativo</span></button><button type="button" data-tab="reels"><span aria-hidden="true">▶</span><span>Reels</span></button><button type="button" data-tab="videos"><span aria-hidden="true">🎥</span><span>Vídeos</span></button><button type="button" data-tab="stories"><span aria-hidden="true">⏳</span><span>Historias</span></button><button type="button" data-tab="saved"><span aria-hidden="true">🔖</span><span>Guardados</span></button><button type="button" data-tab="searchposts"><span aria-hidden="true">⌕</span><span>Buscar publicaciones</span></button><button type="button" data-tab="challenges"><span aria-hidden="true">🏆</span><span>Retos y talentos</span></button></div></section><section><h3>Aprender y disfrutar</h3><div class="gyste-menu-grid"><button type="button" data-tab="learn"><span aria-hidden="true">📚</span><span>Aprender</span></button><button type="button" data-tab="pages"><span aria-hidden="true">📰</span><span>Páginas y noticias</span></button><button type="button" data-tab="history"><span aria-hidden="true">📷</span><span>Historia documental</span></button><button type="button" data-tab="series"><span aria-hidden="true">🎬</span><span>Frutinovelas</span></button></div></section><section><h3>Negocios y proyectos</h3><div class="gyste-menu-grid"><button type="button" data-tab="business"><span aria-hidden="true">🏪</span><span>Negocios</span></button><button type="button" data-tab="commercial"><span aria-hidden="true">📈</span><span>Promocionar mi negocio</span></button><button type="button" data-tab="apps"><span aria-hidden="true">📱</span><span>Aplicaciones y proyectos</span></button></div></section><section><h3>Tu cuenta y ayuda</h3><div class="gyste-menu-grid"><button type="button" data-tab="assist"><span aria-hidden="true">♿</span><span>Accesibilidad</span></button><button type="button" data-tab="antiscam"><span aria-hidden="true">🛡</span><span>Revisar estafas</span></button><button type="button" data-tab="pending"><span aria-hidden="true">📤</span><span>Archivos pendientes</span></button><button type="button" data-tab="appearance"><span aria-hidden="true">🎨</span><span>Apariencia y ahorro de datos</span></button><button type="button" data-tab="safety"><span aria-hidden="true">🛡</span><span>Seguridad</span></button><button type="button" data-tab="feedback"><span aria-hidden="true">💡</span><span>Opiniones y errores · revisión con IA</span></button><button type="button" data-tab="help"><span aria-hidden="true">❔</span><span>Cómo usar Gyste</span></button><button type="button" data-tab="install"><span aria-hidden="true">📲</span><span>Instalar Gyste</span></button><button type="button" data-tab="about"><span aria-hidden="true">ℹ</span><span>Acerca de Gyste</span></button></div></section></div></dialog>`;
 bindNavigation();
  if(tab==="profile"){const uid=me?.id,button=document.getElementById("own-admin-access");void revealOwnAdmin(db,button,uid,()=>tab==="profile"&&me?.id===uid&&session?.user?.id===uid&&document.getElementById("own-admin-access")===button);}
 void paintPending();
@@ -1279,6 +1284,7 @@ function confirmNavigationDraft(keepPost=false){
 function bindNavigation(){
 app.querySelectorAll("[data-tab]").forEach(b=>{b.onclick=()=>{const dialog=b.closest("#quick-menu-dialog");if(dialog?.open)dialog.close();goTab(b.dataset.tab);};});
 const menu=document.getElementById("quick-menu-dialog"),open=document.getElementById("quick-menu-open"),close=document.getElementById("quick-menu-close");if(menu&&open&&close){open.onclick=()=>{if(menu.open)return;try{menu.showModal();open.setAttribute("aria-expanded","true");menu.querySelector(".gyste-menu-scroll").scrollTop=0;close.focus({preventScroll:true});}catch{say("No se pudo abrir el menú. Prueba actualizar Gyste.",true);}};close.onclick=()=>menu.close();menu.addEventListener("close",()=>{open.setAttribute("aria-expanded","false");if(open.isConnected)open.focus({preventScroll:true});});menu.addEventListener("click",e=>{if(e.target===menu){const rect=menu.getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)menu.close();}}); }
+const menuUpdate=document.getElementById("gyste-menu-update");if(menuUpdate)menuUpdate.onclick=()=>gysteManualUpdate(menuUpdate,document.getElementById("gyste-menu-update-status"));
 const create=document.getElementById("compose-btn");if(create)create.onclick=goCompose;
 bindSpaceButtons();
 bindPageFollows();
@@ -1556,6 +1562,58 @@ function appearanceView(){
  (async()=>{const slot102=document.getElementById("gyste-theme-slot"),tstatus102=document.getElementById("gyste-theme-status");if(!slot102)return;try{const tm102=await import("/gyste-themes-v02.mjs");if(me?.id!==uid||tab!=="appearance"||!slot102.isConnected)return;const paint102=()=>{slot102.innerHTML=tm102.themePickerHTML((()=>{try{return localStorage.getItem("gyste-theme:"+uid)||"";}catch{return "";}})());slot102.querySelectorAll("[data-theme-id]").forEach(b=>b.onclick=()=>{if(me?.id!==uid)return;const t102=tm102.themeById(b.dataset.themeId);try{localStorage.setItem("gyste-theme:"+uid,t102.id);}catch{if(tstatus102)tstatus102.textContent="No se pudo guardar el tema.";return;}gysteThemeApply102(t102);draw();paint102();if(tstatus102)tstatus102.textContent="Tema «"+t102.name+"» aplicado en este navegador.";});};paint102();}catch{if(slot102.isConnected)slot102.innerHTML='<p class="muted">Los temas no están disponibles todavía.</p>';}})();
 }
 const GYSTE_BUILD=document.querySelector('meta[name="gyste-build"]')?.content||"desconocida";
+// r159 · Actualizador: compara con /version.json (menos de 1 KB) al abrir y al volver a GYSTE.
+const GYSTE_BUILD_RE=/^\d{4}-\d{2}-\d{2}-r\d+(-[a-z0-9-]+)?$/;
+function gysteBuildNumber(b){const m=/^\d{4}-\d{2}-\d{2}-r(\d+)/.exec(String(b||""));return m?Number(m[1]):-1;}
+function gysteBuildLabel(b){const m=/^(\d{4})-(\d{2})-(\d{2})-r(\d+)/.exec(String(b||""));if(!m)return String(b||"desconocida");const mes=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][Number(m[2])-1]||"";return "r"+m[4]+" · "+Number(m[3])+" "+mes+" "+m[1];}
+(()=>{try{const u=new URL(location.href);if(u.searchParams.has("gyste-v")){u.searchParams.delete("gyste-v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch{}})();
+const gysteUpdateState={busy:false,last:0,latest:""};
+async function gysteFetchLatestBuild(){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+ try{const r=await fetch("/version.json?t="+Date.now(),{cache:"no-store",credentials:"omit",signal:c.signal});if(!r.ok)throw Error("HTTP");const j=await r.json();const b=String(j?.build||"");return GYSTE_BUILD_RE.test(b)?b:"";}
+ finally{clearTimeout(t);}
+}
+async function gysteCheckForUpdate(manual=false){
+ if(gysteUpdateState.busy)return manual?"busy":null;
+ if(!manual&&(navigator.onLine===false||Date.now()-gysteUpdateState.last<300000))return null;
+ gysteUpdateState.busy=true;gysteUpdateState.last=Date.now();
+ try{
+  const latest=await gysteFetchLatestBuild();if(!latest)return manual?"unknown":null;
+  if(gysteBuildNumber(latest)>gysteBuildNumber(GYSTE_BUILD)){gysteUpdateState.latest=latest;gysteShowUpdateBanner(latest,manual);return "newer";}
+  return "same";
+ }catch{return manual?"error":null;}
+ finally{gysteUpdateState.busy=false;}
+}
+function gysteShowUpdateBanner(latest,force=false){
+ let tried="";try{tried=sessionStorage.getItem("gyste-update-tried")||"";}catch{}
+ if(!force&&tried===latest)return;
+ document.getElementById("gyste-update-banner")?.remove();
+ const bar=document.createElement("div");bar.id="gyste-update-banner";bar.setAttribute("role","status");
+ bar.innerHTML='<span>🆕 Hay una versión nueva de GYSTE <small>('+esc(gysteBuildLabel(latest))+')</small></span><button type="button" class="primary" data-gyste-update-now>Actualizar</button><button type="button" class="secondary" data-gyste-update-later aria-label="Más tarde">✕</button>';
+ bar.querySelector("[data-gyste-update-now]").onclick=()=>gysteApplyUpdate(latest);
+ bar.querySelector("[data-gyste-update-later]").onclick=()=>bar.remove();
+ document.body.append(bar);
+}
+async function gysteApplyUpdate(latest=gysteUpdateState.latest){
+ if(!confirmNavigationDraft())return false;
+ try{sessionStorage.setItem("gyste-update-tried",latest||"");}catch{}
+ try{const reg=await navigator.serviceWorker?.getRegistration("/");await reg?.update();}catch{}
+ location.replace("/?gyste-v="+encodeURIComponent(latest||String(Date.now())));return true;
+}
+async function gysteManualUpdate(button,status){
+ if(!button||!status||button.disabled)return;
+ if(gysteUpdateState.latest&&gysteBuildNumber(gysteUpdateState.latest)>gysteBuildNumber(GYSTE_BUILD)&&button.dataset.ready==="1"){await gysteApplyUpdate();return;}
+ button.disabled=true;status.textContent="Buscando actualizaciones…";
+ const res=await gysteCheckForUpdate(true);if(!status.isConnected)return;button.disabled=false;
+ let tried="";try{tried=sessionStorage.getItem("gyste-update-tried")||"";}catch{}
+ if(res==="newer"){button.dataset.ready="1";button.textContent="⬇️ Actualizar ahora";status.textContent=(tried===gysteUpdateState.latest?"La versión nueva todavía se está publicando en tu zona. Si no cambia, cierra GYSTE del todo y vuelve a abrirla. ":"")+"Versión nueva disponible: "+gysteBuildLabel(gysteUpdateState.latest)+".";}
+ else if(res==="same")status.textContent="✅ Tienes la versión más nueva ("+gysteBuildLabel(GYSTE_BUILD)+").";
+ else status.textContent="No se pudo comprobar. Revisa tu conexión y vuelve a intentarlo.";
+}
+setTimeout(()=>void gysteCheckForUpdate(),4000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void gysteCheckForUpdate();});
+addEventListener("online",()=>void gysteCheckForUpdate());
+addEventListener("pageshow",e=>{if(e.persisted){gysteUpdateState.last=0;void gysteCheckForUpdate();}});
 // Local, bounded diagnostics. No error text, URLs, user identifiers or content are recorded.
 const GYSTE_FAULT_AREAS=Object.freeze(["inicio","acceso","registro","publicaciones","mensajes","archivos","secciones","programa"]);
 const GYSTE_FAULT_KINDS=Object.freeze(["fallo","sin_conexion","permiso","tiempo"]);
@@ -1580,18 +1638,18 @@ function bindGysteFaultReport(){
 }
 function paintGysteConnection(){const node=document.getElementById("gyste-connection"),detail=document.getElementById("gyste-connection-detail");if(node){const offline=navigator.onLine===false,light=gysteDataSaver();node.hidden=!offline&&!light;node.textContent=offline?"Sin conexión detectada. Recupera los archivos guardados desde Archivos pendientes cuando vuelva Internet. Conserva los borradores aún no guardados.":"Conexión inteligente · modo ligero activo. Se adapta a la conexión y las pausas de reproducción. Puedes cambiarlo en Apariencia y ahorro de datos.";}if(detail)detail.textContent=gysteConnectionDescription();}
 window.addEventListener("offline",paintGysteConnection);window.addEventListener("online",paintGysteConnection);gysteConnectionInfo()?.addEventListener?.("change",paintGysteConnection);
-function classifyGysteBuild(current,remote){if(!/^\d{4}-\d{2}-\d{2}-r\d+$/.test(remote||""))return "unknown";return current===remote?"same":"different";}
-function gysteUpdateHTML(){return '<details class="gyste-update-panel"><summary>Versión y actualización de Gyste</summary><p class="muted">Versión abierta: '+esc(GYSTE_BUILD)+'</p><p class="muted">La comprobación compara esta pantalla con la página publicada. Consume una descarga de la página, sin enviar mensajes ni archivos. Recargar puede cerrar borradores no guardados.</p><button type="button" class="secondary full" id="gyste-check-build">Comprobar versión publicada</button><button type="button" class="secondary full" id="gyste-reload-build">Recargar Gyste</button><p id="gyste-build-status" role="status" aria-live="polite"></p></details>';}
+function classifyGysteBuild(current,remote){if(!GYSTE_BUILD_RE.test(remote||""))return "unknown";return current===remote?"same":"different";}
+function gysteUpdateHTML(){return '<details class="gyste-update-panel"><summary>Versión y actualización de Gyste</summary><p class="muted">Versión abierta: '+esc(GYSTE_BUILD)+'</p><p class="muted">La comprobación consulta un archivo muy pequeño (menos de 1 KB) con la versión publicada, sin enviar mensajes ni archivos. Actualizar puede cerrar borradores no guardados.</p><button type="button" class="secondary full" id="gyste-check-build">Comprobar versión publicada</button><button type="button" class="secondary full" id="gyste-reload-build">Recargar Gyste</button><p id="gyste-build-status" role="status" aria-live="polite"></p></details>';}
 function bindGysteUpdate(){
  const check=document.getElementById("gyste-check-build"),reload=document.getElementById("gyste-reload-build"),status=document.getElementById("gyste-build-status");
  if(!check||!reload||!status)return;
  check.onclick=async()=>{if(check.disabled)return;check.disabled=true;status.textContent="Comprobando versión publicada…";const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{
- const response=await fetch("/index.html",{cache:"no-store",credentials:"same-origin",signal:controller.signal});if(!response.ok)throw Error("HTTP");
- const page=new DOMParser().parseFromString(await response.text(),"text/html"),remote=page.querySelector('meta[name="gyste-build"]')?.content,kind=classifyGysteBuild(GYSTE_BUILD,remote);
+ if(controller.signal.aborted)throw Error("timeout");const remote=await gysteFetchLatestBuild(),kind=classifyGysteBuild(GYSTE_BUILD,remote);
  if(!status.isConnected)return;
- status.textContent=kind==="same"?"La versión abierta coincide con la publicada: "+remote:kind==="different"?"La versión publicada es distinta: "+remote+". Puedes recargar Gyste cuando hayas guardado tu trabajo.":"No se pudo identificar la versión publicada.";
+ if(kind==="different"&&gysteBuildNumber(remote)>gysteBuildNumber(GYSTE_BUILD))gysteUpdateState.latest=remote;
+ status.textContent=kind==="same"?"✅ Tienes la versión más nueva: "+gysteBuildLabel(remote):kind==="different"?"Versión nueva disponible: "+gysteBuildLabel(remote)+". Pulsa «Recargar Gyste» cuando hayas guardado tu trabajo.":"No se pudo identificar la versión publicada.";
  }catch{if(status.isConnected)status.textContent="No se pudo comprobar la versión. Revisa Internet y vuelve a intentarlo.";}finally{clearTimeout(timer);check.disabled=false;}};
- reload.onclick=()=>{if(!confirmNavigationDraft())return;location.reload();};
+ reload.onclick=()=>{if(gysteUpdateState.latest&&gysteBuildNumber(gysteUpdateState.latest)>gysteBuildNumber(GYSTE_BUILD)){void gysteApplyUpdate();return;}if(!confirmNavigationDraft())return;location.reload();};
 }
 let gysteOfflineState="pending";
 function gysteOfflineStatus(){
