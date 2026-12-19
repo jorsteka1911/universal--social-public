@@ -1,7 +1,9 @@
-// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. No TURN. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
+// Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
 import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r140';
 import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
+import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
+void loadIce();
 import {createCallSignalGate} from './gyste-call-signal-gate.mjs';
 import {planIceRecovery,nextFacing,summarizeStats,diagLines,supervisionDelayMs,planWatchdog,createOperationLock,inviteDeadline,inviteRemainingMs,answerDecision,externalInviteDecision} from './gyste-call-reconnect-v01.mjs';
 import {BLOCK_WATCH_INTERVAL_MS,legsToCut} from './gyste-call-blockwatch-v01.mjs';
@@ -335,7 +337,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(call!==c||!c.stream||!c.allowed.has(other)||other===uid||c.legs.size>=2&&!c.legs.has(other))throw Error("Participante no autorizado");
   if(c.legs.has(other))return c.legs.get(other);
   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
-  const pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+  const pc=new RTCPeerConnection({iceServers:currentIce()});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
   const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));preferSmartOpus(pc);l.smart=createSmartConnection(pc);
   if(smartTimer===null)smartTimer=setInterval(()=>void checkSmart(c),SMART_SAMPLE_MS);
