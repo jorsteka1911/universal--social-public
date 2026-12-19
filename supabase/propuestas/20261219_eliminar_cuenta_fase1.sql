@@ -1,4 +1,4 @@
--- r181 FASE 1 (versión 3, con las 10 correcciones de ChatGPT): solicitud, desactivación, ocultación y recuperación.
+-- r181 FASE 1 (versión 4: v3 + solicitudes solo mediante las funciones seguras): solicitud, desactivación, ocultación y recuperación.
 -- SIN borrado definitivo (Fase 2, en otro archivo, con autorización aparte). Plazo de recuperación: 28 días.
 -- Solo añade: columnas nuevas, funciones nuevas, políticas RESTRICTIVAS nuevas y disparadores de protección.
 -- Al aplicarse no borra ni modifica ninguna fila, no cambia ninguna política, función ni disparador existente.
@@ -278,6 +278,17 @@ create policy gyste_account_hidden_products on public.gyste_products as restrict
   using (owner_id = (select auth.uid()) or gyste_private.account_visible_v1(owner_id));
 create policy gyste_account_hidden_editorial_comments on public.gyste_editorial_comments as restrictive for select to anon, authenticated
   using (user_id = (select auth.uid()) or gyste_private.account_visible_v1(user_id));
+
+-- 12b. Las solicitudes de baja SOLO se crean, cambian o quitan mediante las funciones seguras (identificación reciente,
+--      sesión viva y confirmación escrita). Ya existía una política que dejaba a cada persona BORRAR su solicitud
+--      directamente: con un token antiguo podría reactivarse saltándose esas comprobaciones. Estas políticas
+--      RESTRICTIVAS nuevas lo impiden sin cambiar la antigua. Las funciones (dueño postgres) no se ven afectadas.
+create policy gyste_account_hidden_requests_no_insert on public.gyste_account_deletion_requests as restrictive for insert to anon, authenticated
+  with check (false);
+create policy gyste_account_hidden_requests_no_update on public.gyste_account_deletion_requests as restrictive for update to anon, authenticated
+  using (false) with check (false);
+create policy gyste_account_hidden_requests_no_delete on public.gyste_account_deletion_requests as restrictive for delete to anon, authenticated
+  using (false);
 
 -- 13. Storage: no se pueden leer ni firmar archivos de una cuenta oculta (salvo su dueño),
 --     y una cuenta oculta no puede subir, cambiar ni borrar archivos.

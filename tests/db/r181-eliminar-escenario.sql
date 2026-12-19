@@ -56,6 +56,11 @@ set role authenticated;
 \echo === R10 con el token de la sesión YA CERRADA no se puede reactivar → rechazo
 select set_config('request.jwt.claims', :'u_ok', false);
 select public.gyste_cancel_account_deletion();
+\echo === R12 U con su token antiguo intenta BORRAR, CREAR o CAMBIAR directamente su solicitud (saltándose las funciones) → 0 filas / sin permiso
+delete from public.gyste_account_deletion_requests where user_id=:U;
+insert into public.gyste_account_deletion_requests(user_id) values (:U);
+update public.gyste_account_deletion_requests set mode='deactivate' where user_id=:U;
+reset role; select 'solicitud de U sigue (esperado 1)', count(*) from public.gyste_account_deletion_requests where user_id=:U; set role authenticated;
 \echo === R8 U desactivada con su token antiguo: crear, cambiar y borrar → todo rechazado
 select set_config('request.jwt.claims','{"sub":"a0000000-0000-4000-8000-00000000000a"}', false);
 insert into public.posts(user_id,content) values (:U,'no debería');
