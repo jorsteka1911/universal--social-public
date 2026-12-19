@@ -16,7 +16,7 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 4. **Desactivar:** nadie ve su perfil, publicaciones, historias ni comentarios. Sin plazo. Al volver a entrar: «Reactivar mi cuenta».
 5. **Eliminar:** igual que desactivar durante 28 días + fecha de borrado. Al volver a entrar: «Recuperar mi cuenta».
 6. Se cierra la sesión en todos los dispositivos.
-7. Día 30+: el fundador pulsa «Procesar eliminaciones vencidas» (función `gyste-account-purge`, gratuita). Más adelante,
+7. Día 28+: el fundador pulsa «Procesar eliminaciones vencidas» (función `gyste-account-purge`, gratuita). Más adelante,
    si quieres, se automatiza cada día con `pg_cron` (gratis), solo con tu autorización.
 
 ## Reglas de seguridad (comprobadas en una base aislada con cuentas ficticias)
@@ -26,7 +26,7 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 - No se puede borrar antes de 28 días (R6).
 - Sin `DROP TABLE`, sin `TRUNCATE`, sin `DELETE` sin `WHERE`. Cada borrado lleva `WHERE` con esa única cuenta.
 
-## Qué pasa con cada cosa (al día 30)
+## Qué pasa con cada cosa (al terminar los 28 días)
 | Dato | Qué pasa | Por qué |
 |---|---|---|
 | Sus publicaciones, reels, historias, comentarios | **Se borran** | Son suyos |
@@ -86,3 +86,31 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 
 Archivos SQL: `supabase/propuestas/20261219_eliminar_cuenta_fase1.sql` (+ `.down.sql`) y `..._fase2.sql` (+ `.down.sql`).
 La función del servidor debe desplegarse con «verificar JWT» desactivado (hace su propia comprobación: llave o fundador), como `gyste-push-v2`.
+
+## Segunda revisión de ChatGPT (v3 de la Fase 1) — todo probado en base aislada, NADA aplicado en producción
+
+| # | Pedido | Qué se hizo | Prueba |
+|---|---|---|---|
+| 1 | Mantener los DELETE que cierran sesiones | Se mantienen: `delete from auth.refresh_tokens where user_id = <su id>` y `delete from auth.sessions where user_id = <su id>`, solo dentro de la función y solo para quien lo pide | sesiones de U = 0 tras pedirlo; las 2 sesiones de O1 intactas |
+| 2 | Proteger INSERT, UPDATE y DELETE de cuentas desactivadas | 29 disparadores `gyste_block_hidden_account` (crear, cambiar y borrar) + Storage (subir, cambiar, borrar) + Realtime (enviar). Las operaciones del servidor (sin usuario) siguen permitidas. Excepción a propósito: puede quitar la suscripción push de su móvil | 16 escrituras de U rechazadas; 5 intentos de O1 hacia U rechazados; escritura del servidor permitida |
+| 3 | Recuperar solo con autenticación reciente y sesión viva | `gyste_cancel_account_deletion` exige identificación de <10 min **y** que el `session_id` del token exista en `auth.sessions` | R10: el token de la sesión cerrada NO reactiva; R11: sesión nueva pero identificación de hace 1 h NO reactiva; sesión nueva reciente SÍ |
+| 4 | Copia verificada por igualdad de registros y contenido | Copia de solicitudes + foto de todas las políticas (`pg_policies`) y disparadores (`pg_get_triggerdef`) y comprobación `EXCEPT ALL` en los dos sentidos; al final se repite contra las políticas y disparadores antiguos | si algo difiere, se cancela todo |
+| 5 | CREATE OR REPLACE no debe sustituir nada | Ahora es `create function` / `create trigger` normal y, antes, un bloque comprueba que no exista ninguna de las 12 funciones, ninguno de los 4 nombres de disparador ni políticas `gyste_account_hidden%` | aplicar dos veces → «ya existen funciones… no se aplica nada»; una función previa con el mismo nombre queda intacta |
+| 6 | Auditar Storage, Realtime, RPC y tablas | Ver «Auditoría» abajo | — |
+| 7 | Fallo del navegador bajo carga, con causa | 3 causas reales en la app (no en el ordenador), ver abajo | prueba original 8/8 en paralelo |
+| 8 | Repetir pruebas | unitarias, navegador, base aislada, pruebas de romper | ver PR |
+| 9 | 28 días y Fase 2 apagada | `purge_after = now() + 28 días`; la Fase 2 no se aplica, la función de borrado no se despliega y su interruptor está apagado | «días para arrepentirse = 28» |
+| 10 | Evidencias en la mesa | issue #1 del repositorio compartido | — |
+
+### Auditoría (punto 6)
+- **Funciones RPC:** las únicas `SECURITY DEFINER` públicas que puede llamar un usuario son las de llamadas (`gyste_call_invite_*`) y ahora las 3 de esta función; el resto respeta RLS. Las llamadas a una cuenta oculta se rechazan con el disparador de `gyste_call_invites`.
+- **Tablas:** 9 políticas restrictivas de lectura (publicaciones, perfiles, historias, comentarios, presencia, seguimientos, negocios, productos, comentarios editoriales) y 29 disparadores de escritura.
+- **Storage:** política restrictiva en `storage.objects` (leer, subir, cambiar, borrar). **Límite conocido:** los cubos `media`, `gyste-media` y `gyste-profile-images` son públicos: quien ya tenga el enlace directo a una foto puede seguir abriéndola durante los 28 días (Supabase sirve esos enlaces sin pasar por RLS). Las fotos se borran de verdad solo en la Fase 2. La función `private.can_sign_feed_media` firma enlaces de vídeos privados según las publicaciones visibles, que ya ocultan a la cuenta.
+- **Realtime:** la publicación `supabase_realtime` está vacía (no se emiten cambios de tablas); las señales de llamada (`realtime.messages`) quedan bloqueadas para la cuenta oculta en enviar y recibir.
+
+### Fallo del navegador bajo carga (punto 7) — causas reales
+1. **Bloque «Personas que quizá conozcas»** cargaba tarde y crecía 257 px, empujando el feed justo cuando la persona (o la prueba) iba a tocar «⋯». Ahora reserva su alto mientras carga.
+2. **Vídeos del feed** sin tamaño reservado: al cargar crecían ~370 px. Ahora reservan una caja 4:5 (máx. 520 px); el vídeo se ve entero dentro.
+3. **Estimación de alto** de las publicaciones con vídeo (420 px frente a ~850 reales): saltaban al aparecer. Ahora se estima 860 px.
+4. **«Empezar de cero» en Tu algoritmo:** una señal pendiente se volvía a guardar después de borrar. Ahora se detiene antes de borrar.
+Medido: el botón «⋯» se movía 257–466 px; ahora ≤ 2 px. La prueba original pasa 8 de 8 veces en paralelo (antes fallaba 3 de 4).

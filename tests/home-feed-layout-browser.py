@@ -45,6 +45,8 @@ def run(browser,width,no_stories=False):
  assert page.evaluate('!!(document.querySelector("#feed article.post").compareDocumentPosition(document.querySelector("#gyste-shorts-slot"))&Node.DOCUMENT_POSITION_FOLLOWING)'),"shorts come after the first post"
  assert shorts.locator('.gyste-short-card').count()==9
  assert shorts.locator('.gyste-short-card img').first.get_attribute('loading')=='lazy'
+ # r181: el vídeo del feed ya reserva su alto real; en pantallas anchas las miniaturas (carga diferida) quedan más abajo y cargan al acercarse, como para una persona.
+ shorts.scroll_into_view_if_needed()
  page.wait_for_function('[...document.querySelectorAll("#gyste-shorts-slot .gyste-short-card img")].slice(0,2).every(i=>i.naturalWidth>0)')
  shorts.locator('.gyste-short-chip[data-topic="OVNI y cielo"]').click()
  assert shorts.locator('.gyste-short-card').count()==2 and shorts.locator('.gyste-short-chip[data-topic="OVNI y cielo"]').get_attribute('aria-pressed')=='true'

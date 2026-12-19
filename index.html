@@ -253,6 +253,8 @@ body{padding-bottom:0}
 .media-frame .media{display:block;margin:0;width:100%;object-fit:contain;max-height:520px}
 .media-gallery.multi .media-frame .media{max-height:650px}
 .media-frame.video-frame{grid-column:1/-1}
+/* r181: el vídeo del feed reserva su caja desde el principio (vertical u horizontal se ven dentro, sin recortar), así la publicación no crece ~370 px al cargar y no mueve lo que el usuario va a tocar. */
+#feed .media-frame.video-frame video[data-feed-video]{aspect-ratio:4/5;height:auto;max-height:520px}
 .media-expand{display:block;width:100%;border:0;border-radius:0;padding:10px;background:#172e45;color:#fff;font-size:13px;cursor:pointer}
 .media-frame:fullscreen,.media-frame.media-overlay{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000;border-radius:0;width:100%;height:100%;max-height:none}
 .media-frame.media-overlay{position:fixed;inset:0;z-index:9999}
@@ -469,6 +471,8 @@ header{gap:6px;padding:8px 9px}
 .data-saver-setting input{width:21px;height:21px;accent-color:var(--mint)}
 .data-saver-setting p{font-size:12px;color:var(--muted);margin:6px 0}
 #feed .post{content-visibility:auto;contain-intrinsic-size:auto 420px}
+/* r181: una publicación con vídeo mide ~850 px; con la estimación de 420 px saltaba al aparecer en pantalla y movía el botón que se iba a pulsar. */
+#feed .post:has(.video-frame){contain-intrinsic-size:auto 860px}
 /* Reels: controles compactos y navegación independiente del reproductor */
 .reel-panel{max-width:650px;margin-inline:auto;padding:12px}
 .reel-panel .reel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -740,6 +744,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .gyste-home-stories [role=status]:empty,.home-suggestions [role=status]:empty{display:none}
 .home-suggestions{padding:12px}.home-suggestion-rail{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(128px,38%,162px);gap:8px;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 2px 8px;scrollbar-width:thin;overscroll-behavior-inline:contain}
 .home-suggestion-rail:empty{display:none}
+/* r181: reserva el alto del carrusel mientras carga para que el feed no salte 257 px (causa del menú que no abría bajo carga). */
+.home-suggestions:not([data-ready]) .home-suggestion-rail:empty{display:block;min-height:257px}
 .home-suggestion-card{display:grid;grid-template-rows:auto auto auto;align-content:start;min-width:0;padding:0;overflow:hidden;text-align:left;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:14px;scroll-snap-align:start;font-size:14px}
 .home-suggestion-card:focus-visible,.home-suggestion-open:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
 .home-suggestion-open{display:grid;grid-template-rows:auto 1fr;min-width:0;padding:0;margin:0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
@@ -4444,7 +4450,7 @@ function prepareHomeSuggestions(valid){
    list.replaceChildren(cards);
    status.textContent=people.length?"Basadas en las personas que sigues.":"Aún no hay sugerencias a partir de tus conexiones.";
   }catch{if(active()){status.textContent="No se pudieron cargar las sugerencias.";retry.hidden=false;}}
-  finally{busy=false;}
+  finally{busy=false;if(panel.isConnected)panel.setAttribute("data-ready","1");}
  }
  retry.onclick=load;
  if(typeof IntersectionObserver!=="function"){void load();return;}
@@ -4739,7 +4745,7 @@ bindPostComposer();
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
  if(general&&page===0&&homeFilter==="all"&&!sharedPostId){void gysteMountPrimeros(valid);const po=document.getElementById("gyste-primeros-open");if(po)po.onclick=()=>{document.getElementById("gyste-taste").open=false;void gysteMountPrimeros(valid,true);};}
- if(general){gysteBindTaste();const tp=document.getElementById("gyste-taste");if(tp){tp.addEventListener("toggle",()=>{if(tp.open)gysteMountTaste();});const rs=document.getElementById("gyste-taste-reset");if(rs)rs.onclick=()=>{const uid=me?.id;if(!uid||!confirm("¿Borrar lo que Gyste ha aprendido de tus gustos en este teléfono? Tus publicaciones, guardados y seguidos no se tocan."))return;void gysteParaTi().then(m=>{if(!m||me?.id!==uid)return;try{localStorage.removeItem(m.tasteKey(uid));localStorage.removeItem(m.storageKey(uid));}catch{return say("No se pudo borrar.",true);}say("Listo: tu algoritmo empieza de cero.");feedView(0);});};}}
+ if(general){gysteBindTaste();const tp=document.getElementById("gyste-taste");if(tp){tp.addEventListener("toggle",()=>{if(tp.open)gysteMountTaste();});const rs=document.getElementById("gyste-taste-reset");if(rs)rs.onclick=()=>{const uid=me?.id;if(!uid||!confirm("¿Borrar lo que Gyste ha aprendido de tus gustos en este teléfono? Tus publicaciones, guardados y seguidos no se tocan."))return;void gysteParaTi().then(m=>{if(!m||me?.id!==uid)return;gysteDwellStop?.();gysteDwellStop=null;try{localStorage.removeItem(m.tasteKey(uid));localStorage.removeItem(m.storageKey(uid));}catch{return say("No se pudo borrar.",true);}say("Listo: tu algoritmo empieza de cero.");feedView(0);});};}}
  if(general&&homeFilter==="circle"&&gysteCircle.size)void gysteLoadRachas(valid);
  if(general){gysteDwellStop?.();gysteDwellStop=null;const uid=me.id,feedEl=document.getElementById("feed");void gysteParaTi().then(m=>{if(!m?.trackFeedDwell||!valid()||!feedEl?.isConnected)return;gysteDwellStop=m.trackFeedDwell(feedEl,{posts:data||[],load:()=>{try{return localStorage.getItem(m.storageKey(uid));}catch{return null;}},save:v=>{if(me?.id!==uid)return;try{localStorage.setItem(m.storageKey(uid),JSON.stringify(v));}catch{}}});});}
  if(contentFirst){
