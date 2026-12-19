@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {challenges,cleanRecord,progress,markDone,startChallenge,dayKey,shareText} from "../gyste-retos-v01.mjs";
+import {challenges,cleanRecord,progress,markDone,startChallenge,dayKey,shareText,reelPreset} from "../gyste-retos-v01.mjs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const mod=readFileSync(new URL("../gyste-retos-v01.mjs",import.meta.url),"utf8");
 test("three challenges of exactly 7 days with exercises",()=>{
@@ -43,7 +43,7 @@ test("restarting a completed challenge keeps the medal",()=>{
 test("local only: no network or database, text rendered as text",()=>{
  assert.doesNotMatch(mod,/fetch\(|supabase|\.rpc\(|XMLHttpRequest|innerHTML|https?:\/\//);
  assert.match(html,/<div id="gyste-retos-slot"><\/div>/);
- assert.match(html,/import\("\/gyste-retos-v01\.mjs\?v=r153"\)/);
+ assert.match(html,/import\("\/gyste-retos-v01\.mjs\?v=r1[5-9]\d"\)/);
  assert.equal(dayKey(new Date(2026,0,5,23,59)),"2026-01-05");
  assert.match(shareText(challenges[0]),/Primeros pasos/);
 });
@@ -51,4 +51,19 @@ test("sharing never publishes by itself and never overwrites a draft",()=>{
  assert.match(html,/if\(input&&!input\.value\.trim\(\)\)\{input\.value=text;/);
  const block=html.slice(html.indexOf('import("/gyste-retos-v01.mjs'),html.indexOf('void loadHomeStories(valid).then(()=>shortsModule)'));
  assert.doesNotMatch(block,/\.insert\(|submit\(|click\(\)/);
+});
+test("r160 · reel del reto: texto y tarjeta solo cuando el día está hecho",()=>{
+ const c=challenges[1];
+ assert.equal(reelPreset(c,{done:2,day:3,doneToday:false,completed:false,streak:2}),null,"sin marcar hoy: no hay reel");
+ const p=reelPreset(c,{done:3,day:3,doneToday:true,completed:false,streak:3});
+ assert.match(p.text,/^Día 3 de 7 · Reto «Empuje y brazos» 💪 ¡Sigo sin fallar! 🔥 3 días seguidos\. #calistenia #GYSTE$/);
+ assert.deepEqual(p.badge,{title:"Empuje y brazos",day:3,total:7,completed:false});
+ assert.equal(p.template,"calistenia");
+ const w=reelPreset(c,{done:7,day:7,doneToday:true,completed:true,streak:7});
+ assert.match(w.text,/7 de 7 días/);assert.equal(w.badge.completed,true);assert.equal(w.badge.day,7);
+ assert.match(html,/makeReel:preset=>\{if\(valid\(\)&&me\?\.id===uid&&preset\)void gysteOpenReelEditor\(preset\);\}/);
+});
+test("r160 · fechas imposibles guardadas no cuentan como días hechos",()=>{
+ const r=cleanRecord({active:"core-equilibrio",runs:{"core-equilibrio":{done:["2026-99-99","2026-02-30","2026-02-28"]}},medals:{"core-equilibrio":"2026-13-01"}});
+ assert.deepEqual(r.runs["core-equilibrio"].done,["2026-02-28"]);assert.equal(r.medals["core-equilibrio"],undefined);
 });

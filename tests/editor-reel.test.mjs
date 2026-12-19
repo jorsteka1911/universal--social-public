@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {W,H,MAX_CHARS,MIN_SEC,MAX_SEC,TEMPLATES,graphemes,cleanText,splitCaptions,coverRect,dragFocus,activeCaption,pickMime,fileForBlob} from "../gyste-editor-reel-v01.mjs";
+import {W,H,MAX_CHARS,MIN_SEC,MAX_SEC,TEMPLATES,graphemes,cleanText,cleanBadge,splitCaptions,coverRect,dragFocus,activeCaption,pickMime,fileForBlob} from "../gyste-editor-reel-v01.mjs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const src=readFileSync(new URL("../gyste-editor-reel-v01.mjs",import.meta.url),"utf8");
 
@@ -61,7 +61,13 @@ test("todo ocurre en el teléfono: sin red, sin base de datos, sin servicios de 
 test("index.html: botones en Inicio y Estudio, y publica con el flujo de reels existente",()=>{
  assert.match(html,/id="quick-reel-editor"/);
  assert.match(html,/id="studio-reel-editor"/);
- assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r157"\)/);
- assert.match(html,/onDone:async\(file,caption\)=>\{if\(me\?\.id!==uid\)return;await goReelCompose\(file,caption\);\}/);
+ assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r1[5-9]\d"\)/);
+ assert.match(html,/preset,onDone:async\(file,caption\)=>\{if\(me\?\.id!==uid\)return;await goReelCompose\(file,caption\);\}/);
  assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r1(5[7-9]|[6-9]\d)/);
+});
+test("r160 · tarjeta del reto: datos extraños se limpian",()=>{
+ assert.equal(cleanBadge(null),null);assert.equal(cleanBadge({title:"  "}),null);
+ assert.deepEqual(cleanBadge({title:"Core\u0000 y equilibrio",day:"99",completed:true}),{title:"Core y equilibrio",day:7,total:7,completed:true});
+ assert.deepEqual(cleanBadge({title:"X".repeat(90),day:-4,completed:true}),{title:"X".repeat(40),day:0,total:7,completed:false});
+ assert.equal(cleanBadge({title:"A",day:NaN}).day,0);
 });
