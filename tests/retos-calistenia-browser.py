@@ -29,6 +29,7 @@ with sync_playwright() as p:
   if r.request.method!='GET':writes.append(url)
   return r.fulfill(body='',content_type='application/javascript')
  page.route('**/*',route);page.goto('https://retos-fixture.test/')
+ page.locator('#home-discover-folder > summary').click() # r167: retos live in the «Descubre más» folder (state kept on reload)
  card=page.locator('#gyste-retos-slot .gyste-retos');card.wait_for(timeout=10000)
  assert page.evaluate('!!(document.querySelector("#gyste-shorts-slot").compareDocumentPosition(document.querySelector("#gyste-retos-slot"))&Node.DOCUMENT_POSITION_FOLLOWING)')
  assert card.locator('.gyste-reto-option').count()==3 and 'solo en este teléfono' in card.inner_text()

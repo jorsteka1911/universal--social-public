@@ -51,7 +51,7 @@ test('Home prioritizes genuine posts and a real inbox; examples are opt-in',asyn
  const h=source.indexOf('id="gyste-starter-editorial"'),d=source.indexOf('id="gyste-example-disclosure"');
  assert.ok(h>0&&d>h);
  assert.ok(!source.includes('gysteDemoHomeStaticHTML'));
- assert.match(source,/<button type="button" data-tab="messages" class="home-action-messages">[^\n]+unreadBadge\("messages"\)/);
+ assert.match(source,/\$\{navButton\("messages","Mensajes","✉"\)\}/); // r167: real inbox (with unread badge) lives in the bottom bar
  assert.match(source,/seedDetails\.addEventListener\("toggle"/);
  assert.match(source,/if\(!seedDetails.open\|\|seedSlot.dataset.mounted/);
 });

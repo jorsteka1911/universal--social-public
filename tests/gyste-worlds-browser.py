@@ -87,6 +87,8 @@ with sync_playwright() as pw:
   page.locator('#home-story-rail').get_by_role('button',name='Ver Perfil seguido').wait_for(timeout=8000)
   page.locator('#home-circle').get_by_role('button',name='Enviar mensaje a Perfil seguido').wait_for(timeout=8000)
   assert page.locator('.home-launch [data-tab=reels]').is_visible()
+  folder=page.locator('#home-discover-folder');assert folder.get_attribute('open') is None,'r167: discovery folder starts closed'
+  page.locator('#home-discover-folder > summary').click() # r167: suggestions, worlds and pages live in «Descubre más»
   panel=page.locator('#gyste-home-suggestions')
   assert page.evaluate('!!document.querySelector("#feed article.post") && !!(document.querySelector("#feed article.post").compareDocumentPosition(document.querySelector("#gyste-home-suggestions")) & Node.DOCUMENT_POSITION_FOLLOWING)')
   panel.scroll_into_view_if_needed()
