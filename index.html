@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r172-llamada">
+<meta name="gyste-build" content="2026-12-19-r173-llamada">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -143,24 +143,42 @@ main.wrap{padding-top:15px;padding-bottom:22px}
 .call-panel [data-call-end],.call-panel [data-call-reject]{border-color:#a95862;color:#ffd2d7;background:#482a37}
 .call-panel [data-call-accept]{border-color:var(--mint);color:var(--mint)}
 .call-panel button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-/* r172: videollamada a pantalla completa (como una videollamada normal). Se activa
-   solo mientras hay una videollamada (data-videocall-live="1", lo pone gyste-calls-v02.mjs). */
-.call-panel[data-videocall-live="1"]{position:fixed;inset:0;z-index:10000;margin:0!important;padding:0 12px calc(14px + env(safe-area-inset-bottom));border:0!important;border-radius:0!important;background:#05080c!important;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;color:#fff}
+/* r172-r173: videollamada a pantalla completa (como una videollamada normal). Solo mientras hay una
+   videollamada (data-videocall-live="1", lo pone gyste-calls-v02.mjs). r173: botones en UNA fila abajo,
+   estado y diagnóstico pequeños arriba, y al tocar la imagen se ocultan/muestran (data-videocall-ui). */
+.call-panel[data-videocall-live="1"]{position:fixed;inset:0;z-index:10000;margin:0!important;padding:0 10px calc(12px + env(safe-area-inset-bottom));border:0!important;border-radius:0!important;background:#05080c!important;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;color:#fff}
 .call-panel[data-videocall-live="1"]>video{position:absolute;margin:0;background:#05080c}
 .call-panel[data-videocall-live="1"]>video[data-call-remote]{inset:0;width:100%!important;height:100%!important;max-height:none!important;object-fit:cover;z-index:0}
-.call-panel[data-videocall-live="1"]>video[data-call-local]{top:calc(12px + env(safe-area-inset-top));right:12px;width:28vw!important;max-width:130px;aspect-ratio:3/4;height:auto;object-fit:cover;border-radius:14px;border:2px solid #ffffffb0;box-shadow:0 4px 16px #000a;z-index:3}
+.call-panel[data-videocall-live="1"]>video[data-call-local]{top:calc(10px + env(safe-area-inset-top));right:10px;width:26vw!important;max-width:120px;aspect-ratio:3/4;height:auto;object-fit:cover;border-radius:14px;border:2px solid #ffffffb0;box-shadow:0 4px 16px #000a;z-index:3}
 .call-panel[data-videocall-live="1"]:has(>video[data-call-remote][hidden])>video[data-call-local]:not([hidden]){inset:0;width:100%!important;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;z-index:0}
-.call-panel[data-videocall-live="1"]>video[data-call-extra]{top:calc(12px + env(safe-area-inset-top));left:12px;width:28vw!important;max-width:130px;max-height:none!important;aspect-ratio:3/4;height:auto;object-fit:cover;border-radius:14px;border:2px solid #ffffffb0;z-index:3}
+.call-panel[data-videocall-live="1"]>video[data-call-extra]{top:calc(10px + env(safe-area-inset-top));left:10px;width:26vw!important;max-width:120px;max-height:none!important;aspect-ratio:3/4;height:auto;object-fit:cover;border-radius:14px;border:2px solid #ffffffb0;z-index:3}
 .call-panel[data-videocall-live="1"]>:not(video){position:relative;z-index:2}
-.call-panel[data-videocall-live="1"]::before{content:"";position:absolute;left:0;right:0;bottom:0;height:52%;background:linear-gradient(transparent,#000d 60%);z-index:1;pointer-events:none}
-.call-panel[data-videocall-live="1"]>.actions:first-child{display:none}
-.call-panel[data-videocall-live="1"] [role="status"],.call-panel[data-videocall-live="1"] .muted{color:#f2f6f9!important;text-align:center;text-shadow:0 1px 3px #000;margin:4px 0}
-.call-panel[data-videocall-live="1"] .actions{justify-content:center!important;flex-wrap:wrap;gap:10px!important}
-.call-panel[data-videocall-live="1"] .actions button{min-height:52px;padding:10px 16px;border-radius:26px;font-weight:700;background:#ffffff26;border:1px solid #ffffff55;color:#fff;backdrop-filter:blur(6px)}
+.call-panel[data-videocall-live="1"]::before{content:"";position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(transparent,#000c 70%);z-index:1;pointer-events:none}
+.call-panel[data-videocall-live="1"]>.actions:first-child,.call-panel[data-videocall-live="1"]>[data-call-persistence]{display:none!important}
+.call-panel[data-videocall-live="1"] [role="status"],.call-panel[data-videocall-live="1"] .muted{color:#f2f6f9!important;text-shadow:0 1px 3px #000}
+/* Estado arriba, en una píldora pequeña. */
+.call-panel[data-videocall-live="1"]>[data-call-status]{position:absolute;top:calc(12px + env(safe-area-inset-top));left:10px;right:calc(min(26vw,120px) + 22px);width:fit-content;max-width:calc(100% - min(26vw,120px) - 32px);margin:0;padding:5px 10px;border-radius:14px;background:#0008;font-size:12px;line-height:1.3;text-align:left;z-index:4}
+.call-panel[data-videocall-live="1"]>[data-call-note]:not(:empty){position:absolute;top:calc(184px + env(safe-area-inset-top));left:10px;right:140px;margin:0;font-size:12px;padding:4px 8px;border-radius:10px;background:#0008;z-index:4}
+.call-panel[data-videocall-live="1"]>[data-call-note]:empty{display:none}
+/* Diagnóstico y copiar: pequeños, arriba a la izquierda (no tapan la imagen). */
+.call-panel[data-videocall-live="1"]>.actions:has([data-call-diag]){position:absolute;top:calc(64px + env(safe-area-inset-top));left:10px;margin:0;padding:0;z-index:4}
+.call-panel[data-videocall-live="1"]>[data-call-copy]{position:absolute;top:calc(104px + env(safe-area-inset-top));left:10px;z-index:4}
+.call-panel[data-videocall-live="1"] [data-call-diag],.call-panel[data-videocall-live="1"]>[data-call-copy]{min-height:34px!important;padding:4px 10px!important;font-size:11px!important;font-weight:600!important;border-radius:17px!important;background:#0009!important;border:1px solid #ffffff40!important;color:#fff!important;max-width:34vw}
+.call-panel[data-videocall-live="1"]>[data-call-add]{position:absolute;top:calc(144px + env(safe-area-inset-top));left:10px;z-index:4;font-size:11px;padding:4px 10px;min-height:34px;border-radius:17px;background:#0009;color:#fff;border:1px solid #ffffff40}
+.call-panel[data-videocall-live="1"]>[data-call-diagout]:not([hidden]){position:absolute;top:calc(144px + env(safe-area-inset-top));left:10px;right:10px;max-height:40vh;overflow:auto;margin:0;background:#000c;padding:8px;border-radius:10px;font-size:11px;z-index:5}
+.call-panel[data-videocall-live="1"]>p[role="status"]:not([data-call-status]):not([data-call-note]){font-size:12px;text-align:center;margin:2px 0}
+.call-panel[data-videocall-live="1"]>textarea{max-height:30vh;font-size:11px}
+/* Botones principales: abajo (una fila; dos como máximo en pantallas estrechas). */
+.call-panel[data-videocall-live="1"] .actions{justify-content:center!important;flex-wrap:wrap!important;gap:6px!important;row-gap:6px!important}
+.call-panel[data-videocall-live="1"] .actions button{flex:0 0 auto;min-height:44px;padding:8px 11px;border-radius:23px;font-size:13px;font-weight:700;white-space:nowrap!important;background:#ffffff2e;border:1px solid #ffffff55;color:#fff}
 .call-panel[data-videocall-live="1"] [data-call-end],.call-panel[data-videocall-live="1"] [data-call-reject]{background:#d8364b!important;border-color:#d8364b!important;color:#fff!important}
 .call-panel[data-videocall-live="1"] [data-call-accept]{background:#1fae6a!important;border-color:#1fae6a!important;color:#fff!important}
-.call-panel[data-videocall-live="1"] [data-call-diagout]{max-height:28vh;overflow:auto;background:#000b;padding:8px;border-radius:10px;font-size:12px}
-.call-panel[data-videocall-live="1"]>button,.call-panel[data-videocall-live="1"]>div>button{color:#fff}
+.call-panel[data-videocall-live="1"]>button{align-self:center;min-height:40px;border-radius:20px;font-size:12px;color:#fff;background:#ffffff2e;border:1px solid #ffffff55}
+/* Botones ocultos: solo la imagen (tocar para volver a verlos). */
+.call-panel[data-videocall-live="1"][data-videocall-ui="off"]>:not(video){display:none!important}
+.call-panel[data-videocall-live="1"][data-videocall-ui="off"]::before{display:none}
+.call-panel[data-videocall-live="1"][data-videocall-ui="off"]::after{content:"Toca la pantalla para ver los botones";position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:11px;color:#fffc;background:#0007;padding:4px 10px;border-radius:12px;z-index:4;pointer-events:none;animation:gysteFadeHint 4s forwards}
+@keyframes gysteFadeHint{0%,70%{opacity:1}100%{opacity:0}}
 .post{box-shadow:0 5px 16px #0002}
 .posthead{align-items:center;color:var(--muted)}
 .posthead-left{display:flex;gap:10px;align-items:center;min-width:0}
@@ -6496,7 +6514,7 @@ async function messagesView(page=0){
   callPanel.addEventListener(event,e=>{if(event!=="gyste-call-end"||e?.detail?.incoming===true)gysteHandleLocalCallNotice(uid,e?.detail?.id);});
  }
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r172").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r173").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;
@@ -6816,7 +6834,7 @@ function gysteShowForegroundCall(row,uid,expiresAt){
   }catch{label.textContent="No se pudo abrir la llamada. Vuelve a intentarlo.";return;}
   gysteClearForegroundCall();chatUser=row.caller_id;goTab("messages",null,true);
  };
- void import("/gyste-call-bell-v01.mjs?v=r172").then(bell=>{
+ void import("/gyste-call-bell-v01.mjs?v=r173").then(bell=>{
   if(!current()||incoming.muted)return;
   const pulse=()=>{
    if(!current()||incoming.muted)return stopIfUnavailable();

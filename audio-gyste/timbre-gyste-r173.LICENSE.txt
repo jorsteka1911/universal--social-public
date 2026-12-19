@@ -1,0 +1,5 @@
+timbre-gyste-r173.mp3 — Timbre original de GYSTE (19/12/2026).
+Sintetizado por código (tools/timbre-gyste-r173.py): melodía tipo marimba en Mi mayor compuesta para GYSTE.
+No contiene grabaciones ni melodías de terceros (no imita el tono de WhatsApp ni de otras apps).
+Titular: GYSTE / Jorge Luis Pérez Izquierdo. Todos los derechos reservados.
+El timbre anterior (timbre-telefonico*.mp3, CianMcCann, CC BY-SA 3.0) se conserva en el repositorio.

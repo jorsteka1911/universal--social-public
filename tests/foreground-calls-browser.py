@@ -30,7 +30,7 @@ with sync_playwright() as p:
    name=urlparse(url).path.lstrip('/')
    f=(root/name).resolve()
    if f.parent==root and f.suffix=='.mjs' and f.exists():return r.fulfill(body=f.read_bytes(),content_type='application/javascript')
-   if f==root/'audio-gyste/timbre-telefonico-r140.mp3':return r.fulfill(body=f.read_bytes(),content_type='audio/mpeg')
+   if f.parent==root/'audio-gyste' and f.suffix=='.mp3':return r.fulfill(body=f.read_bytes(),content_type='audio/mpeg')
    return r.fulfill(body='',content_type='application/javascript')
   page.route('**/*',route);page.goto('https://call-fixture.test/')
   page.locator('.mobile-nav [data-tab=feed]').wait_for()

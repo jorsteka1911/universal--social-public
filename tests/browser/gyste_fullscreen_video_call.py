@@ -47,8 +47,24 @@ with sync_playwright() as pw:
   remote=box(page,"[data-call-remote]");local=box(page,"[data-call-local]")
   assert remote["w"]==width and remote["h"]==800 and remote["controls"] is False,remote
   assert local["w"]<=130 and local["x"]+local["w"]<=width and local["y"]>=0,("mi cámara pequeña en la esquina",local)
-  end=box(page,"[data-call-end]");assert end and end["y"]+end["h"]<=800,end
+  end=box(page,"[data-call-end]");assert end and end["y"]+end["h"]<=800 and end["y"]>=800*0.75,("Colgar abajo",end)
+  # r173: los botones principales en UNA fila abajo; estado y diagnóstico pequeños arriba.
+  ys={round(b["y"]) for b in page.evaluate('[...document.querySelectorAll("[data-call-end],[data-call-mute],[data-call-cam],[data-call-flip]")].filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {y:r.y}})')}
+  assert len(ys)<=2 and min(ys)>=800*0.75,("botones abajo, como máximo dos filas",ys)
+  assert page.evaluate('[...document.querySelectorAll("#gyste-chat-calls button")].filter(e=>e.offsetParent).every(e=>{const r=e.getBoundingClientRect();return r.x>=0&&r.x+r.width<=innerWidth})'),"ningún botón cortado"
+  st=box(page,"[data-call-status]");assert st["y"]<80 and st["h"]<70,("estado arriba",st)
+  dg=box(page,"[data-call-diag]");assert dg and dg["y"]<140,("diagnóstico arriba",dg)
+  assert st["y"]+st["h"]<=dg["y"],("el estado no tapa el diagnóstico",st,dg)
+  lc=box(page,"[data-call-local]");assert st["x"]+st["w"]<=lc["x"],("el estado no tapa mi cámara",st,lc)
+  middle=page.evaluate('[...document.querySelectorAll("#gyste-chat-calls button")].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect()).filter(r=>r.y>160&&r.y+r.height<640).length')
+  assert middle==0,("ningún botón en el centro de la pantalla",middle)
   if shots:page.screenshot(path=f"{shots}/r172-en-llamada-{width}.png")
+  # Botones ocultos (tocar la imagen): solo se ve la imagen.
+  page.evaluate('document.querySelector("#gyste-chat-calls").dataset.videocallUi="off"')
+  assert box(page,"[data-call-end]")["w"]==0 and box(page,"[data-call-status]")["w"]==0
+  assert box(page,"[data-call-remote]")["w"]==width
+  if shots:page.screenshot(path=f"{shots}/r173-sin-botones-{width}.png")
+  page.evaluate('document.querySelector("#gyste-chat-calls").dataset.videocallUi="on"')
   page.locator("[data-call-end]").click()
   page.wait_for_function('document.querySelector("#gyste-chat-calls").dataset.videocallLive==="0"',timeout=5000)
   assert box(page,"#gyste-chat-calls")["pos"]!="fixed"
