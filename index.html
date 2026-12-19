@@ -1775,6 +1775,8 @@ async function gysteManualUpdate(button,status){
 setTimeout(()=>void gysteCheckForUpdate(),4000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void gysteCheckForUpdate();});
 addEventListener("online",()=>void gysteCheckForUpdate());
+// r171 · También cada 10 minutos mientras GYSTE está abierta y a la vista (consulta de menos de 1 KB).
+setInterval(()=>{if(document.visibilityState==="visible")void gysteCheckForUpdate();},600000);
 addEventListener("pageshow",e=>{if(e.persisted){gysteUpdateState.last=0;void gysteCheckForUpdate();}});
 // Local, bounded diagnostics. No error text, URLs, user identifiers or content are recorded.
 const GYSTE_FAULT_AREAS=Object.freeze(["inicio","acceso","registro","publicaciones","mensajes","archivos","secciones","programa"]);
@@ -3690,7 +3692,10 @@ function gysteResumeVideos(root=app,{autoplay=true}={}){
  gysteContWrite(m,uid,m.remember(gysteContRead(m,uid),[{key:target.key,t:target.e.t,at:Date.now(),playing:false,muted:target.e.muted}]));
  const {v,e}=target;
  try{v.closest("article.post").scrollIntoView({block:"center",behavior:"instant"});}catch{}
- const go=()=>{if(!v.isConnected||me?.id!==uid)return;v.muted=e.muted;const p=v.play();if(p?.catch)p.catch(()=>{if(!v.isConnected)return;v.muted=true;v.play().catch(()=>{});});};
+ let paused=false;v.addEventListener("pause",()=>{paused=true;},{once:true});
+ const go=()=>{if(!v.isConnected||me?.id!==uid||paused)return;v.muted=e.muted;const p=v.play();if(p?.catch)p.catch(err=>{
+  // Solo si el navegador bloquea el sonido se reintenta sin sonido; si la persona lo pausó, se respeta.
+  if(!v.isConnected||paused||err?.name!=="NotAllowedError")return;v.muted=true;v.play().catch(()=>{});});};
  if(v.readyState>=1)go();else v.addEventListener("loadedmetadata",go,{once:true});
 }
 addEventListener("pagehide",()=>gysteSaveVideoPositions());

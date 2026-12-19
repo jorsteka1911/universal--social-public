@@ -56,7 +56,7 @@ def check(b,root,width):
  ids=page.eval_on_selector_all('#feed article.post [data-comments]','els=>els.map(e=>e.dataset.comments)')
  assert 'txt-1' not in ids,("hidden post stays hidden",ids)
  # 3 · Me interesa on the other post of the same person brings them back up, with a clear reason
- card('txt-3').locator('.post-menu summary').click();card('txt-3').locator('[data-interest="1"]').click()
+ card('txt-3').wait_for(timeout=10000);card('txt-3').locator('.post-menu summary').click();card('txt-3').locator('[data-interest="1"]').click()
  page.wait_for_function('(JSON.parse(localStorage.getItem("%s")||"{}").yes||{}).authors?.["%s"]>0'%(key,THIRD),timeout=5000)
  assert THIRD not in taste()['no']['authors'],"Me interesa cancels No me interesa for that person"
  page.reload();tabs.first.wait_for(timeout=10000);card('txt-3').wait_for(timeout=10000)

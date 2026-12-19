@@ -58,6 +58,13 @@ def check(b,root,width):
  go('messages');page.wait_for_timeout(400);home()
  page.wait_for_function('!document.querySelector(\'%s\').paused'%vsel,timeout=10000)
  assert page.evaluate('document.querySelector(\'%s\').muted'%vsel) is False,"sound kept"
+ # break it: pause at the very moment it comes back → it must stay paused (no restart behind your back)
+ go('messages');page.wait_for_timeout(300);go('feed')
+ # (pausing the instant it starts again: this used to restart it on its own)
+ page.wait_for_function('document.querySelector(\'%s\')&&!document.querySelector(\'%s\').paused'%(vsel,vsel),timeout=10000,polling='raf')
+ page.evaluate('document.querySelector(\'%s\').pause()'%vsel);page.wait_for_timeout(1500)
+ assert paused(),"paused right on return stays paused"
+ page.evaluate('document.querySelector(\'%s\').play()'%vsel);page.wait_for_function('!document.querySelector(\'%s\').paused'%vsel,timeout=5000)
  # 2 · paused video → Mi Círculo → Para ti: same second, does not start by itself
  page.evaluate('document.querySelector(\'%s\').pause()'%vsel);pos=t()
  tabs.first.locator('[data-filter=circle]').click();page.wait_for_function('document.querySelector(".home-tabs [data-filter=circle]").getAttribute("aria-pressed")==="true"')
