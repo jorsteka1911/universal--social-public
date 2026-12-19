@@ -14,7 +14,8 @@ test("discovery blocks are grouped in «✨ Descubre más», remembered per sess
  const f=html.indexOf("homeDiscoverFolderHTML(`"),end=html.indexOf("`)}",f);
  assert.ok(f>0&&end>f);
  const inner=html.slice(f,end);
- for(const id of ["gyste-retos-slot","gyste-worlds-inicio","gyste-creations-showcase","homeSuggestionsHTML()","homePageDiscoveryHTML()","gyste-starter-gallery"])assert.ok(inner.includes(id),"inside folder: "+id);
+ for(const id of ["gyste-retos-slot","gyste-worlds-inicio","gyste-creations-showcase","homePageDiscoveryHTML()","gyste-starter-gallery"])assert.ok(inner.includes(id),"inside folder: "+id);
+ assert.ok(!inner.includes("homeSuggestionsHTML()"),"r178: «Personas que quizá conozcas» stays visible, like a social network");
  assert.ok(!inner.includes("gyste-shorts-slot"),"GYSTE shorts stay visible");
  assert.match(html,/sessionStorage\.setItem\("gyste-home-discover",e\.target\.open\?"1":"0"\)/);
 });

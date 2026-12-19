@@ -197,6 +197,7 @@ self.addEventListener("message",event=>{if(event.data?.type==="GYSTE_FLUSH_RECEI
 // destino INTERNO construido solo con identificadores validados del
 // payload. Cualquier campo de URL del payload (url, path, link…) se
 // IGNORA: el destino nunca viene de fuera de esta tabla.
+const GYSTE_NOTICE_ICON="/gyste-icon-192.png";
 function resolveDestination(p){
  if(p&&p.kind==="call"&&p.call&&GYSTE_UUID.test(p.call.callId||"")&&GYSTE_UUID.test(p.call.from||"")&&typeof p.call.video==="boolean"&&Number.isFinite(p.call.expiresAt)){
   return {type:"call",callId:p.call.callId,from:p.call.from,video:p.call.video,expiresAt:p.call.expiresAt,noticeId:typeof p.noticeId==="string"?p.noticeId:""};
@@ -220,15 +221,18 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
   if(Date.now()>=dest.expiresAt){
    // La invitación ya caducó cuando el push llega: llamada perdida,
    // sin botones y sin hacerla sonar como llamada viva (ERROR 003).
-   await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,data});
+   await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,icon:GYSTE_NOTICE_ICON,data});
   }else{
    const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"Llamada entrante";
-   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Aceptar"},{action:"reject",title:"Rechazar"}],data});
+   await self.registration.showNotification(title,{body:dest.video?"Videollamada entrante":"Llamada de voz entrante",tag:"gyste-call-"+dest.callId,requireInteraction:true,silent:false,icon:GYSTE_NOTICE_ICON,vibrate:[600,250,600,250,600,250,600],actions:[{action:"accept",title:"Aceptar"},{action:"reject",title:"Rechazar"}],data});
   }
  }else{
   const title=detailed&&typeof p.title==="string"?p.title.slice(0,160):"GYSTE";
   const body=p.kind==="test"?"Notificaciones activadas. Este es tu aviso de prueba.":detailed&&typeof p.body==="string"?p.body.slice(0,240):"Tienes actividad nueva. Abre GYSTE para consultarla.";
-  await self.registration.showNotification(title,{body,tag:"gyste-"+(typeof p.noticeId==="string"?p.noticeId:"test"),data});
+  // r178: logo de GYSTE, vibración y aviso emergente en cada mensaje nuevo (como las apps de mensajería).
+  // Los mensajes de la misma persona se agrupan en una notificación que vuelve a avisar (renotify).
+  const tag=dest.type==="chat"?"gyste-chat-"+dest.from:"gyste-"+(typeof p.noticeId==="string"?p.noticeId:"test");
+  await self.registration.showNotification(title,{body,tag,renotify:dest.type==="chat",silent:false,icon:GYSTE_NOTICE_ICON,vibrate:[300,150,300],timestamp:Date.now(),data});
  }
  // El push LLEGÓ y se mostró: confirmación "received" (encolada y
  // persistente; sin conexión se enviará al volver). Lleva la

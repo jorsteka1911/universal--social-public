@@ -87,6 +87,12 @@ with sync_playwright() as pw:
   card=panel.get_by_role('button',name='Ver perfil de Perfil sugerido')
   card.wait_for(timeout=8000)
   assert panel.locator('.home-suggestion-card').count()==1
+  add=panel.locator('.home-suggestion-add');assert add.inner_text()=="👋 Agregar amigo",add.inner_text()  # r178
+  ab=add.bounding_box();assert ab['height']>=44 and ab['width']>=100,ab
+  assert panel.locator('.home-suggestion-drop').inner_text()=="Quitar"
+  assert page.evaluate("!document.getElementById('gyste-home-suggestions').closest('details')"),'r178: suggestions visible, not in a folder'
+  import os
+  if os.environ.get('GYSTE_SHOTS'):panel.scroll_into_view_if_needed();page.screenshot(path=os.environ['GYSTE_SHOTS']+'/sugerencias-'+str(page.viewport_size['width'])+'.png')
   assert panel.evaluate('(p)=>p.scrollWidth<=p.clientWidth+1')
   photo=card.locator('.home-suggestion-photo')
   image=photo.locator('img')
