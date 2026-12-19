@@ -205,7 +205,9 @@ function resolveDestination(p){
  if(p&&p.kind==="message"&&GYSTE_UUID.test(p.from||"")){
   return {type:"chat",from:p.from};
  }
- return {type:"notices"};
+ // r180: el resto de avisos lleva su identificador (validado) para que la app abra
+ // directamente la publicación o el perfil. La app lo comprueba con la base de datos.
+ return {type:"notices",noticeId:typeof p?.noticeId==="string"&&GYSTE_UUID.test(p.noticeId)?p.noticeId:""};
 }
 const PUSH_DB="gyste-push-device-v2";
 function readPushDevice(){return new Promise(resolve=>{const r=indexedDB.open(PUSH_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>resolve(null);r.onsuccess=()=>{const d=r.result;const t=d.transaction("settings","readonly");const q=t.objectStore("settings").get("active");q.onsuccess=()=>{d.close();resolve(q.result||null);};q.onerror=()=>{d.close();resolve(null);};};});}
@@ -336,6 +338,9 @@ async function openPushDestination(dest,action,device){
    url.searchParams.set("chat",dest.from);
    return self.clients.openWindow(url.href);
   }
-  if(await deliverPushToWindow(existing,{type:"GYSTE_OPEN_NOTICES"}))return;
-  return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);
+  const noticeId=typeof dest.noticeId==="string"&&GYSTE_UUID.test(dest.noticeId)?dest.noticeId:"";
+  if(await deliverPushToWindow(existing,{type:"GYSTE_OPEN_NOTICES",noticeId}))return;
+  const url=new URL("/",self.location.origin);
+  if(noticeId)url.searchParams.set("abrir",noticeId);else url.searchParams.set("avisos","1");
+  return self.clients.openWindow(url.href);
 }
