@@ -172,3 +172,19 @@ servidor: `supabase/functions/gyste-fcm-send/index.ts` + migración aditiva para
 - **Persona 2:** Google acepta los avisos, pero su teléfono **nunca** ha devuelto un recibo de entrega (0 en toda la
   historia). Su suscripción push se renovó hoy a las 16:18.
 - Como ninguna llamada llegó a aceptarse, **todavía no se ha probado la conexión de audio/vídeo (TURN)**.
+
+## Revisión del código, solo lectura (19/12/2026, tras las pruebas con la app abierta)
+- Pruebas de 16:30–16:32: la de **16:31 sonó y fue ACEPTADA** (a los 16 s) → el aviso con la app abierta funciona.
+  Lo que falló es la **conexión de audio/vídeo** después de aceptar.
+- El motor actual (`gyste-calls-v02.mjs`) **sí conecta** en la prueba de dos navegadores
+  (`tests/browser/gyste_call_startup.py`: «Conectado · 2 participantes», audio fluyendo) cuando la red permite
+  conexión directa. No se ha encontrado un error de lógica que impida conectar.
+- Historial: desde el primer prototipo (07/12) la app **solo ha usado STUN**, nunca TURN. La vez que conectó, las
+  dos redes debían permitir conexión directa; con datos móviles de Cuba (NAT de operador) normalmente no la permiten.
+- Límite de tiempo: tras aceptar, la conexión tiene que completarse antes de los 45 s contados desde que se
+  **creó** la invitación (`setTimer(c)` con `c.exp`). Si se acepta tarde, queda poco margen.
+- Por qué «parece un vídeo»: la imagen remota es un `<video controls>` de 300 px de alto dentro del chat
+  (`index.html`, `data-call-remote`), con cámara a 320×240 y 12 fps (`media()` en `gyste-calls-v02.mjs`).
+- Timbre en la app: el MP3 de 2,4 s se repite cada 3,2 s durante toda la invitación (45 s, fijados en el servidor).
+  Solo suena si antes se tocó la pantalla (política de sonido del navegador).
+- Pendiente para confirmar la causa: el «Copiar diagnóstico de la última llamada» del teléfono que aceptó.
