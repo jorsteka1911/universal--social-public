@@ -31,6 +31,8 @@ export const challenges=Object.freeze([
 ]);
 const ID_OK=new Set(challenges.map(c=>c.id));
 const DATE=/^\d{4}-\d{2}-\d{2}$/;
+// Solo fechas reales del calendario (evita que «2026-99-99» cuente como día hecho).
+const realDate=x=>{if(typeof x!=="string"||!DATE.test(x))return false;const [y,m,d]=x.split("-").map(Number),t=new Date(Date.UTC(y,m-1,d));return t.getUTCFullYear()===y&&t.getUTCMonth()===m-1&&t.getUTCDate()===d;};
 export function dayKey(date){const d=date instanceof Date?date:new Date(date);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
 function daysBetween(a,b){const [y1,m1,d1]=a.split("-").map(Number),[y2,m2,d2]=b.split("-").map(Number);return Math.round((Date.UTC(y2,m2-1,d2)-Date.UTC(y1,m1-1,d1))/86400000);}
 export function storageKey(uid){return "gyste-retos-v1:"+uid;}
@@ -41,8 +43,8 @@ export function cleanRecord(raw){
  if(ID_OK.has(r.active))out.active=r.active;
  for(const id of ID_OK){
   const run=r.runs?.[id];
-  if(run&&Array.isArray(run.done)){const done=[...new Set(run.done.filter(x=>typeof x==="string"&&DATE.test(x)))].sort().slice(0,7);out.runs[id]={done};}
-  if(typeof r.medals?.[id]==="string"&&DATE.test(r.medals[id]))out.medals[id]=r.medals[id];
+  if(run&&Array.isArray(run.done)){const done=[...new Set(run.done.filter(realDate))].sort().slice(0,7);out.runs[id]={done};}
+  if(realDate(r.medals?.[id]))out.medals[id]=r.medals[id];
  }
  return out;
 }
@@ -61,10 +63,17 @@ export function markDone(record,id,today){
  return {record:r,changed:true};
 }
 export function startChallenge(record,id){const r=cleanRecord(record);if(!ID_OK.has(id))return r;r.active=id;if(r.runs[id]?.done?.length>=7)r.runs[id]={done:[]};else r.runs[id]??={done:[]};return r;}
+// r160 · Reel del reto: texto y tarjeta para el editor de reels (se pueden cambiar antes de publicar).
+export function reelPreset(c,p){
+ if(!c||!p||(!p.doneToday&&!p.completed))return null;
+ const text=p.completed?"🏅 ¡Reto «"+c.name+"» completado! 7 de 7 días. ¿Te animas conmigo? #calistenia #GYSTE"
+  :"Día "+p.done+" de 7 · Reto «"+c.name+"» 💪 ¡Sigo sin fallar!"+(p.streak>1?" 🔥 "+p.streak+" días seguidos.":"")+" #calistenia #GYSTE";
+ return {text,template:"calistenia",badge:{title:c.name,day:p.completed?7:p.done,total:7,completed:!!p.completed}};
+}
 export function shareText(c){return "🏅 He completado el reto de calistenia «"+c.name+"» de 7 días en GYSTE. ¿Te animas a hacerlo conmigo? #calistenia #GYSTE";}
 
 const el=(d,tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-export function mountChallenges(host,{uid,storage=globalThis.localStorage,now=()=>new Date(),openTechnique=null,share=null}={}){
+export function mountChallenges(host,{uid,storage=globalThis.localStorage,now=()=>new Date(),openTechnique=null,share=null,makeReel=null}={}){
  if(!host?.isConnected||!uid)return null;
  const d=host.ownerDocument,key=storageKey(uid);
  const read=()=>{try{return cleanRecord(storage.getItem(key));}catch{return cleanRecord(null);}};
@@ -99,6 +108,7 @@ export function mountChallenges(host,{uid,storage=globalThis.localStorage,now=()
     section.append(win);
     const row=el(d,"div","gyste-reto-actions");
     if(share){const s=el(d,"button","primary","Compartir mi logro");s.type="button";s.dataset.retoShare="";s.onclick=()=>{note=share(shareText(c))?"Texto preparado en «¿Qué quieres compartir hoy?». Revísalo y publícalo si quieres.":"Abre Inicio para compartir tu logro.";render();};row.append(s);}
+    if(makeReel){const v=el(d,"button","primary","🎬 Crear reel de mi medalla");v.type="button";v.dataset.retoReel="";v.onclick=()=>makeReel(reelPreset(c,p));row.append(v);}
     const other=el(d,"button","secondary","Hacer otro reto");other.type="button";other.onclick=()=>{const x=read();x.active=null;note="";write(x);render();};row.append(other);
     section.append(row);
    }else{
@@ -114,6 +124,7 @@ export function mountChallenges(host,{uid,storage=globalThis.localStorage,now=()
     const done=el(d,"button","primary gyste-reto-done",p.doneToday?"✅ Día "+p.done+" completado":"✅ He terminado el día "+p.day);done.type="button";done.disabled=p.doneToday;
     done.onclick=()=>{const res=markDone(read(),c.id,dayKey(now()));if(!res.changed){render();return;}note=write(res.record)?(res.record.medals[c.id]===dayKey(now())?"":"¡Bien hecho! Día guardado en este teléfono."):"No se pudo guardar. Libera espacio en el navegador.";render();};
     row.append(done);
+    if(makeReel&&p.doneToday){const v=el(d,"button","primary","🎬 Crear mi reel del día");v.type="button";v.dataset.retoReel="";v.onclick=()=>makeReel(reelPreset(c,p));row.append(v);}
     if(openTechnique){const t=el(d,"button","secondary","🎥 Ver técnica de sentadilla");t.type="button";t.onclick=()=>openTechnique();row.append(t);}
     section.append(row);
     const change=el(d,"button","text-link","Cambiar de reto");change.type="button";change.onclick=()=>{const x=read();x.active=null;note="Tu progreso en «"+c.name+"» se conserva.";write(x);render();};

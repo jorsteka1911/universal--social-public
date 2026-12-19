@@ -63,6 +63,27 @@ export function dragFocus(focus,dx,dy,iw,ih,viewW,viewH){
  const half={x:r.sw/2/iw,y:r.sh/2/ih};
  return {...focus,x:clamp(nx,half.x,1-half.x),y:clamp(ny,half.y,1-half.y)};
 }
+// r160 · Tarjeta del reto (nombre, «Día X de 7», puntos y medalla). Limpia datos extraños.
+export function cleanBadge(b){
+ if(!b||typeof b!=="object")return null;
+ const title=graphemes(String(b.title??"").replace(/[\u0000-\u001f\u007f]/g,"").trim()).slice(0,40).join("");
+ const total=7,day=Math.max(0,Math.min(total,Math.floor(Number(b.day)||0)));
+ if(!title)return null;
+ return {title,day,total,completed:b.completed===true&&day===total};
+}
+function drawBadge(ctx,badge,tp,t,withPhoto){
+ const w=W-120,h=250,x=60,y=withPhoto?120:H*0.42-h/2+Math.sin(t*1.4)*6;
+ ctx.save();ctx.fillStyle=withPhoto?"rgba(4,14,22,.78)":"rgba(4,14,22,.55)";rounded(ctx,x,y,w,h,32);ctx.fill();
+ ctx.strokeStyle=tp.accent;ctx.lineWidth=4;rounded(ctx,x,y,w,h,32);ctx.stroke();
+ ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="#fff";ctx.font="800 40px system-ui, sans-serif";
+ ctx.fillText((badge.completed?"🏅 ":"💪 ")+badge.title,W/2,y+52);
+ ctx.font="900 58px system-ui, sans-serif";ctx.fillStyle=tp.accent;
+ ctx.fillText(badge.completed?"¡Reto completado!":"Día "+badge.day+" de "+badge.total,W/2,y+122);
+ const r=17,gap=58,x0=W/2-gap*(badge.total-1)/2;
+ for(let i=0;i<badge.total;i++){const on=i<badge.day,pulse=on&&i===badge.day-1?1+0.12*Math.sin(t*5):1;
+  ctx.beginPath();ctx.arc(x0+i*gap,y+196,r*pulse,0,Math.PI*2);ctx.fillStyle=on?tp.accent:"rgba(255,255,255,.22)";ctx.fill();}
+ ctx.restore();
+}
 export function activeCaption(chunks,t){return chunks.find(c=>t>=c.start&&t<c.end)||null;}
 export function pickMime(Rec=globalThis.MediaRecorder,withSound=true){
  if(typeof Rec!=="function"||typeof Rec.isTypeSupported!=="function")return "";
@@ -83,7 +104,7 @@ function wrapLines(ctx,text,maxW){
 }
 function rounded(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
 // Dibuja un fotograma del reel en el instante t (segundos).
-export function drawFrame(ctx,{img=null,focus={x:.5,y:.5,zoom:1},template="frase",plan,t=0,title=""}){
+export function drawFrame(ctx,{img=null,focus={x:.5,y:.5,zoom:1},template="frase",plan,t=0,title="",badge=null}){
  const tp=TEMPLATES[template]||TEMPLATES.frase,dur=plan?.duration||MIN_SEC,p=clamp(t/dur,0,1);
  const g=ctx.createLinearGradient(0,0,W*0.4,H);g.addColorStop(0,tp.bg[0]);g.addColorStop(1,tp.bg[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
  if(img){
@@ -99,11 +120,12 @@ export function drawFrame(ctx,{img=null,focus={x:.5,y:.5,zoom:1},template="frase
    const c=ctx.createRadialGradient(x,y,0,x,y,rad);c.addColorStop(0,tp.accent+"55");c.addColorStop(1,tp.accent+"00");ctx.fillStyle=c;ctx.fillRect(x-rad,y-rad,rad*2,rad*2);
   }
   ctx.save();ctx.font="160px system-ui, 'Noto Color Emoji', sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.globalAlpha=0.9;
-  ctx.fillText(tp.emoji,W/2,H*0.3+Math.sin(t*1.6)*14);ctx.restore();
+  ctx.fillText(tp.emoji,W/2,(badge?H*0.2:H*0.3)+Math.sin(t*1.6)*14);ctx.restore();
  }
  // Marca GYSTE discreta y barra de progreso.
  ctx.save();ctx.font="700 30px system-ui, sans-serif";ctx.fillStyle="rgba(255,255,255,.85)";ctx.textBaseline="top";ctx.fillText("GYSTE",36,40);
  ctx.fillStyle=tp.accent;ctx.fillRect(36,82,64,5);ctx.fillStyle="rgba(255,255,255,.22)";ctx.fillRect(0,H-8,W,8);ctx.fillStyle=tp.accent;ctx.fillRect(0,H-8,W*p,8);ctx.restore();
+ if(badge)drawBadge(ctx,badge,tp,t,!!img);
  if(title&&!img){ctx.save();ctx.font="800 46px system-ui, sans-serif";ctx.fillStyle="#fff";ctx.textAlign="center";wrapLines(ctx,title,W-140).slice(0,2).forEach((l,i)=>ctx.fillText(l,W/2,H*0.44+i*58));ctx.restore();}
  const cap=activeCaption(plan?.chunks||[],t);
  if(cap){
@@ -186,7 +208,7 @@ const CSS=`.gyste-reel-editor{width:min(560px,100vw);max-width:100vw;max-height:
 .gyste-reel-editor button.gre-sec{border-radius:12px;border:1px solid #2f6075;background:#10283a;color:#eaf6f8;padding:6px 12px;font-weight:700}
 .gyste-reel-editor button:disabled{opacity:.5}`;
 // Abre el editor. onDone(file, texto) recibe el vídeo creado.
-export function openReelEditor({onDone,saver=false,doc=document}={}){
+export function openReelEditor({onDone,saver=false,doc=document,preset=null}={}){
  if(!doc.getElementById("gyste-reel-editor-css")){const st=doc.createElement("style");st.id="gyste-reel-editor-css";st.textContent=CSS;doc.head.append(st);}
  doc.querySelector("dialog.gyste-reel-editor")?.remove();
  const dlg=doc.createElement("dialog");dlg.className="gyste-reel-editor";dlg.setAttribute("aria-labelledby","gre-title");
@@ -208,7 +230,8 @@ export function openReelEditor({onDone,saver=false,doc=document}={}){
 </form>`;
  doc.body.append(dlg);
  const $=s=>dlg.querySelector(s),canvas=$("canvas"),ctx=canvas.getContext("2d"),video=$("video"),text=$("[data-gre-text]"),status=$(".gre-status"),bar=$(".gre-progress"),make=$("[data-gre-make]");
- const st={template:"calistenia",img:null,focus:{x:.5,y:.5,zoom:1},plan:splitCaptions(""),file:null,url:"",busy:false,ctrl:null,raf:0,t0:performance.now(),closed:false};
+ const pre=preset&&typeof preset==="object"?preset:{},badge=cleanBadge(pre.badge),startTemplate=TEMPLATES[pre.template]?pre.template:"calistenia";
+ const st={template:startTemplate,img:null,focus:{x:.5,y:.5,zoom:1},plan:splitCaptions(""),file:null,url:"",busy:false,ctrl:null,raf:0,t0:performance.now(),closed:false};
  const say=(m,err=false)=>{status.textContent=m;status.classList.toggle("error",err);};
  const refresh=()=>{
   st.plan=splitCaptions(text.value);const n=graphemes(text.value).length;
@@ -216,7 +239,7 @@ export function openReelEditor({onDone,saver=false,doc=document}={}){
   if(st.plan.truncated)say("Tu texto es largo: solo se usarán las primeras "+MAX_CHARS+" letras.");else if(status.textContent.startsWith("Tu texto es largo"))say("");
   $("[data-gre-dur]").textContent="Duración: "+Math.round(st.plan.duration)+" s";
  };
- const preview=()=>{if(st.closed||st.busy)return;const t=((performance.now()-st.t0)/1000)%st.plan.duration;drawFrame(ctx,{img:st.img,focus:st.focus,template:st.template,plan:st.plan,t});st.raf=requestAnimationFrame(preview);};
+ const preview=()=>{if(st.closed||st.busy)return;const t=((performance.now()-st.t0)/1000)%st.plan.duration;drawFrame(ctx,{img:st.img,focus:st.focus,template:st.template,plan:st.plan,t,badge});st.raf=requestAnimationFrame(preview);};
  const showResult=on=>{canvas.hidden=on;video.hidden=!on;$("[data-gre-result]").hidden=!on;make.hidden=on;};
  const clearResult=()=>{video.pause();video.removeAttribute("src");video.load?.();if(st.url)URL.revokeObjectURL(st.url);st.url="";st.file=null;showResult(false);};
  const close=()=>{if(st.closed)return;st.closed=true;st.ctrl?.abort();cancelAnimationFrame(st.raf);try{speechSynthesis?.cancel();}catch{}clearResult();st.img?.close?.();if(dlg.open)dlg.close();dlg.remove();doc.removeEventListener("visibilitychange",onHide);};
@@ -251,7 +274,7 @@ export function openReelEditor({onDone,saver=false,doc=document}={}){
   const plan=st.plan,img=st.img,focus={...st.focus},template=st.template;
   try{
    const file=await recordReel({canvas,duration:plan.duration,music:$("[data-gre-music]").checked,template,saver,signal:st.ctrl.signal,
-    render:t=>drawFrame(ctx,{img,focus,template,plan,t}),onProgress:p=>{bar.firstElementChild.style.width=Math.round(p*100)+"%";}});
+    render:t=>drawFrame(ctx,{img,focus,template,plan,t,badge}),onProgress:p=>{bar.firstElementChild.style.width=Math.round(p*100)+"%";}});
    if(st.closed)return;
    st.file=file;st.url=URL.createObjectURL(file);video.src=st.url;showResult(true);video.scrollIntoView?.({block:"nearest"});say("¡Listo! Revisa tu reel ("+(file.size/1048576).toFixed(1)+" MB).");
   }catch(e){if(!st.closed&&e?.name!=="AbortError")say(e?.message||"No se pudo crear el vídeo.",true);}
@@ -259,6 +282,9 @@ export function openReelEditor({onDone,saver=false,doc=document}={}){
  };
  $("[data-gre-back]").onclick=()=>{clearResult();st.t0=performance.now();preview();};
  $("[data-gre-use]").onclick=async()=>{const file=st.file,caption=st.plan.text;if(!file)return;$("[data-gre-use]").disabled=true;st.file=null;close();await onDone?.(file,caption);};
+ dlg.querySelectorAll("[data-gre-template]").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.greTemplate===st.template)));
+ if(typeof pre.text==="string"&&pre.text.trim())text.value=cleanText(pre.text).text;
+ if(badge)$("#gre-title").textContent="🎬 Tu reel del reto";
  refresh();dlg.showModal();preview();
  return {dialog:dlg,close,state:st};
 }
