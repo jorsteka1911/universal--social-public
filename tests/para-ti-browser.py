@@ -16,7 +16,10 @@ assert old in stub
 stub=stub.replace(old,old+'[[second,"Rutina de barra con mi hermano"],[third,"Receta de congrí para el domingo"],[second,"Paseo por el Malecón"],[third,"Mosaico de madera terminado"]].forEach(([u,t],i)=>entries.push({id:"txt-"+i,user_id:u,content:t,likes:0,audience:"public",media_url:null,media_type:null,created_at:new Date(2026,1,3+i).toISOString()}));')
 old='data=[{follower_id:uid,followed_id:second},{follower_id:second,followed_id:third}].filter(x=>(!q.filters.follower_id||q.filters.follower_id===x.follower_id)&&'
 assert old in stub
-stub=stub.replace(old,'qa.followReads=(qa.followReads||0)+1;data=[{follower_id:uid,followed_id:second},{follower_id:second,followed_id:third},...(localStorage.getItem("qa-mutual")?[{follower_id:second,followed_id:uid}]:[])].filter(x=>(!q.filters.follower_id||q.filters.follower_id===x.follower_id)&&(!q.filters.followed_id||q.filters.followed_id===x.followed_id)&&')
+stub=stub.replace(old,'{qa.followReads=(qa.followReads||0)+1;data=[{follower_id:uid,followed_id:second},{follower_id:second,followed_id:third},...(localStorage.getItem("qa-mutual")?[{follower_id:second,followed_id:uid}]:[])].filter(x=>(!q.filters.follower_id||q.filters.follower_id===x.follower_id)&&(!q.filters.followed_id||q.filters.followed_id===x.followed_id)&&')
+old='x[q.infilter[0]])));\n   if(table==="gyste_stories")'
+assert old in stub
+stub=stub.replace(old,'x[q.infilter[0]])));}\n   if(table==="gyste_stories")')
 old='if(table==="posts")data=entries.filter(x=>!q.filters.id||x.id===q.filters.id);'
 assert old in stub
 stub=stub.replace(old,'if(table==="posts"){qa.postWrites=(qa.postWrites||0)+(q.wrote?1:0);data=entries.filter(x=>(!q.filters.id||x.id===q.filters.id)&&(!q.infilter||q.infilter[0]!=="user_id"||q.infilter[1].includes(x.user_id)));}')
