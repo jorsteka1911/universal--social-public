@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-18-r148-ring-hint">
+<meta name="gyste-build" content="2026-12-19-r149-inicio-variado">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -753,6 +753,51 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .reel-media-tools span{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere}
 .comment .reel-media-expand{margin-top:.35rem}
 .comment .reel-comment-attachment{display:block;width:auto;max-width:min(100%,260px);max-height:230px;object-fit:contain;border-radius:12px;margin-top:.35rem}
+
+/* r149 · Inicio variado: barra de publicar arriba, historias altas, vídeos cortos y llamada rápida */
+.home-action-row{grid-template-columns:repeat(5,minmax(0,1fr))}
+.home-action-row button:nth-child(5) .gyste-icon{color:#9be9dc}
+.home-action-row .home-action-messages{position:relative}
+.home-action-row .home-action-messages .unread-count{position:absolute;top:0;right:calc(50% - 22px)}
+#home-story-rail>#home-story-create,#home-story-rail:has(> :only-child)>#home-story-create{flex:0 0 104px!important;height:178px!important;min-height:178px!important;display:flex!important;flex-direction:column!important;justify-content:flex-end;align-items:center;gap:4px;padding:0 6px 10px!important;background:linear-gradient(170deg,#1d4a5c 0%,#10283a 62%);border:1px solid #2f5d72;border-radius:16px}
+#home-story-rail>#home-story-create .face{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:64px!important;height:64px!important;font-size:24px!important;border:3px solid #5de1c3}
+#home-story-rail>#home-story-create span:nth-child(2){display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:linear-gradient(145deg,#4de3be,#25aacf);color:#062333!important;font-size:20px!important;font-weight:900;margin-bottom:2px}
+#home-story-rail>#home-story-create strong{font-size:12px;line-height:1.2}
+#home-story-rail>button:not(#home-story-create){flex:0 0 104px;height:178px}
+.gyste-short-card{position:relative;flex:0 0 112px;height:200px;padding:0;border:1px solid #2f5d72;border-radius:16px;overflow:hidden;isolation:isolate;background:linear-gradient(160deg,#1d4a5c,#10283a);color:#fff;text-align:left;scroll-snap-align:start;cursor:pointer}
+.gyste-short-card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.gyste-short-card::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#0000 38%,#061520f0 100%)}
+.gyste-short-card .gyste-short-brand{position:absolute;top:8px;left:8px;padding:2px 7px;border-radius:999px;background:linear-gradient(145deg,#4de3be,#25aacf);color:#062333;font-size:10px;font-weight:900;letter-spacing:.04em}
+.gyste-short-card .gyste-short-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-70%);width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#061520b8;border:1px solid #5de1c3;color:#5de1c3;font-size:14px}
+.gyste-short-card .gyste-short-topic{position:absolute;left:8px;right:8px;bottom:44px;color:#5de1c3;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gyste-short-card .gyste-short-title{position:absolute;left:8px;right:8px;bottom:8px;font-size:12px;font-weight:800;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.gyste-short-story{flex:0 0 104px;height:178px}
+.gyste-short-more{display:grid;place-items:center;background:linear-gradient(160deg,#25aacf55,#10283a)}
+.gyste-short-more .gyste-short-title{text-align:center}
+.gyste-short-rail{display:flex;gap:9px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 8px;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.gyste-short-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:none}
+.gyste-short-chip{flex:0 0 auto;min-height:36px;padding:6px 13px;border-radius:999px;border:1px solid #2f5d72;background:#10283a;color:var(--txt);font-size:13px;font-weight:700}
+.gyste-short-chip[aria-pressed=true]{background:linear-gradient(145deg,#4de3be,#25aacf);color:#062333;border-color:transparent}
+.gyste-short-note{font-size:12px;margin:2px 0 0}
+.gyste-short-viewer{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#030c13;color:var(--txt);display:flex;flex-direction:column}
+.gyste-short-viewer::backdrop{background:#030c13}
+.gyste-short-viewer video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.gyste-short-viewer-top{position:absolute;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;z-index:2}
+.gyste-short-viewer-top button{min-height:44px;min-width:44px;padding:6px 12px;border-radius:999px;border:1px solid #5de1c399;background:#061520cc;color:#e8fbf6;font-weight:800}
+.gyste-short-viewer-info{padding:10px 14px 4px;background:#0a1d2b}
+.gyste-short-viewer-info small{display:block;color:#5de1c3;font-weight:800}
+.gyste-short-viewer-info strong{display:block;font-size:17px;margin:2px 0}
+.gyste-short-viewer-info p{margin:2px 0 4px;color:#d6e4ea;font-size:14px}
+.gyste-short-viewer-info .gyste-short-viewer-credit{color:var(--muted);font-weight:500;font-size:11px}
+.gyste-short-viewer-nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 14px max(12px,env(safe-area-inset-bottom));background:#0a1d2b}
+html.gyste-short-open{overflow:hidden}
+.home-circle-person{position:relative;flex:0 0 76px;display:flex;flex-direction:column;align-items:center;scroll-snap-align:start}
+.home-circle-person .shortcut{flex:none;width:76px}
+.home-circle-call{position:absolute;top:24px;right:0;width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid var(--bg);background:linear-gradient(145deg,#4de3be,#25aacf);font-size:14px;line-height:1;display:grid;place-items:center;box-shadow:0 2px 8px #0006}
+@media(max-width:520px){
+ #feed>.post{margin-left:-9px;margin-right:-9px;max-width:none;border-radius:0;border-left:0;border-right:0}
+ #feed>.post .media{border-radius:0;margin-left:-13px;margin-right:-13px;width:calc(100% + 26px);max-width:none}
+}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -2970,7 +3015,7 @@ function learnView(){
  const groups=[...new Set(lessons.map(x=>x.group))];
  shell(`<section class="panel"><h2>Vídeos de maestros del cuero · Мастер-классы по коже</h2><p>Demostraciones reales de autores externos. Audio original; activa subtítulos y traducción si están disponibles.</p><article class="academy-video"><h3>Fabricación de bolso de piel · Изготовление сумки</h3><p>HAHNS ATELIER</p><iframe title="Fabricación de bolso de piel · Изготовление сумки" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/q8WO_Q9simo?start=38" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe><a href="https://www.youtube.com/watch?v=q8WO_Q9simo&amp;t=38s" target="_blank" rel="noopener noreferrer">Abrir vídeo original / Открыть видео</a></article><article class="academy-video"><h3>Costura manual moderna y tradicional · Ручной шов</h3><p>J.H.Leather</p><iframe title="Costura manual moderna y tradicional · Ручной шов" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/FxZsHLmZhyk?start=0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe><a href="https://www.youtube.com/watch?v=FxZsHLmZhyk&amp;t=0s" target="_blank" rel="noopener noreferrer">Abrir vídeo original / Открыть видео</a></article></section><section class="panel"><h2>Videoteca de dibujo realista</h2><p>Demostraciones de autores externos dentro de GYSTE. Sin reproducción automática.</p><article class="academy-video"><h3>Curso completo de retrato realista</h3><p>Mulato Studio and Academy</p><details><summary>▶ Reproducir clase</summary><iframe title="Demostración de dibujo" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/XImcO0Ef22s?start=0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></details></article><article class="academy-video"><h3>Estructura de la nariz</h3><p>Mulato Studio and Academy</p><details><summary>▶ Reproducir clase</summary><iframe title="Demostración de dibujo" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/XImcO0Ef22s?start=5811" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></details></article><article class="academy-video"><h3>Estructura de la boca</h3><p>Mulato Studio and Academy</p><details><summary>▶ Reproducir clase</summary><iframe title="Demostración de dibujo" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/XImcO0Ef22s?start=6258" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></details></article><article class="academy-video"><h3>Nariz y boca realistas: otra demostración</h3><p>Rosau Soriano M</p><details><summary>▶ Reproducir clase</summary><iframe title="Demostración de dibujo" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;aspect-ratio:16/9;border:0" src="https://www.youtube-nocookie.com/embed/hnWM_nKJbC0?start=0" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></details></article></section><section class="panel"><h2>Empieza a aprender hoy</h2><p>Lecciones escritas gratuitas, sin inscripción. No necesitas descargar vídeos.</p><details open><summary>✏️ Dibujo: tu primera taza</summary><p>Materiales: papel, lápiz y goma. Tiempo: 20 minutos.</p><svg viewBox="0 0 300 110" width="100%" role="img" aria-label="Tres etapas del dibujo de una taza"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="15" y="25" width="65" height="65" stroke-dasharray="4 4"/><ellipse cx="47" cy="30" rx="32" ry="10"/><path d="M15 30 L22 83 Q47 98 73 83 L79 30 M115 30 Q147 10 179 30 L173 83 Q147 98 122 83 Z M179 40 Q208 36 201 60 Q194 72 176 69 M215 30 Q247 10 279 30 L273 83 Q247 98 222 83 Z M279 40 Q298 36 295 60 Q290 72 276 69"/><path d="M230 48 L230 80 M235 45 L235 84 M240 45 L240 86" opacity=".5"/></g></svg><ol><li>Encaja la taza en un rectángulo y marca su altura y anchura.</li><li>Dibuja la boca como un óvalo y añade el asa.</li><li>Observa la luz y sombrea el lado opuesto con trazos suaves.</li></ol><p>Práctica: repite desde otro ángulo y compara las proporciones.</p></details><details><summary>🧵 Artesanía en piel: plantilla de tarjetero</summary><p>Empieza con papel o cartulina, regla y lápiz. Dibuja dos rectángulos de 10 × 7 cm. Superpón ambos, marca una abertura superior y comprueba que una tarjeta entra sin forzarla. Marca una línea de costura a 4 mm de los bordes laterales e inferior. Ensaya primero en papel; usa herramientas de corte únicamente con formación y protección adecuada.</p></details><details><summary>📐 Arquitectura: plano a escala</summary><p>Ejercicio de dibujo, no plano constructivo. Mide una habitación rectangular. A escala 1:50, cada metro real equivale a 2 cm en papel. Una habitación de 4 × 3 m se dibuja como un rectángulo de 8 × 6 cm. Marca puerta, ventanas y muebles, y comprueba que queda espacio de paso.</p></details></section>${learningJourneyPanel()}${academyVideoPanel()}${studyResourcesPanel()}${masterclassPanel()}${academyPanel()}${professionalWorkshop()}<section class="panel"><h2>Biblioteca de técnicas complementarias</h2><p class="muted">Cursos introductorios de cuero, dibujo, pintura, escultura, madera y manualidades, incluyendo tradiciones artesanales rusas.</p><label for="lesson-group">Especialidad</label><select id="lesson-group" class="field">${groups.map(g=>`<option>${esc(g)}</option>`).join("")}</select><div id="lesson-list"></div></section><section class="panel"><h3>Publica tu trabajo</h3><p>Comparte una fotografía o vídeo del proceso y describe materiales, técnica y dificultades.</p><button class="secondary" id="share-art">Compartir creación</button></section>`);
  const starterAcademy=document.createElement("div");starterAcademy.id="gyste-taller-abierto";app.querySelector("main.wrap")?.prepend(starterAcademy);
- void import("/gyste-contenido-inicial-v01.mjs?v=r131").then(m=>{if(tab==="learn"&&starterAcademy.isConnected)m.mountStarterAcademy(starterAcademy);}).catch(()=>{});
+ void import("/gyste-contenido-inicial-v01.mjs?v=r149").then(m=>{if(tab==="learn"&&starterAcademy.isConnected)m.mountStarterAcademy(starterAcademy);}).catch(()=>{});
  bindLearningJourney();
  bindAcademyVideos();
  if(requestedWorldFilter&&requestedWorldFilter.uid===me?.id){const filter=document.getElementById("academy-video-filter");if(filter&&[...filter.options].some(o=>o.value===requestedWorldFilter.area)){filter.value=requestedWorldFilter.area;filter.dispatchEvent(new Event("change"));document.getElementById("academy-videos")?.scrollIntoView({block:"start"});}}
@@ -3767,13 +3812,20 @@ async function loadHomeCircle(valid){
   }catch{failed();}
   finally{if(active())retry.disabled=false;}
  };
- function item(person,label,action,description){
+ function item(person,label,action,description,callPeer=null){
   const button=document.createElement("button");button.type="button";button.className="shortcut";
 
   button.setAttribute("aria-label",description);button.title=description;
   const face=document.createElement("span");face.className="face lg";face.innerHTML=avatarContent(person);
   const name=document.createElement("span");name.className="shortcut-label";name.textContent=label;
-  button.append(face,name);button.onclick=action;host.append(button);
+  button.append(face,name);button.onclick=action;
+  if(!callPeer){host.append(button);return;}
+  // Llamar desde Inicio: abre el chat y pulsa Llamar, como el botón del perfil.
+  const wrap=document.createElement("div");wrap.className="home-circle-person";
+  const call=document.createElement("button");call.type="button";call.className="home-circle-call";
+  call.setAttribute("aria-label","Llamar a "+label);call.title="Llamar a "+label;call.textContent="📞";
+  call.onclick=()=>{if(!active()||!following.has(callPeer)||!confirmNavigationDraft())return;try{sessionStorage.setItem("gyste-call-start-v1",JSON.stringify({peer:callPeer,video:false}));}catch{}chatUser=callPeer;goTab("messages",null,true);};
+  wrap.append(button,call);host.append(wrap);
  }
  item(me,"Mi perfil",()=>goTab("profile"),"Abrir mi perfil");
  if(followingLoadError){failed();return;}
@@ -3783,8 +3835,8 @@ async function loadHomeCircle(valid){
   const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username,avatar_url").in("user_id",ids);
   if(!active())return;if(error)throw error;
   const profiles=new Map((data||[]).map(p=>[p.user_id,p]));
-  for(const id of ids){const person=profiles.get(id);if(!person||!following.has(id))continue;const label=person.display_name||person.username||"Miembro";item(person,label,()=>{if(!active()||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},"Enviar mensaje a "+label);}
-  status.textContent=host.children.length>1?(following.size>24?"Toca para conversar. Aquí se muestran hasta 24 perfiles.":"Toca una persona para conversar."):"No se encontraron perfiles visibles.";
+  for(const id of ids){const person=profiles.get(id);if(!person||!following.has(id))continue;const label=person.display_name||person.username||"Miembro";item(person,label,()=>{if(!active()||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},"Enviar mensaje a "+label,id);}
+  status.textContent=host.children.length>1?(following.size>24?"Toca para conversar o 📞 para llamar. Aquí se muestran hasta 24 perfiles.":"Toca una persona para conversar o 📞 para llamar."):"No se encontraron perfiles visibles.";
  }catch{failed();}
 }
 let feedViewEpoch=0,feedPageState={key:null,page:0};
@@ -3880,17 +3932,16 @@ const communityCards=Array.isArray(cards)?cards:[];
 const composerHTML=postComposerHTML(contentFirst,selectOptions);
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
 shell(`
-${contentFirst?`<section class="gyste-home-heading" aria-label="Inicio de GYSTE"><div><p class="gyste-home-eyebrow">TU RED, A TU RITMO</p><h1>Inicio</h1><p class="gyste-home-sub">Comparte, descubre y mantén el contacto.</p></div><button type="button" class="gyste-home-inbox" data-tab="messages">${gysteIcon("messages")}<span>Mensajes<small>Ver quién te escribió</small></span>${unreadBadge("messages")}</button></section>`:""}
+${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button><button type="button" data-tab="messages" class="home-action-messages">${gysteIcon("messages")}Mensajes${unreadBadge("messages")}</button></div></section>`:""}
 ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?homeCircleHTML():""}
 ${general&&homeFilter==="following"?`<details class="panel gyste-world-shortcut" id="gyste-worlds-shortcut"><summary>Mundos <small>Explora tus intereses</small></summary><div id="gyste-worlds-inicio"></div></details>`:""}
-${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div></section>`:""}
 ${contentFirst?composerHTML:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
 <div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
-<div id="feed">${communityCards[0]||""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
+<div id="feed">${communityCards[0]||""}${contentFirst&&page===0?'<div id="gyste-shorts-slot"></div>':""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
@@ -3922,7 +3973,7 @@ bindPostComposer();
  const editorialSlot=document.getElementById("gyste-starter-editorial");
  const showcaseSlot=document.getElementById("gyste-creations-showcase");
  const gallerySlot=document.getElementById("gyste-starter-gallery");
- if(editorialSlot||showcaseSlot)void import("/gyste-contenido-inicial-v01.mjs?v=r131").then(m=>{
+ if(editorialSlot||showcaseSlot)void import("/gyste-contenido-inicial-v01.mjs?v=r149").then(m=>{
   if(!valid())return;
   if(gallerySlot?.isConnected)m.mountStarterGallery(gallerySlot);
   if(editorialSlot?.isConnected)m.mountStarterEditorial(editorialSlot);
@@ -3939,7 +3990,19 @@ bindPostComposer();
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
- if(contentFirst){void loadHomeStories(valid);void loadHomeCircle(valid);prepareHomeSuggestions(valid);}
+ if(contentFirst){
+  const shortsSlot=document.getElementById("gyste-shorts-slot");
+  const shortsModule=import("/gyste-cortos-v01.mjs?v=r149").then(m=>typeof m?.createShortViewer==="function"&&typeof m.mountShortsRail==="function"&&typeof m.fillStoryRail==="function"?m:null,()=>null);
+  let shortsViewer=null;
+  const viewer=m=>shortsViewer||(shortsViewer=m.createShortViewer(document));
+  void shortsModule.then(m=>{if(m&&valid()&&shortsSlot?.isConnected)m.mountShortsRail(shortsSlot,{viewer:viewer(m),goReels:()=>{if(valid())goTab("reels");}});});
+  void loadHomeStories(valid).then(()=>shortsModule).then(m=>{
+   const rail=document.getElementById("home-story-rail"),status=document.getElementById("home-story-status");
+   if(!m||!valid()||!rail?.isConnected||rail.children.length>1)return;
+   if(m.fillStoryRail(rail,viewer(m))&&status)status.textContent="Aún no hay historias de miembros. Mientras tanto, mira estos vídeos cortos de GYSTE.";
+  });
+  void loadHomeCircle(valid);prepareHomeSuggestions(valid);
+ }
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
  const next=page+(b.dataset.feedPage==="next"?1:-1);

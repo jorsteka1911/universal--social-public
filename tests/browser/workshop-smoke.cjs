@@ -43,13 +43,13 @@ const s=http.createServer((req,res)=>{
 });await new Promise(r=>s.listen(0,'127.0.0.1',r));const e=(await import('@sparticuz/chromium')).default,b=await chromium.launch({executablePath:await e.executablePath(),args:e.args});try{
  const origin='http://127.0.0.1:'+s.address().port,p=await b.newPage({viewport:{width:Number(process.env.VW||390),height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'}),errors=[],unexpected=[];
  p.on('pageerror',e=>errors.push(String(e)));
- await p.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin))return r.continue();if(u.startsWith('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'))return r.fulfill({contentType:'text/javascript',body:fixture});unexpected.push(new URL(u).hostname);return r.abort();});
+ await p.route('**/*',r=>{const u=r.request().url();if(u.startsWith(origin))return r.continue();if(u.includes('supabase-js'))return r.fulfill({contentType:'text/javascript',body:fixture});unexpected.push(new URL(u).hostname);return r.abort();});
  const article=p.getByRole('article',{name:'Publicación de ejemplo de GYSTE'});
  const requests=[];p.on('request',req=>requests.push(req.url()));
  await p.goto(origin);
- await p.locator('.gyste-home-heading').waitFor();
- const inbox=p.locator('.gyste-home-inbox');assert.match(await inbox.textContent(),/Ver quién te escribió/);
- await p.waitForFunction(()=>document.querySelector('.gyste-home-inbox')?.getAttribute('aria-label')==='Mensajes · 2 sin leer');
+ await p.locator('.home-launch').waitFor();
+ const inbox=p.locator('.home-launch .home-action-messages');assert.match(await inbox.textContent(),/Mensajes/);
+ await p.waitForFunction(()=>document.querySelector('.home-launch .home-action-messages')?.getAttribute('aria-label')==='Mensajes · 2 sin leer');
  assert.equal(await article.count(),0);assert.ok(!requests.some(u=>u.includes('gyste-semilla-feed-v01')));
  const followed=p.getByRole('region',{name:'Personas que sigues en Inicio'});
  await followed.getByRole('button',{name:'Enviar mensaje a Perfil de prueba C'}).waitFor();
