@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r166-admin">
+<meta name="gyste-build" content="2026-12-19-r167-precios">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1042,9 +1042,9 @@ function gysteAusente(){return gysteAusenteMod||(gysteAusenteMod=import("/gyste-
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&me?.id){const uid=me.id;void gysteAusenteMod?.then(m=>m?.touch(localStorage,uid));}});
 // r162 · Comercio: catálogos y productos etiquetados (gyste-comercio-v01.mjs). Solo se descarga cuando hace falta.
 let gysteComercioMod=null,gysteComercioTimer=0;
-function gysteComercio(){return gysteComercioMod||(gysteComercioMod=import("/gyste-comercio-v01.mjs?v=r163").then(m=>typeof m?.hydrateTags==="function"?m:null,()=>{gysteComercioMod=null;return null;}));}
+function gysteComercio(){return gysteComercioMod||(gysteComercioMod=import("/gyste-comercio-v01.mjs?v=r167").then(m=>typeof m?.hydrateTags==="function"?m:null,()=>{gysteComercioMod=null;return null;}));}
 function gysteComercioChat(id){if(!me?.id||id===me.id||!/^[0-9a-f-]{36}$/i.test(String(id||""))||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);}
-function gysteMoneda(){return import("/gyste-moneda-v01.mjs").then(m=>typeof m?.loadFx==="function"?m:null,()=>null);}
+function gysteMoneda(){return import("/gyste-moneda-v01.mjs?v=20261219-catalog-price").then(m=>typeof m?.loadFx==="function"?m:null,()=>null);}
 async function gysteBindMoneda(uid){
  const box=document.getElementById("gyste-moneda-setting"),status=document.getElementById("gyste-fx-status");if(!box||!status)return;
  const m=await gysteMoneda();if(!m||me?.id!==uid||!box.isConnected){if(status.isConnected)status.textContent="No se pudo cargar el módulo de monedas.";return;}

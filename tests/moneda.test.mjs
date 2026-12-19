@@ -99,6 +99,17 @@ test("index.html: ajuste de moneda, equivalencias de promociones y versión r163
  assert.match(html,/data-moneda="EUR"/);assert.match(html,/data-moneda="USD"/);
  assert.match(html,/void gysteBindMoneda\(uid\);/);
  assert.match(html,/data-offer-price="\$\{esc\(o\.price\)\}"/);
- assert.match(html,/import\("\/gyste-moneda-v01\.mjs"\)/);
+ assert.match(html,/import\("\/gyste-moneda-v01\.mjs\?v=20261219-catalog-price"\)/);
  assert.match(html,/name="gyste-build" content="2026-12-19-r1(6[3-9]|[7-9]\d)/);
+});
+
+test("precio guardado por GYSTE: separador español de miles conserva céntimos y moneda",()=>{
+ for(const currency of ["EUR","USD"])for(const amount of ["9999","10000","12345,67","999999999,99"]){
+  const v=C.validateProduct({title:"Producto",price_amount:amount,price_currency:currency});
+  assert.equal(v.ok,true);
+  assert.deepEqual(M.parsePriceText(v.row.price_text),{minor:M.toMinor(amount),currency});
+ }
+ for(const bad of ["1.234 €","1.234 $","12,345.67 USD","12.34,67 €","1.234,67 CUP","€ 1.234,67 USD"]){
+  assert.equal(M.parsePriceText(bad),null,bad);
+ }
 });
