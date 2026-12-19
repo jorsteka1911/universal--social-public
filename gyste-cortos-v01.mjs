@@ -3,36 +3,38 @@
 // Los vídeos se cargan solo al abrir el visor (ahorro de datos) y empiezan sin sonido.
 export const shortTopics=["Calistenia","OVNI y cielo","Espiritualidad","Universo","Talleres"];
 export const shorts=Object.freeze([
- {id:"calistenia-sentadilla",topic:"Calistenia",title:"Sentadilla sin peso, a cámara lenta",src:"/shorts-gyste/calistenia-sentadilla.mp4",poster:"/shorts-gyste/poster-calistenia-sentadilla.webp",
+ {id:"calistenia-sentadilla",bytes:483032,topic:"Calistenia",title:"Sentadilla sin peso, a cámara lenta",src:"/shorts-gyste/calistenia-sentadilla.mp4",poster:"/shorts-gyste/poster-calistenia-sentadilla.webp",
   caption:"Baja despacio con la espalda recta y sube empujando el suelo. Si duele, para.",credit:"Vídeo: Ketut Subiyanto · Pexels (licencia Pexels). Edición y voz: GYSTE."},
- {id:"cielo-registrar",topic:"OVNI y cielo",title:"¿Viste algo raro en el cielo? 5 pasos",src:"/shorts-gyste/cielo-registrar.mp4",poster:"/shorts-gyste/poster-cielo-registrar.webp",
+ {id:"cielo-registrar",bytes:88814,topic:"OVNI y cielo",title:"¿Viste algo raro en el cielo? 5 pasos",src:"/shorts-gyste/cielo-registrar.mp4",poster:"/shorts-gyste/poster-cielo-registrar.webp",
   caption:"Hora, lugar, duración y un vídeo estable valen más que una opinión. Compara con aviones, satélites y globos antes de concluir.",credit:"Animación original de GYSTE. El punto que cruza no es una grabación real."},
- {id:"respiracion-4-6",topic:"Espiritualidad",title:"Respira conmigo: 4 y 6",src:"/shorts-gyste/respiracion-4-6.mp4",poster:"/shorts-gyste/poster-respiracion-4-6.webp",
+ {id:"respiracion-4-6",bytes:128331,topic:"Espiritualidad",title:"Respira conmigo: 4 y 6",src:"/shorts-gyste/respiracion-4-6.mp4",poster:"/shorts-gyste/poster-respiracion-4-6.webp",
   caption:"Inhala 4 segundos y exhala 6. Dos minutos pueden ayudarte a bajar el ritmo.",credit:"Animación original de GYSTE."},
- {id:"luna-cruza-tierra",topic:"Universo",title:"La Luna pasa por delante de la Tierra",src:"/shorts-gyste/luna-cruza-tierra.mp4",poster:"/shorts-gyste/poster-luna-cruza-tierra.webp",track:"/shorts-gyste/luna-cruza-tierra.vtt",
+ {id:"luna-cruza-tierra",bytes:190914,topic:"Universo",title:"La Luna pasa por delante de la Tierra",src:"/shorts-gyste/luna-cruza-tierra.mp4",poster:"/shorts-gyste/poster-luna-cruza-tierra.webp",track:"/shorts-gyste/luna-cruza-tierra.vtt",
   caption:"Fotografías reales de la cámara EPIC del satélite DSCOVR, 16 de julio de 2015.",credit:"Imágenes: NASA/GSFC (SVS 11971). Narración sintética en español: GYSTE."},
- {id:"pintura-paisaje",topic:"Talleres",title:"Pinta un paisaje en tres capas",src:"/taller-gyste/pintura-paisaje.mp4",poster:"/shorts-gyste/poster-pintura-paisaje.webp",
+ {id:"pintura-paisaje",bytes:47387,topic:"Talleres",title:"Pinta un paisaje en tres capas",src:"/taller-gyste/pintura-paisaje.mp4",poster:"/shorts-gyste/poster-pintura-paisaje.webp",
   caption:"Cielo, montaña y suelo: de lo lejano a lo cercano.",credit:"Demostración ilustrada de GYSTE."},
- {id:"madera-mosaico",topic:"Talleres",title:"Mosaico de madera paso a paso",src:"/taller-gyste/madera-mosaico.mp4",poster:"/shorts-gyste/poster-madera-mosaico.webp",
+ {id:"madera-mosaico",bytes:46686,topic:"Talleres",title:"Mosaico de madera paso a paso",src:"/taller-gyste/madera-mosaico.mp4",poster:"/shorts-gyste/poster-madera-mosaico.webp",
   caption:"Ordena las piezas por tono antes de pegar.",credit:"Demostración ilustrada de GYSTE."},
- {id:"cuero-marcapaginas",topic:"Talleres",title:"Marcapáginas de cuero",src:"/taller-gyste/cuero-marcapaginas.mp4",poster:"/shorts-gyste/poster-cuero-marcapaginas.webp",
+ {id:"cuero-marcapaginas",bytes:48721,topic:"Talleres",title:"Marcapáginas de cuero",src:"/taller-gyste/cuero-marcapaginas.mp4",poster:"/shorts-gyste/poster-cuero-marcapaginas.webp",
   caption:"Marca, corta y redondea las esquinas.",credit:"Demostración ilustrada de GYSTE."},
- {id:"dibujo-taza",topic:"Talleres",title:"Dibuja una taza con volumen",src:"/taller-gyste/dibujo-taza.mp4",poster:"/shorts-gyste/poster-dibujo-taza.webp",
+ {id:"dibujo-taza",bytes:33563,topic:"Talleres",title:"Dibuja una taza con volumen",src:"/taller-gyste/dibujo-taza.mp4",poster:"/shorts-gyste/poster-dibujo-taza.webp",
   caption:"Elipse arriba, sombra a un lado y luz en el borde.",credit:"Demostración ilustrada de GYSTE."},
 ]);
 const el=(d,tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
-function card(d,item,open,cls="gyste-short-card"){
+export function shortSizeLabel(bytes){const kb=Number(bytes)/1024;return !Number.isFinite(kb)||kb<=0?"":kb<1000?Math.max(1,Math.round(kb))+" KB":(kb/1024).toFixed(1).replace(".",",")+" MB";}
+function card(d,item,open,cls="gyste-short-card",noPoster=false){
  const b=el(d,"button",cls);b.type="button";b.dataset.shortId=item.id;
  b.setAttribute("aria-label","Ver vídeo corto: "+item.title+" ("+item.topic+")");
- const img=el(d,"img");img.src=item.poster;img.alt="";img.loading="lazy";img.decoding="async";img.onerror=()=>img.remove();
+ const img=noPoster?null:el(d,"img");if(img){img.src=item.poster;img.alt="";img.loading="lazy";img.decoding="async";img.onerror=()=>img.remove();}
  const play=el(d,"span","gyste-short-play","▶");play.setAttribute("aria-hidden","true");
  const tag=el(d,"span","gyste-short-topic",item.topic);
  const title=el(d,"span","gyste-short-title",item.title);
  const brand=el(d,"span","gyste-short-brand","GYSTE");
- b.append(img,brand,play,tag,title);b.onclick=()=>open(item.id);return b;
+ if(noPoster)b.classList.add("gyste-short-noposter");
+ b.append(...(img?[img]:[]),brand,play,tag,title);b.onclick=()=>open(item.id);return b;
 }
 // Visor vertical: un solo <video>, se suelta al cerrar o al salir de Inicio.
-export function createShortViewer(d=document,{list=shorts,onClose=()=>{}}={}){
+export function createShortViewer(d=document,{list=shorts,onClose=()=>{},saver=()=>false}={}){
  let dialog=null,index=0,items=list,returnFocus=null,touchY=null;
  function close(){
   if(!dialog)return;
@@ -44,13 +46,16 @@ export function createShortViewer(d=document,{list=shorts,onClose=()=>{}}={}){
  function show(i){
   if(!dialog)return;index=(i+items.length)%items.length;const item=items[index];
   const v=dialog.querySelector("video");v.pause();v.querySelectorAll("track").forEach(t=>t.remove());
-  v.poster=item.poster;v.src=item.src;
+  const light=!!saver();const load=dialog.querySelector(".gyste-short-load");
+  v.preload=light?"none":"metadata";if(light)v.removeAttribute("poster");else v.poster=item.poster;v.src=item.src;
   if(item.track){const t=el(d,"track");t.kind="subtitles";t.srclang="es";t.label="Español";t.src=item.track;t.default=true;v.append(t);}
   dialog.querySelector(".gyste-short-viewer-topic").textContent=item.topic+" · "+(index+1)+" de "+items.length;
   dialog.querySelector(".gyste-short-viewer-title").textContent=item.title;
   dialog.querySelector(".gyste-short-viewer-caption").textContent=item.caption;
   dialog.querySelector(".gyste-short-viewer-credit").textContent=item.credit;
   dialog.dataset.shortId=item.id;
+  if(light){load.hidden=false;load.textContent="▶ Ver vídeo"+(item.bytes?" · "+shortSizeLabel(item.bytes):"");return;}
+  load.hidden=true;
   v.currentTime=0;const p=v.play();if(p?.catch)p.catch(()=>{});
  }
  function open(id,subset=list,trigger=d.activeElement){
@@ -71,7 +76,10 @@ export function createShortViewer(d=document,{list=shorts,onClose=()=>{}}={}){
    const nav=el(d,"div","gyste-short-viewer-nav");
    const prev=el(d,"button","secondary","‹ Anterior"),next=el(d,"button","primary","Siguiente ›");prev.type=next.type="button";
    prev.onclick=()=>show(index-1);next.onclick=()=>show(index+1);nav.append(prev,next);
-   dialog.append(top,v,info,nav);
+   const load=el(d,"button","primary gyste-short-load");load.type="button";load.hidden=true;
+   load.onclick=()=>{load.hidden=true;const p=v.play();if(p?.catch)p.catch(()=>{load.hidden=false;});};
+   v.addEventListener("play",()=>{load.hidden=true;});
+   dialog.append(top,v,load,info,nav);
    dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
    dialog.addEventListener("keydown",e=>{if(e.key==="ArrowDown"||e.key==="PageDown"){e.preventDefault();show(index+1);}else if(e.key==="ArrowUp"||e.key==="PageUp"){e.preventDefault();show(index-1);}});
    v.addEventListener("touchstart",e=>{touchY=e.touches[0]?.clientY??null;},{passive:true});
@@ -84,7 +92,7 @@ export function createShortViewer(d=document,{list=shorts,onClose=()=>{}}={}){
  return {open,close,isOpen:()=>!!dialog,current:()=>dialog?items[index]?.id:null};
 }
 // Carrusel "Reels y vídeos cortos" con filtro por tema.
-export function mountShortsRail(host,{goReels=()=>{},viewer=createShortViewer(host.ownerDocument)}={}){
+export function mountShortsRail(host,{goReels=()=>{},viewer=createShortViewer(host.ownerDocument),noPosters=()=>false}={}){
  if(!host?.isConnected)return null;
  const d=host.ownerDocument;
  const section=el(d,"section","panel gyste-shorts");section.setAttribute("aria-label","Reels y vídeos cortos");
@@ -97,7 +105,8 @@ export function mountShortsRail(host,{goReels=()=>{},viewer=createShortViewer(ho
  function render(){
   const list=topic==="Todos"?shorts:shorts.filter(s=>s.topic===topic);
   const frag=d.createDocumentFragment();
-  for(const s of list)frag.append(card(d,s,id=>viewer.open(id,list)));
+  const bare=!!noPosters();
+  for(const s of list)frag.append(card(d,s,id=>viewer.open(id,list),"gyste-short-card",bare));
   const reels=el(d,"button","gyste-short-card gyste-short-more");reels.type="button";
   reels.append(el(d,"span","gyste-short-play","▶"),el(d,"span","gyste-short-title","Reels de la comunidad"));reels.onclick=()=>goReels();
   frag.append(reels);rail.replaceChildren(frag);rail.scrollLeft=0;
@@ -112,9 +121,9 @@ export function mountShortsRail(host,{goReels=()=>{},viewer=createShortViewer(ho
 }
 // Si aún no hay historias de miembros, la fila de historias muestra piezas de GYSTE,
 // marcadas como tales, en vez de quedar vacía.
-export function fillStoryRail(rail,viewer,{limit=4}={}){
+export function fillStoryRail(rail,viewer,{limit=4,noPosters=()=>false}={}){
  if(!rail?.isConnected||rail.querySelector("[data-short-id]"))return 0;
  const d=rail.ownerDocument,picks=["calistenia-sentadilla","respiracion-4-6","cielo-registrar","luna-cruza-tierra"].map(id=>shorts.find(s=>s.id===id)).slice(0,limit);
- for(const s of picks)rail.append(card(d,s,id=>viewer.open(id,picks),"gyste-short-card gyste-short-story"));
+ for(const s of picks)rail.append(card(d,s,id=>viewer.open(id,picks),"gyste-short-card gyste-short-story",!!noPosters()));
  return picks.length;
 }
