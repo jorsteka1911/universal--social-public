@@ -91,10 +91,10 @@ def attempt(browser, source, mode, should_show, expected_event):
 with sync_playwright() as pw:
  br=pw.chromium.launch(executable_path=args.chromium,headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
  new=args.candidate.read_text()
- assert "finishBy=performance.now()+5600" in new
+ assert "finishBy=performance.now()+14000" in new
  if args.baseline:
   base=args.baseline.read_text()
-  assert "finishBy=performance.now()+5600" not in base
+  assert "finishBy=performance.now()+14000" not in base
   attempt(br,base,"allowed",False,"abort")
  attempt(br,new,"allowed",True,"return")
  attempt(br,new,"blocked",False,"return")

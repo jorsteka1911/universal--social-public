@@ -53,13 +53,11 @@ with sync_playwright() as p:
     page.wait_for_function('bell.some(x=>x.duration>2&&x.duration<3)')
     assert page.evaluate('qa.dataops.some(o=>o.recipient_id===uid&&o.status==="pending")')
     if sc in ('open','accept'):
-     panel.get_by_role('button',name='Abrir llamada').click()
+     panel.get_by_role('button',name='📞 Contestar').click()
      panel.wait_for(state='detached')
      page.wait_for_function('qa.dataops.some(o=>o.call_id==="cccccccc-cccc-4ccc-8ccc-cccccccccccc"&&o.caller_id===second)')
-     assert not page.evaluate('qa.dataops.some(o=>o.rpc==="gyste_call_invite_accept")')
-     if sc=='accept':
-      page.locator('[data-call-accept]').click(timeout=5000)
-      page.wait_for_function('qa.dataops.some(o=>o.rpc==="gyste_call_invite_accept"&&o.params.p_call_id===qa.invite.call_id)')
+     # r174: «Contestar» contesta de verdad (tras verificar la invitación en el servidor).
+     page.wait_for_function('qa.dataops.some(o=>o.rpc==="gyste_call_invite_accept"&&o.params.p_call_id===qa.invite.call_id)',timeout=15000)
     elif sc=='cancel':
      page.evaluate('qa.invite.status="cancelled";void gystePollForegroundCall()');panel.wait_for(state='detached')
      assert page.evaluate('bell.some(x=>x.stop)')
@@ -67,8 +65,8 @@ with sync_playwright() as p:
      page.evaluate('qa.auth("SIGNED_OUT",null)');panel.wait_for(state='detached')
      assert page.evaluate('bell.some(x=>x.stop)')
     elif sc=='draft':
-     panel.get_by_role('button',name='Abrir llamada').click();assert panel.count()==1 and page.locator('#msg').input_value()=="mi borrador"
+     panel.get_by_role('button',name='📞 Contestar').click();assert panel.count()==1 and page.locator('#msg').input_value()=="mi borrador"
      panel.get_by_role('button',name='Silenciar').click();assert page.evaluate('bell.some(x=>x.stop)')
-    if sc!='accept':assert not page.evaluate('qa.dataops.some(o=>o.rpc==="gyste_call_invite_accept")')
+    if sc not in ('open','accept'):assert not page.evaluate('qa.dataops.some(o=>o.rpc==="gyste_call_invite_accept")')
   assert not errs,errs
   print(sc,"PASS",flush=True);page.close()

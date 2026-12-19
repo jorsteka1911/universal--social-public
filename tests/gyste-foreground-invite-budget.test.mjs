@@ -85,11 +85,17 @@ test("elapsed server-stamped deadline aborts block stage and cannot surface a st
  await x.advance(5800);assert.equal(x.shown.length,0);
 });
 test("per-stage and combined deadlines release the next poll even when a client ignores abort",async()=>{
- const first=lab({hang:"gyste_call_invites",ignoreAbort:true});void first.run();await first.advance(3801);assert.equal(first.pending(),false);
- const x=lab({inviteMs:3000,hang:"gyste_blocks",ignoreAbort:true});void x.run();await x.advance(5599);
+ // r174: 10 s por consulta y 14 s por pasada (redes lentas, Cuba).
+ const first=lab({hang:"gyste_call_invites",ignoreAbort:true});void first.run();await first.advance(9999);assert.equal(first.pending(),true);
+ await first.advance(10001);assert.equal(first.pending(),false);
+ const x=lab({inviteMs:6000,hang:"gyste_blocks",ignoreAbort:true});void x.run();await x.advance(13999);
  assert.equal(x.pending(),true);assert.equal(x.shown.length,0);
- await x.advance(5601);assert.equal(x.pending(),false);
- void x.run();await x.advance(5602);assert.deepEqual(x.reads.at(-1),["gyste_call_invites",5601]);
+ await x.advance(14001);assert.equal(x.pending(),false);
+ void x.run();await x.advance(14002);assert.deepEqual(x.reads.at(-1),["gyste_call_invites",14001]);
+});
+test("r174: a slow network (6 s + 5 s reads) still shows the live call",async()=>{
+ const x=lab({inviteMs:6000,blockMs:5000});void x.run();await x.advance(10999);assert.equal(x.shown.length,0);
+ await x.advance(11000);assert.deepEqual(x.shown,[[call,account,11000]]);assert.equal(x.aborted.length,0);
 });
 test("logout/reset drops the out-of-date pass while a read is in flight",async()=>{
  const x=lab({ignoreAbort:true});void x.run();await x.advance(2600);x.reset();
