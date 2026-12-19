@@ -735,6 +735,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .gyste-workshop-player .gyste-seed-video{width:min(100%,480px);height:auto;max-height:60dvh;aspect-ratio:auto;object-fit:contain}
 .gyste-workshop-control [role="status"]:empty{display:none}
 .gyste-workshop-player{margin-block:4px}
+.gyste-drawing-course progress{width:100%;height:13px;accent-color:#dbac64}
+.gyste-drawing-controls{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.gyste-drawing-controls label,.gyste-drawing-done{display:flex;align-items:center;gap:8px}
+.gyste-drawing-controls input{width:88px;margin:0}
+.gyste-drawing-done{margin:10px 0}
+.gyste-drawing-course [role="status"]:empty{display:none}
 .gyste-science-link{display:block;width:fit-content;margin-top:8px;padding:8px 0;font-weight:700}
 .gyste-seed-photo-large{width:128px;height:128px;border-radius:12px;margin:10px 0}
 .gyste-seed-archive{display:grid;gap:6px;padding-inline-start:24px}
@@ -2972,6 +2978,12 @@ function learnView(){
  const starterAcademy=document.createElement("div");starterAcademy.id="gyste-taller-abierto";app.querySelector("main.wrap")?.prepend(starterAcademy);
  void import("/gyste-contenido-inicial-v01.mjs?v=r131").then(m=>{if(tab==="learn"&&starterAcademy.isConnected)m.mountStarterAcademy(starterAcademy);}).catch(()=>{});
  bindLearningJourney();
+ const drawingHost=document.createElement("div"),drawingUid=me?.id;
+ drawingHost.id="gyste-academy-dibujo-real";starterAcademy.after(drawingHost);
+ void import("/gyste-academy-dibujo-v01.mjs?v=20261217").then(m=>{
+  if(tab==="learn"&&drawingHost.isConnected&&drawingUid&&me?.id===drawingUid&&session?.user?.id===drawingUid)
+   m.mountRecoveredDrawing(drawingHost,drawingUid);
+ }).catch(()=>{});
  bindAcademyVideos();
  if(requestedWorldFilter&&requestedWorldFilter.uid===me?.id){const filter=document.getElementById("academy-video-filter");if(filter&&[...filter.options].some(o=>o.value===requestedWorldFilter.area)){filter.value=requestedWorldFilter.area;filter.dispatchEvent(new Event("change"));document.getElementById("academy-videos")?.scrollIntoView({block:"start"});}}
  activateMasterclasses();
