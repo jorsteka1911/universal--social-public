@@ -1,6 +1,6 @@
 # Plan: avisos de red social (amistad, menciones y publicaciones) — 19/12/2026
 
-Estado: **propuesta, NO aplicada**. Archivos: `supabase/propuestas/20261219_avisos_red_social.sql` (cambio) y
+Estado: **propuesta v2, NO aplicada** (ajustada a las condiciones del 19/12: copia de seguridad, máx. 5 menciones, control anti-cansancio). Archivos: `supabase/propuestas/20261219_avisos_red_social.sql` (cambio) y
 `supabase/propuestas/20261219_avisos_red_social.down.sql` (vuelta atrás).
 
 ## Lo que ya existe (comprobado leyendo la base de datos, sin cambiar nada)
@@ -37,3 +37,15 @@ Como tu norma prohíbe DROP sin permiso, este paso necesita tu autorización exp
 ## No incluido
 - Foto de la persona dentro del aviso del teléfono (cambio en la función `gyste-push-v2`, plan aparte).
 - Grupos: GYSTE todavía no tiene chats de grupo; las menciones en grupos llegarán cuando existan.
+
+## v2 (19/12/2026)
+- Comprobación de solo lectura: la regla es un **CHECK** sobre una columna `text` (no ENUM). Avisos existentes: follow 20,
+  like 4, message 50, comment 2, call 150 (total 226). Los cinco tipos están en la regla nueva: ninguno queda fuera.
+- Copia de seguridad dentro de la misma transacción (esquema `gyste_backup_20261219_avisos`, cerrado), con comprobación
+  de que tiene las mismas filas; si no coinciden, no se aplica nada.
+- Menciones: máximo 5 por texto, sin repetidos, nunca a uno mismo ni a bloqueados; usuarios de hasta 40 caracteres.
+- «Publicó algo nuevo»: solo amigos, nunca bloqueados, máximo 1 por autor y amigo cada 12 horas, máximo 50 amigos.
+- Pruebas locales (PostgreSQL 16): todo lo anterior, la copia de seguridad, un fallo a mitad (no queda nada aplicado) y la reversión.
+- Pendiente de decisión: preferencias por persona (qué avisos recibir) necesitan una tabla nueva con sus propias reglas
+  de privacidad (RLS), algo que la condición «no tocar RLS» no permite. Alternativa sin base de datos: elegir en la app qué
+  tipos se muestran en la lista de avisos (los avisos del teléfono seguirían llegando).
