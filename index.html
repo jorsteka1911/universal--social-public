@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r176-reloj">
+<meta name="gyste-build" content="2026-12-19-r177-amistad">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4736,7 +4736,7 @@ bindPostComposer();
    if(!m||!valid()||!rail?.isConnected||rail.children.length>1)return;
    if(m.fillStoryRail(rail,viewer(m),{noPosters:()=>gysteMaxSaver()})&&status)status.textContent="Aún no hay historias de miembros. Mientras tanto, mira estos vídeos cortos de GYSTE.";
   });
-  void loadHomeCircle(valid);prepareHomeSuggestions(valid);
+  void loadHomeCircle(valid);prepareHomeSuggestions(valid);void homeFriendRequestsHint(valid);
  }
 app.querySelectorAll("[data-feed-page]").forEach(b=>b.onclick=async()=>{
  if(!valid()||b.disabled)return;
@@ -5568,7 +5568,7 @@ function peopleSearchScore(p,term){const q=peopleSearchKey(term),names=[peopleSe
 async function demoCommunityView(){return exploreView();}
 async function exploreView(){
 const uid=me?.id;if(!uid)return;
-shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><div class="section-heading"><h2>Personas que quizá conozcas</h2></div><p id="suggest-status" class="muted" role="status"></p><div id="people-suggest"></div><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
+shell(`<section class="panel explore-hero"><h1>Explorar Gyste</h1><p>Encuentra personas, ideas y comunidades que te interesan.</p><label class="explore-search">${gysteIcon("explore")}<input id="search" class="field" type="search" enterkeyhint="search" maxlength="60" placeholder="Busca un nombre o un tema…" aria-label="Buscar personas o temas" autocomplete="off"></label><div class="explore-search-modes"><button type="button" class="primary" id="explore-find-people">Buscar personas</button><button type="button" class="secondary" id="explore-find-posts">Buscar publicaciones</button></div></section><section aria-label="Descubre contenidos"><div class="section-heading"><h2>Descubre a tu manera</h2></div><div class="explore-grid">${[["reels","▶","Reels"],["videos","🎥","Vídeos"],["spaces","✧","Comunidades"],["pages","📰","Páginas y noticias"],["challenges","🏆","Retos y talentos"],["learn","📚","Aprendizaje"],["stories","⏳","Historias"],["studio","✨","Estudio creativo"],["business","🏪","Negocios"]].map(([dest,icon,label])=>`<button type="button" class="explore-tile" data-tab="${dest}"><span class="tile-symbol" aria-hidden="true">${icon}</span><strong>${label}</strong></button>`).join("")}</div><div class="section-heading"><h2>Explora por temas</h2></div><div class="explore-topics">${[["#GysteFoto","Fotografía"],["#GysteDibujo","Arte"],["#GysteAprendo","Aprendizaje"],["deporte","Deporte"],["música","Música"],["naturaleza","Naturaleza"],["#Frutinovela","Historias creativas"]].map(([term,label])=>`<button type="button" class="secondary" data-explore-topic="${esc(term)}">${esc(label)}</button>`).join("")}</div></section><section id="friend-requests-panel" hidden aria-label="Solicitudes de amistad"><div class="section-heading"><h2>👋 Solicitudes de amistad</h2></div><p id="friend-requests-status" class="muted" role="status"></p><div id="friend-requests"></div></section><div class="section-heading"><h2>Personas que quizá conozcas</h2></div><p id="suggest-status" class="muted" role="status"></p><div id="people-suggest"></div><div class="section-heading"><h2>Personas</h2></div><p id="people-status" class="muted" role="status">Busca personas por su nombre o usuario.</p><div id="people"></div><button class="secondary full" id="people-more" hidden>Ver más resultados</button>`);
 const input=document.getElementById("search"),box=document.getElementById("people"),status=document.getElementById("people-status"),more=document.getElementById("people-more");
  const hero=input.closest(".explore-hero");const heading=status.previousElementSibling;if(hero&&heading){hero.after(heading,status,box,more);}
 const discovery=app.querySelector('section[aria-label="Descubre contenidos"]');
@@ -5617,7 +5617,9 @@ input.addEventListener("search",submitPeopleSearch);
 const findPosts=term=>{if(!valid()||!confirmNavigationDraft())return;clearTimeout(timer);postSearch={uid,term:cleanPostSearch(term),scope:"all",limit:30};goTab("searchposts",null,true);};
 document.getElementById("explore-find-posts").onclick=()=>findPosts(input.value);
 app.querySelectorAll("[data-explore-topic]").forEach(b=>b.onclick=()=>findPosts(b.dataset.exploreTopic));
+try{await loadFollowersOfMe(uid);}catch{}
 await search();
+try{await renderFriendRequests(uid,valid);}catch{}
 try{
 const suggestHost=document.getElementById("people-suggest"),suggestStatus=document.getElementById("suggest-status");
 if(suggestHost){const sugerencias=await import("/gyste-sugerencias-v01.mjs");await sugerencias.mountGysteSuggestions({db,uid,host:suggestHost,status:suggestStatus,valid,renderPeople:peopleHTML,bindPeople});}
@@ -5646,10 +5648,11 @@ async function memberProfileView(){
  const mutualResult=await Promise.resolve(db.from("gyste_follows").select("follower_id,followed_id").or("and(follower_id.eq."+uid+",followed_id.eq."+id+"),and(follower_id.eq."+id+",followed_id.eq."+uid+")")).catch(error=>({data:null,error}));
  if(!valid())return;
  const relationshipUnavailable=Boolean(mutualResult.error);
- if(!relationshipUnavailable){if((mutualResult.data||[]).some(f=>f.follower_id===uid&&f.followed_id===id))following.add(id);else following.delete(id);}
+ if(!relationshipUnavailable){if((mutualResult.data||[]).some(f=>f.follower_id===uid&&f.followed_id===id))following.add(id);else following.delete(id);
+  if(followersOfMeUid!==uid){followersOfMe=new Set();followersOfMeUid=uid;}if((mutualResult.data||[]).some(f=>f.follower_id===id&&f.followed_id===uid))followersOfMe.add(id);else followersOfMe.delete(id);}
  const mutual=(mutualResult.data||[]).some(f=>f.follower_id===uid&&f.followed_id===id)&&(mutualResult.data||[]).some(f=>f.follower_id===id&&f.followed_id===uid);
 
- shell(`<section class="panel profile-section"><button type="button" class="secondary" id="member-profile-back">← Volver</button><div class="profile-cover">${profileImageHTML(p.cover_url)}</div><div class="profile-identity"><div class="face profile-face">${avatarContent(p)}</div><h2>${esc(p.display_name||"Miembro")}</h2><p class="muted">@${esc(p.username||"usuario")}</p><p>${esc(p.bio||"")}</p><div class="actions">${relationshipUnavailable?`<span role="status">No se pudo comprobar la relación.</span><button type="button" class="secondary" id="member-retry-relationship">Reintentar</button>`:`<button class="secondary" data-follow="${esc(id)}" aria-pressed="${following.has(id)}">${following.has(id)?"Siguiendo":"Seguir"}</button>`}<button class="secondary" data-chat="${esc(id)}">Mensaje</button><button type="button" class="secondary" data-profile-call="audio" data-profile-peer="${esc(id)}">📞 Llamar</button><button type="button" class="secondary" data-profile-call="video" data-profile-peer="${esc(id)}">📹 Videollamada</button><span class="muted">El envío depende de la privacidad de mensajes del destinatario.</span></div></div></section><h2>Publicaciones</h2><p class="muted">Hasta 60 publicaciones que tienes permiso para ver.</p><div class="actions" id="member-post-filters"><button type="button" class="secondary" data-member-filter="all" aria-pressed="true">Todas</button><button type="button" class="secondary" data-member-filter="photos" aria-pressed="false">Fotos</button><button type="button" class="secondary" data-member-filter="videos" aria-pressed="false">Vídeos</button><button type="button" class="secondary" data-member-filter="text" aria-pressed="false">Textos</button></div><p id="member-filter-empty" hidden>No hay publicaciones visibles de este tipo.</p><div id="member-posts" role="status">Cargando publicaciones…</div>`);
+ shell(`<section class="panel profile-section"><button type="button" class="secondary" id="member-profile-back">← Volver</button><div class="profile-cover">${profileImageHTML(p.cover_url)}</div><div class="profile-identity"><div class="face profile-face">${avatarContent(p)}</div><h2>${esc(p.display_name||"Miembro")}</h2><p class="muted">@${esc(p.username||"usuario")}</p><p>${esc(p.bio||"")}</p><div class="actions">${relationshipUnavailable?`<span role="status">No se pudo comprobar la relación.</span><button type="button" class="secondary" id="member-retry-relationship">Reintentar</button>`:`<button class="secondary" data-follow="${esc(id)}" aria-pressed="${following.has(id)}">${friendLabel(id)}</button>`}<button class="secondary" data-chat="${esc(id)}">Mensaje</button><button type="button" class="secondary" data-profile-call="audio" data-profile-peer="${esc(id)}">📞 Llamar</button><button type="button" class="secondary" data-profile-call="video" data-profile-peer="${esc(id)}">📹 Videollamada</button><span class="muted">El envío depende de la privacidad de mensajes del destinatario.</span></div></div></section><h2>Publicaciones</h2><p class="muted">Hasta 60 publicaciones que tienes permiso para ver.</p><div class="actions" id="member-post-filters"><button type="button" class="secondary" data-member-filter="all" aria-pressed="true">Todas</button><button type="button" class="secondary" data-member-filter="photos" aria-pressed="false">Fotos</button><button type="button" class="secondary" data-member-filter="videos" aria-pressed="false">Vídeos</button><button type="button" class="secondary" data-member-filter="text" aria-pressed="false">Textos</button></div><p id="member-filter-empty" hidden>No hay publicaciones visibles de este tipo.</p><div id="member-posts" role="status">Cargando publicaciones…</div>`);
  document.getElementById("member-profile-back").onclick=returnFromMemberProfile;
  bindPeople();
  const retryRelationship=document.getElementById("member-retry-relationship");if(retryRelationship)retryRelationship.onclick=()=>memberProfileView();
@@ -5676,7 +5679,7 @@ function peopleHTML(list){
 return list.map(p=>`<article class="explore-person">
 <button type="button" class="avatar" data-member-profile="${esc(p.user_id)}" aria-label="Ver perfil">${avatarContent(p)}</button>
 <div class="userinfo"><button type="button" class="ghost" data-member-profile="${esc(p.user_id)}">${esc(p.display_name||"Miembro")}</button><div class="muted">@${esc(p.username||"usuario")}</div><small>${esc(p.bio||"")}</small></div>
-<div class="explore-person-actions"><button type="button" class="secondary" data-member-profile="${esc(p.user_id)}">Ver perfil</button><button type="button" class="secondary" data-follow="${esc(p.user_id)}" aria-pressed="${following.has(p.user_id)}">${following.has(p.user_id)?"Siguiendo":"Seguir"}</button>
+<div class="explore-person-actions"><button type="button" class="secondary" data-member-profile="${esc(p.user_id)}">Ver perfil</button><button type="button" class="secondary" data-follow="${esc(p.user_id)}" aria-pressed="${following.has(p.user_id)}">${friendLabel(p.user_id)}</button>
 <button type="button" class="ghost" data-chat="${esc(p.user_id)}">Mensaje</button><button type="button" class="ghost person-block" data-blockuser="${esc(p.user_id)}">Bloquear cuenta</button></div>
 </article>`).join("")||'<p class="muted">No se encontraron personas.</p>';
 }
@@ -5689,20 +5692,60 @@ document.querySelectorAll("[data-chat]").forEach(b=>{b.onclick=()=>{if(!confirmN
 document.querySelectorAll("[data-profile-call]").forEach(b=>{b.onclick=()=>{if(!confirmNavigationDraft())return;try{sessionStorage.setItem("gyste-call-start-v1",JSON.stringify({peer:b.dataset.profilePeer,video:b.dataset.profileCall==="video"}));}catch{}chatUser=b.dataset.profilePeer;goTab("messages",null,true);};});
 }
 
+// r177: amistad sin cambiar la base de datos. Una solicitud de amistad es un seguimiento;
+// cuando las dos personas se siguen, son amigos (igual que «Mi Círculo»). Las páginas siguen con «Seguir».
+var followersOfMe=new Set(),followersOfMeUid=null,gysteShowFriendRequests=false;
+async function loadFollowersOfMe(uid){
+ const {data,error}=await db.from("gyste_follows").select("follower_id").eq("followed_id",uid).limit(2000);
+ if(error)throw error;if(me?.id!==uid)return followersOfMe;
+ followersOfMe=new Set((data||[]).map(x=>x.follower_id));followersOfMeUid=uid;return followersOfMe;
+}
+function friendState(id){const a=following.has(id),b=followersOfMeUid===me?.id&&followersOfMe.has(id);return a&&b?"friends":a?"sent":b?"received":"none";}
+function friendLabel(id){return {friends:"🤝 Amigos",sent:"⏳ Solicitud enviada",received:"✅ Aceptar solicitud",none:"👋 Solicitud de amistad"}[friendState(id)];}
+function refreshFriendButtons(id){document.querySelectorAll("[data-follow]").forEach(x=>{if(x.dataset.follow===id){x.textContent=friendLabel(id);x.setAttribute("aria-pressed",String(following.has(id)));}});}
+async function renderFriendRequests(uid,valid){
+ const wrap=document.getElementById("friend-requests-panel"),box=document.getElementById("friend-requests"),status=document.getElementById("friend-requests-status");
+ if(!wrap||!box)return;
+ await loadFollowersOfMe(uid);if(!valid()||!wrap.isConnected)return;
+ const ids=[...followersOfMe].filter(id=>id!==uid&&!following.has(id)).slice(0,30);
+ if(!ids.length){wrap.hidden=true;return;}
+ const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username,bio,avatar_url").in("user_id",ids);
+ if(!valid()||!wrap.isConnected)return;if(error)throw error;
+ const list=(data||[]).filter(p=>p.user_id!==uid);
+ if(!list.length){wrap.hidden=true;return;}
+ wrap.hidden=false;box.innerHTML=peopleHTML(list);if(gysteShowFriendRequests){gysteShowFriendRequests=false;wrap.scrollIntoView({block:"start"});}if(status)status.textContent=list.length===1?"1 persona quiere ser tu amiga.":list.length+" personas quieren ser tus amigas.";bindPeople();
+}
+async function homeFriendRequestsHint(valid){
+ // r177: visible arriba de Inicio (las sugerencias están dentro de la carpeta «Descubre más», cerrada).
+ const uid=me?.id;if(!uid)return;
+ try{await loadFollowersOfMe(uid);}catch{return;}
+ const feed=document.getElementById("feed");
+ if(!valid()||!feed?.isConnected||me?.id!==uid)return;
+ const n=[...followersOfMe].filter(id=>id!==uid&&!following.has(id)).length;
+ let hint=document.querySelector("[data-home-friend-requests]");
+ if(!n){if(hint)hint.remove();return;}
+ if(!hint){hint=document.createElement("button");hint.type="button";hint.className="primary";hint.dataset.homeFriendRequests="1";hint.style.cssText="display:block;width:100%;min-height:48px;margin:0 0 10px;font-size:16px";const top=app.querySelector("section.panel")||feed;top.before(hint);}
+ hint.textContent="👋 "+(n===1?"Tienes 1 solicitud de amistad":"Tienes "+n+" solicitudes de amistad");
+ hint.onclick=()=>{if(confirmNavigationDraft()){gysteShowFriendRequests=true;goTab("explore",null,true);}};
+}
 async function follow(id,b){
 const uid=me?.id;if(!uid||!b||b.disabled)return;
 b.disabled=true;let was=false;
 try{
 const current=await db.from("gyste_follows").select("followed_id").eq("follower_id",uid).eq("followed_id",id).maybeSingle();if(current.error)throw current.error;if(me?.id!==uid)return;was=!!current.data;
-const shown=b.getAttribute("aria-pressed")==="true";if(shown!==was){was?following.add(id):following.delete(id);b.textContent=was?"Siguiendo":"Seguir";b.setAttribute("aria-pressed",String(was));if(was){say("Seguimiento confirmado.");if(tab==="memberprofile"&&memberProfileId===id)await memberProfileView();return;}}
+const shown=b.getAttribute("aria-pressed")==="true";if(shown!==was){was?following.add(id):following.delete(id);refreshFriendButtons(id);if(was){say(friendState(id)==="friends"?"Ya sois amigos.":"Solicitud de amistad ya enviada.");if(tab==="memberprofile"&&memberProfileId===id)await memberProfileView();return;}}
+const before=friendState(id);
+if(was&&before==="friends"&&!window.confirm("¿Dejar de ser amigos? Podréis volver a enviaros una solicitud cuando queráis."))return;
+if(was&&before==="sent"&&!window.confirm("¿Cancelar la solicitud de amistad?"))return;
 const q=was?db.from("gyste_follows").delete().eq("follower_id",uid).eq("followed_id",id):db.from("gyste_follows").insert({follower_id:uid,followed_id:id});
 const {error}=await q;if(error)throw error;
 const verified=await db.from("gyste_follows").select("followed_id").eq("follower_id",uid).eq("followed_id",id).maybeSingle();if(verified.error||!!verified.data===was)throw Error("Seguimiento no confirmado");
 if(me?.id!==uid)return;was?following.delete(id):following.add(id);
-if(b.isConnected){b.textContent=was?"Seguir":"Siguiendo";b.setAttribute("aria-pressed",String(!was));}
-say(was?"Has dejado de seguir a esta persona.":"Ahora sigues a esta persona.");
+refreshFriendButtons(id);
+say(was?(before==="friends"?"Ya no sois amigos.":"Solicitud cancelada."):(friendState(id)==="friends"?"¡Ahora sois amigos! 🤝":"Solicitud de amistad enviada. Seréis amigos cuando la acepte."));
+const reqPanel=document.getElementById("friend-requests-panel");if(reqPanel&&!was&&friendState(id)==="friends"){const card=[...reqPanel.querySelectorAll("[data-follow]")].find(x=>x.dataset.follow===id)?.closest(".explore-person");if(card)card.remove();if(!reqPanel.querySelector(".explore-person"))reqPanel.hidden=true;}
 if(tab==="memberprofile"&&memberProfileId===id&&me?.id===uid)await memberProfileView();
-}catch(e){if(me?.id===uid)say("No se pudo cambiar el seguimiento.",true);}
+}catch(e){if(me?.id===uid)say("No se pudo cambiar la amistad. Comprueba la conexión e inténtalo otra vez.",true);}
 finally{b.disabled=false;}
 }
 
