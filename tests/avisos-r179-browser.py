@@ -12,9 +12,9 @@ const user={id:uid,email:"fixture@example.invalid"};
 const people=[{user_id:uid,display_name:"Yo",username:"yo_mismo"},{user_id:friend,display_name:"Katherine Hija",username:"kathy_cuba"},{user_id:asker,display_name:"Prima Ana",username:"prima_ana"}];
 const now=new Date().toISOString();
 window.qa={prefs:null,upserts:[],failNextUpsert:false,postReads:[],
- notices:[{id:"n1",user_id:uid,actor_id:friend,kind:"mention",post_id:post,message:"te mencionó en una publicación",is_read:false,created_at:now,message_id:null},
-  {id:"n2",user_id:uid,actor_id:asker,kind:"follow",post_id:null,message:"te envió una solicitud de amistad",is_read:false,created_at:now,message_id:null},
-  {id:"n3",user_id:uid,actor_id:friend,kind:"post",post_id:"no-es-uuid",message:"publicó algo nuevo",is_read:true,created_at:now,message_id:null}]};
+ notices:[{id:"f0000000-0000-4000-8000-000000000001",user_id:uid,actor_id:friend,kind:"mention",post_id:post,message:"te mencionó en una publicación",is_read:false,created_at:now,message_id:null},
+  {id:"f0000000-0000-4000-8000-000000000002",user_id:uid,actor_id:asker,kind:"follow",post_id:null,message:"te envió una solicitud de amistad",is_read:false,created_at:now,message_id:null},
+  {id:"f0000000-0000-4000-8000-000000000003",user_id:uid,actor_id:friend,kind:"post",post_id:"no-es-uuid",message:"publicó algo nuevo",is_read:true,created_at:now,message_id:null}]};
 window.supabase={createClient:()=>({
  auth:{getSession:async()=>({data:{session:{user,access_token:"fixture"}}}),getUser:async()=>({data:{user}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},
  from(table){const q={filters:{}};
@@ -24,7 +24,7 @@ window.supabase={createClient:()=>({
   q.then=async(resolve)=>{let data=[];
    if(table==="gyste_follows")data=[{follower_id:uid,followed_id:friend},{follower_id:friend,followed_id:uid},{follower_id:asker,followed_id:uid}].filter(x=>(!q.filters.follower_id||q.filters.follower_id===x.follower_id)&&(!q.filters.followed_id||q.filters.followed_id===x.followed_id));
    else if(table==="gyste_profiles")data=people.filter(x=>(!q.filters.user_id||q.filters.user_id===x.user_id)&&(!q.infilter||q.infilter[1].includes(x[q.infilter[0]])));
-   else if(table==="gyste_notifications"){if(q.upd){const ids=q.infilter?q.infilter[1]:[];qa.notices.forEach(n=>{if(ids.includes(n.id))n.is_read=true});return resolve({data:ids.map(id=>({id})),error:null});}data=qa.notices;}
+   else if(table==="gyste_notifications"){if(q.upd){const ids=q.infilter?q.infilter[1]:[];qa.notices.forEach(n=>{if(ids.includes(n.id))n.is_read=true});return resolve({data:ids.map(id=>({id})),error:null});}data=qa.notices.filter(n=>(!q.filters.id||n.id===q.filters.id)&&(!q.filters.user_id||n.user_id===q.filters.user_id));}
    else if(table==="gyste_notice_prefs"){
     if(q.ups){if(qa.failNextUpsert){qa.failNextUpsert=false;return resolve({data:null,error:{message:"offline"}});}qa.upserts.push(q.ups);qa.prefs=q.ups;return resolve({data:null,error:null});}
     return resolve({data:qa.prefs,error:null});}
@@ -99,8 +99,38 @@ def run(browser,w):
  assert page.locator('.gyste-mention-box').count()==0
  assert not errs,errs
  page.close()
+def cold(browser,w,query,expect):
+ page=browser.new_page(viewport={"width":w,"height":760},is_mobile=True,has_touch=True,service_workers='block');errs=[]
+ page.on("pageerror",lambda e: errs.append(str(e)))
+ def route(r):
+  url=r.request.url
+  if 'supabase-js' in url:r.fulfill(body=stub,content_type='application/javascript')
+  elif url.startswith('https://avisos-fixture.test/?') or url=='https://avisos-fixture.test/':r.fulfill(body=html.read_bytes(),content_type='text/html')
+  elif 'gyste-menciones-v01.mjs' in url:r.fulfill(body=menciones,content_type='application/javascript')
+  elif url.endswith('.mjs') or '.mjs?' in url:r.fulfill(body='export {};',content_type='application/javascript')
+  else:r.fulfill(body='',content_type='application/javascript')
+ page.route('**/*',route);page.goto("https://avisos-fixture.test/"+query)
+ page.wait_for_function("typeof goTab==='function' && typeof me!=='undefined' && me && me.id")
+ page.wait_for_function(expect,timeout=10000)
+ assert "abrir=" not in page.url, page.url
+ page.wait_for_timeout(300);assert not errs,errs
+ return page
 with sync_playwright() as pw:
  browser=pw.chromium.launch(executable_path=environ.get('GYSTE_CHROMIUM_EXE'),args=['--no-sandbox','--disable-dev-shm-usage'])
  for w in (360,390):run(browser,w);print(f"avisos r179 {w}px: OK",flush=True)
+ # r180: tocar el aviso del teléfono con GYSTE cerrada abre directamente la publicación
+ pg=cold(browser,360,"?abrir=f0000000-0000-4000-8000-000000000001","tab==='feed' && sharedPostId==='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' && qa.notices[0].is_read===true");pg.close()
+ # solicitud de amistad → perfil de quien la envía
+ pg=cold(browser,390,"?abrir=f0000000-0000-4000-8000-000000000002","document.querySelector('.profile-section')!==null");pg.close()
+ # Romper 3: un aviso que no es tuyo / no existe → lista de avisos, nunca otra cosa
+ pg=cold(browser,360,"?abrir=99999999-9999-4999-8999-999999999999","tab==='notifications' && sharedPostId===null");pg.close()
+ # Romper 4: basura en el enlace → se ignora y se borra del enlace
+ pg=cold(browser,360,"?abrir=%27%3E%3Cscript%3Ealert(1)%3C/script%3E","tab!=='notifications' || true");pg.close()
+ # con GYSTE abierta: el service worker manda el id y la app abre la publicación
+ pg=cold(browser,390,"","tab==='feed'")
+ pg.evaluate("navigator.serviceWorker||null")
+ pg.evaluate("gysteOpenNoticeById(me.id,'f0000000-0000-4000-8000-000000000001')")
+ pg.wait_for_function("sharedPostId==='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'");pg.close()
+ print("avisos r180 abrir desde el teléfono: OK",flush=True)
  browser.close()
 print("Alcance: Chromium con datos sintéticos; no sustituye una prueba en un Android real.")

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r179-avisos">
+<meta name="gyste-build" content="2026-12-19-r180-abrir-aviso">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2414,6 +2414,10 @@ applySpacesResult(spacesResult);
 try{const activeDevice=await pushDeviceStore();if(activeDevice&&activeDevice.uid!==user.id)await pushDeviceStore(true,null);}catch{}
 if(!active())return;
 if(new URLSearchParams(location.search).get("avisos")==="1"){tab="notifications";const url=new URL(location.href);url.searchParams.delete("avisos");history.replaceState(null,"",url.href);}
+// r180: aviso del teléfono tocado con GYSTE cerrada → abrir directamente lo que avisa.
+const openNoticeParam=new URLSearchParams(location.search).get("abrir");
+if(openNoticeParam!==null){const url=new URL(location.href);url.searchParams.delete("abrir");history.replaceState(null,"",url.href);}
+const openNoticeId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(openNoticeParam||"")?openNoticeParam:null;
 const callParams=new URLSearchParams(location.search),callIdParam=callParams.get("llamada"),callFromParam=callParams.get("de"),callExpParam=Number(callParams.get("expira"));
 if(callIdParam&&callFromParam&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callIdParam)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(callFromParam)){
  try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:callIdParam,from:callFromParam,video:callParams.get("video")==="1",noticeId:callParams.get("aviso")||null,expiresAt:Number.isFinite(callExpParam)&&callExpParam>0?callExpParam:0,accept:callParams.get("aceptar")==="1",reject:callParams.get("rechazar")==="1"}));}catch{}
@@ -2427,6 +2431,7 @@ if(requestedPost&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 else if(tab==="feed"&&!sharedPostId&&!selectedSpaceId)homeFilter=readHomeFeedPreference(user.id);
 await renderTab();
  if(active()){gysteWarmCallReadyUid=user.id;void gystePollForegroundCall();gysteRefreshVisibleCallNotices();}
+ if(active()&&openNoticeId)void gysteOpenNoticeById(user.id,openNoticeId);
  if(active()&&tab==="feed"&&!sharedPostId){
   let wdone105=false,wpend105=gysteNewUser102;try{wdone105=!!localStorage.getItem("gyste-welcome-v1:"+user.id);if(!wpend105)wpend105=!!localStorage.getItem("gyste-welcome-pending-v1:"+user.id);}catch{}
   if(wpend105&&!wdone105){
@@ -6025,6 +6030,21 @@ async function refreshUnreadBadges(force=false){
 const GYSTE_NOTICE_SYMBOLS={follow:"👋",friend:"🤝",mention:"@",post:"📝",comment:"💬",like:"❤️",message:"✉️",call:"📞"};
 function gysteNoticePost(n){return ["mention","post","comment","like"].includes(n?.kind)&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(n?.post_id||"")?n.post_id:null;}
 function gysteOpenNoticePost(id){if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id||"")||!confirmNavigationDraft())return false;sharedPostId=id;selectedSpaceId=null;homeFilter="all";chatUser=null;tab="feed";renderTab();window.scrollTo({top:0,behavior:"smooth"});return true;}
+// r180: abre el destino de UN aviso propio (solo se lee si es de esta persona: RLS + filtro user_id).
+async function gysteOpenNoticeById(uid,id){
+ const ok=()=>me?.id===uid&&session?.user?.id===uid;
+ if(!ok()||!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id||""))return "invalid";
+ let n=null;
+ try{const r=await db.from("gyste_notifications").select("id,kind,post_id,actor_id,is_read").eq("user_id",uid).eq("id",id).maybeSingle();if(r.error)throw r.error;n=r.data;}catch{n=null;}
+ if(!ok())return "stale";
+ if(!n){goTab("notifications");return "notices";}
+ if(!n.is_read)void markNotificationRows(uid,[n.id]).then(done=>{if(done)void refreshUnreadBadges(true);}).catch(()=>{});
+ const post=gysteNoticePost(n),actor=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(n.actor_id||"")?n.actor_id:null;
+ if(post){if(gysteOpenNoticePost(post))return "post";return "kept";}
+ if((n.kind==="follow"||n.kind==="friend")&&actor){openMemberProfile(actor);return "profile";}
+ if(n.kind==="message"&&actor){if(!confirmNavigationDraft())return "kept";chatUser=actor;goTab("messages",null,true);return "chat";}
+ goTab("notifications");return "notices";
+}
 function gysteNoticeLabel(n){return (n.actor_name||"Una persona")+" "+String(n.message||"ha enviado un aviso");}
 function gysteNoticePreview(m){if(!m)return "";const type=String(m.media_type||"");const body=String(m.content||"").trim();const label=type.startsWith("audio/")?"Mensaje de voz":type.startsWith("image/")?"Fotografía":type.startsWith("video/")?"Vídeo":"";return Array.from(label?(body?label+" · "+body:label):body).slice(0,240).join("");}
 async function gysteReadNotices(uid,limit=60){
@@ -7107,7 +7127,7 @@ function gysteOpenWarmPushCall(event){
 }
 navigator.serviceWorker?.addEventListener("message",e=>{
  if(e.data?.type==="GYSTE_CALL_INTENT_V2"){gysteOpenWarmPushCall(e);return;}
- if(e.data?.type==="GYSTE_OPEN_NOTICES"&&me&&session)goTab("notifications");
+ if(e.data?.type==="GYSTE_OPEN_NOTICES"&&me&&session){const nid=e.data.noticeId;if(typeof nid==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(nid))void gysteOpenNoticeById(me.id,nid);else goTab("notifications");}
  if(e.data?.type==="GYSTE_OPEN_CHAT"&&me&&session&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(e.data.from||"")){chatUser=e.data.from;goTab("messages",null,true);}
  if(e.data?.type==="GYSTE_CALL_INTENT"&&me&&session){const c=e.data.call||{};if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.callId||"")&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.from||"")){try{sessionStorage.setItem("gyste-call-intent-v1",JSON.stringify({callId:c.callId,from:c.from,video:c.video===true,noticeId:c.noticeId||null,expiresAt:Number(c.expiresAt)||0,accept:c.accept===true,reject:c.reject===true}));}catch{}chatUser=c.from;goTab("messages",null,true);}}
 });
