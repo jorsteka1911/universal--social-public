@@ -1,4 +1,4 @@
-// r181 FASE 2 · Borrado definitivo de cuentas cuyo plazo de 30 días terminó. PROPUESTA: NO desplegada.
+// r181 FASE 2 · Borrado definitivo de cuentas cuyo plazo de 28 días terminó. PROPUESTA: NO desplegada.
 // Quién puede ejecutarla: (a) la tarea diaria gratuita de la base (llave de un solo uso, 10 minutos), o
 // (b) el fundador desde su panel (con su sesión). Nadie más. Nunca borra la cuenta del fundador.
 // Interruptor de seguridad: no borra nada hasta que el secreto GYSTE_PURGE_ENABLED valga "1".

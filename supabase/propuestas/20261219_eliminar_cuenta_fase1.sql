@@ -99,7 +99,7 @@ returns jsonb language sql stable security definer set search_path to '' as $$
     jsonb_build_object('mode', null, 'status', 'active')) end;
 $$;
 
--- 7. Pedir la eliminación (30 días para arrepentirse) o la desactivación (sin plazo).
+-- 7. Pedir la eliminación (28 días para arrepentirse) o la desactivación (sin plazo).
 --    Solo la cuenta autenticada; nunca otra. Doble confirmación: palabra escrita + contraseña reciente.
 create or replace function public.gyste_request_account_deletion(p_mode text, p_confirm text, p_source text default 'app')
 returns jsonb language plpgsql security definer set search_path to '' as $$
@@ -121,7 +121,7 @@ begin
     raise exception 'gyste_account: la eliminación ya está en curso' using errcode='55000';
   end if;
   insert into public.gyste_account_deletion_requests as r(user_id, status, mode, purge_after, source, requested_at, updated_at)
-  values (v_uid, 'pending', p_mode, case when p_mode='delete' then now() + interval '30 days' end, p_source, now(), now())
+  values (v_uid, 'pending', p_mode, case when p_mode='delete' then now() + interval '28 days' end, p_source, now(), now())
   on conflict (user_id) do update
     set mode = excluded.mode, purge_after = excluded.purge_after, source = excluded.source,
         requested_at = case when r.mode = excluded.mode then r.requested_at else now() end,

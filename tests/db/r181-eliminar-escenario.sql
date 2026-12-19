@@ -66,17 +66,17 @@ select 'recuperar', public.gyste_cancel_account_deletion();
 insert into public.posts(user_id,content) values (:U,'U vuelve a publicar');
 select set_config('request.jwt.claims','{"sub":"b0000000-0000-4000-8000-00000000000b"}', false);
 select 'O1 ve posts de U de nuevo (esperado 2)', count(*) from public.posts where user_id=:U;
-\echo ##### ELIMINAR (30 días)
+\echo ##### ELIMINAR (28 días)
 select set_config('request.jwt.claims', format('{"sub":"a0000000-0000-4000-8000-00000000000a","amr":[{"method":"password","timestamp":%s}]}', :ahora), false);
 select public.gyste_request_account_deletion('delete','ELIMINAR','web')->>'mode' modo;
-select 'días para arrepentirse (esperado 30)', (public.gyste_account_status()->>'purge_after')::timestamptz::date - now()::date;
+select 'días para arrepentirse (esperado 28)', (public.gyste_account_status()->>'purge_after')::timestamptz::date - now()::date;
 reset role;
-\echo === R6 purga antes de 30 días → rechazo
+\echo === R6 purga antes de 28 días → rechazo
 set role service_role; select public.gyste_purge_prepare_v1(:U); reset role;
 \echo === automatización: sin vencidas no llama a nada
 select gyste_private.queue_account_purge_v1();
 select 'llaves (esperado 0)', count(*) from gyste_private.purge_jobs_v1;
-\echo === Simulamos 30 días (solo base aislada)
+\echo === Simulamos 28 días (solo base aislada)
 update public.gyste_account_deletion_requests set purge_after = now() - interval '1 minute' where user_id=:U;
 select gyste_private.queue_account_purge_v1();
 select token as llave from gyste_private.purge_jobs_v1 \gset
@@ -92,7 +92,7 @@ select public.gyste_purge_prepare_v1(:U);
 select 'archivos que se borrarían (solo el de U en su carpeta)', string_agg(bucket_id||'/'||name, ', ') from public.gyste_purge_objects_v1(:U);
 reset role;
 delete from auth.users where id=:U;
-set role service_role; select public.gyste_purge_log_v1(:U, now()-interval '30 days', '{"x":1}'); reset role;
+set role service_role; select public.gyste_purge_log_v1(:U, now()-interval '28 days', '{"x":1}'); reset role;
 \echo ##### RESULTADO
 select 'cuentas', string_agg(email, ',' order by email) from auth.users;
 select 'posts', string_agg(content||coalesce(' (repost_of='||repost_of||')',''), ' | ' order by content) from public.posts;

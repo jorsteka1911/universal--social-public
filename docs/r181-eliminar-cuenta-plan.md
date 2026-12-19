@@ -5,7 +5,7 @@ del servidor y esta rama no está integrada en `main`.
 
 ## Por qué así (compatible con Google Play)
 Google Play exige que quien crea una cuenta pueda pedir su eliminación **dentro de la app** y en **una página web**.
-Permite un plazo de espera si se explica claramente. Elegimos **30 días de recuperación** (borrado suave) en vez de borrado
+Permite un plazo de espera si se explica claramente. Elegimos **28 días de recuperación** (borrado suave) en vez de borrado
 inmediato: un error o un robo de sesión no destruye la cuenta, y la persona puede arrepentirse.
 
 ## Flujo
@@ -14,7 +14,7 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
    se escribió hace menos de 10 minutos; una sesión vieja o robada no sirve.
 3. **Doble confirmación:** casilla «He leído…» + escribir `ELIMINAR` (o `DESACTIVAR`) + confirmación final.
 4. **Desactivar:** nadie ve su perfil, publicaciones, historias ni comentarios. Sin plazo. Al volver a entrar: «Reactivar mi cuenta».
-5. **Eliminar:** igual que desactivar durante 30 días + fecha de borrado. Al volver a entrar: «Recuperar mi cuenta».
+5. **Eliminar:** igual que desactivar durante 28 días + fecha de borrado. Al volver a entrar: «Recuperar mi cuenta».
 6. Se cierra la sesión en todos los dispositivos.
 7. Día 30+: el fundador pulsa «Procesar eliminaciones vencidas» (función `gyste-account-purge`, gratuita). Más adelante,
    si quieres, se automatiza cada día con `pg_cron` (gratis), solo con tu autorización.
@@ -23,7 +23,7 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 - Solo `auth.uid()`: nadie puede pedir, cancelar ni borrar la cuenta de otra persona (prueba R4: 0 filas / sin permiso).
 - **Cuenta del fundador protegida** en 3 sitios: al pedir (R3), al preparar el borrado (R7) y en la lista de vencidas.
 - Desde la app nadie puede ejecutar el borrado definitivo (R5: sin permiso).
-- No se puede borrar antes de 30 días (R6).
+- No se puede borrar antes de 28 días (R6).
 - Sin `DROP TABLE`, sin `TRUNCATE`, sin `DELETE` sin `WHERE`. Cada borrado lleva `WHERE` con esa única cuenta.
 
 ## Qué pasa con cada cosa (al día 30)
@@ -66,7 +66,7 @@ inmediato: un error o un robo de sesión no destruye la cuenta, y la persona pue
 3. A → `ELIMINAR`. Desde B: A no aparece. A entra: ve la fecha y «Recuperar mi cuenta». (Recupera y vuelve a eliminar.)
 4. **Romper:** escribe `eliminar` en minúsculas o no marques la casilla → no pasa nada.
 5. **Romper:** intenta entrar en la página con tu cuenta de fundador y pulsar Eliminar → «Esta cuenta está protegida».
-6. Para no esperar 30 días en la prueba: con tu autorización, adelanto la fecha **solo de la cuenta A** y pulsas «Procesar».
+6. Para no esperar 28 días en la prueba: con tu autorización, adelanto la fecha **solo de la cuenta A** y pulsas «Procesar».
    Comprueba: A ya no puede entrar; B sigue funcionando; el comentario de B en una publicación de otra persona sigue.
 
 ## Correcciones r181 pedidas por ChatGPT y DeepSeek (todas probadas en base aislada con cuentas ficticias)

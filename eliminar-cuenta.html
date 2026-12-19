@@ -12,12 +12,13 @@
 <section class="box"><h2>Qué ocurre si eliges «Eliminar mi cuenta»</h2>
 <ul>
 <li><strong>En el momento:</strong> tu perfil, publicaciones, reels, historias y comentarios dejan de verse para los demás y se cierra tu sesión en todos los dispositivos.</li>
-<li><strong>Tienes 30 días para arrepentirte:</strong> si vuelves a entrar en este plazo, puedes recuperar la cuenta tal como estaba.</li>
-<li><strong>Pasados 30 días se borra de forma definitiva:</strong> tu cuenta, perfil y foto; tus publicaciones, reels, historias y comentarios; tus reacciones, seguimientos y guardados; tus conversaciones y llamadas (también desaparecen para la otra persona); tus fotos, vídeos y audios guardados en Gyste; tu negocio y sus productos; tus avisos y preferencias.</li>
+<li><strong>Tienes 28 días para arrepentirte:</strong> si vuelves a entrar en este plazo, puedes recuperar la cuenta tal como estaba.</li>
+<li><strong>Pasados 28 días se borra de forma definitiva:</strong> tu cuenta, perfil y foto; tus publicaciones, reels, historias y comentarios; tus reacciones, seguimientos y guardados; tus conversaciones y llamadas (también desaparecen para la otra persona); tus fotos, vídeos y audios guardados en Gyste; tu negocio y sus productos; tus avisos y preferencias.</li>
 <li><strong>Lo que se va con tus publicaciones:</strong> los comentarios y reacciones que otras personas dejaron en ellas.</li>
 <li><strong>Lo que se conserva sin tu nombre:</strong> los grupos que creaste (quedan sin dueño), las republicaciones que otras personas hicieron (dejan de enlazar a la tuya) y los avisos que otras personas recibieron por algo que hiciste (aparecerás como «Usuario eliminado»).</li>
 <li>Se guarda un registro mínimo sin datos personales (una huella cifrada y la fecha) para demostrar que la eliminación se hizo.</li>
 </ul>
+<p class="muted"><em>Beta:</em> la solicitud, la ocultación y la recuperación ya funcionan. El borrado definitivo automático se está terminando de verificar; cuando se active, se aplicará a las solicitudes cuyo plazo haya terminado.</p>
 <p>Si solo quieres descansar, elige <strong>«Desactivar temporalmente»</strong>: nadie verá tu perfil ni tus publicaciones hasta que vuelvas a entrar y la reactives. No se borra nada.</p></section>
 
 <section class="box" id="login"><h2>1. Confirma que eres tú</h2>
@@ -37,7 +38,7 @@
 <button class="ok" id="recover" hidden>Recuperar mi cuenta</button></section>
 
 <section class="box" id="actions" hidden><h2>3. Elige qué quieres hacer</h2>
-<div class="check"><input type="checkbox" id="understand"><label for="understand" style="margin:0">He leído qué se borra, qué se conserva y que pasados 30 días no se puede deshacer.</label></div>
+<div class="check"><input type="checkbox" id="understand"><label for="understand" style="margin:0">He leído qué se borra, qué se conserva y que pasados 28 días no se puede deshacer.</label></div>
 <label for="word">Escribe <strong>ELIMINAR</strong> para eliminar, o <strong>DESACTIVAR</strong> para desactivar temporalmente</label>
 <input id="word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
 <button class="soft" id="deactivate">Desactivar temporalmente</button>
@@ -92,7 +93,7 @@ async function request(mode){
  const word=$("word").value.trim().toUpperCase(),want=mode==="delete"?"ELIMINAR":"DESACTIVAR";
  if(!$("understand").checked){msg("Marca la casilla para confirmar que lo has leído.");return;}
  if(word!==want){msg("Escribe "+want+" exactamente para confirmar.");return;}
- if(!confirm(mode==="delete"?"Última confirmación: ¿eliminar tu cuenta de Gyste? Tendrás 30 días para recuperarla.":"¿Desactivar tu cuenta de Gyste? Podrás reactivarla cuando quieras."))return;
+ if(!confirm(mode==="delete"?"Última confirmación: ¿eliminar tu cuenta de Gyste? Tendrás 28 días para recuperarla.":"¿Desactivar tu cuenta de Gyste? Podrás reactivarla cuando quieras."))return;
  busy=true;msg("Guardando…");
  try{
   const {error}=await db.rpc("gyste_request_account_deletion",{p_mode:mode,p_confirm:want,p_source:"web"});

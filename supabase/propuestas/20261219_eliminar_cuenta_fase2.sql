@@ -1,4 +1,4 @@
--- r181 FASE 2 (NO APLICAR sin autorización expresa del fundador): borrado definitivo a los 30 días.
+-- r181 FASE 2 (NO APLICAR sin autorización expresa del fundador): borrado definitivo a los 28 días.
 -- Requiere la Fase 1 ya aplicada. Una transacción. No borra nada al aplicarse: solo crea funciones,
 -- una tabla de registro, una tabla de llaves de un solo uso y una tarea diaria gratuita (pg_cron).
 -- El borrado real lo hace después la función gyste-account-purge, que además está APAGADA hasta que
