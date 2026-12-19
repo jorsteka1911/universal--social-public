@@ -70,7 +70,7 @@ test("index: menú, panel, Mi Círculo por fecha y nada se envía al servidor",(
  // Mi Círculo no pasa por el ranking personal
  assert.match(html,/const personal=general&&homeFilter==="all"&&/);
  assert.match(html,/\{comments,reactions,dwell,taste,userId:me\.id\}/);
- const helpers=html.slice(html.indexOf("let gysteTasteBound"),html.indexOf("function gysteMountTaste"));
+ const helpers=html.slice(html.indexOf("let gysteTasteBound"),html.indexOf("let gystePrimerosMod"));
  assert.ok(helpers.length>500);
  assert.doesNotMatch(helpers,/db\.from|fetch\(|\.rpc\(/,"señales solo locales");
 });
