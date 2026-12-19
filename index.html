@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r157-editor-reel">
+<meta name="gyste-build" content="2026-12-19-r158-rachas">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -904,6 +904,18 @@ html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
 .gyste-immersive-nav{display:flex;gap:8px;padding:8px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .gyste-immersive-nav button{flex:1;min-height:44px}
 /* r156 · Mi Círculo */
+/* r158 · Rachas de círculo */
+.gyste-rachas-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:none}
+.gyste-racha{position:relative;flex:0 0 172px;scroll-snap-align:start;display:grid;justify-items:center;gap:4px;padding:12px 10px;border-radius:18px;border:1px solid #2a5568;background:linear-gradient(160deg,#10283a,#0b1c29);text-align:center}
+.gyste-racha.active{border-color:#ffb35c;background:linear-gradient(160deg,#3a2414,#14212b);box-shadow:0 0 18px #ff8a3d33}
+.gyste-racha.risk{border-color:#ffcf91;animation:gysteRachaPulse 1.8s ease-in-out infinite}
+@keyframes gysteRachaPulse{50%{box-shadow:0 0 0 4px #ffcf9133}}
+@media (prefers-reduced-motion:reduce){.gyste-racha.risk{animation:none}}
+.gyste-racha-face{position:relative}.gyste-racha-flame{position:absolute;right:-8px;bottom:-4px;font-size:22px;filter:drop-shadow(0 2px 4px #0008)}
+.gyste-racha-days{font-size:1.6rem;font-weight:900;line-height:1;color:#ffcf91}.gyste-racha.none .gyste-racha-days{color:var(--muted)}
+.gyste-racha-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gyste-racha-text{margin:0;font-size:.78rem;color:#cfe6ec;min-height:2.4em}
+.gyste-racha-actions{display:grid;gap:6px;width:100%}.gyste-racha-actions button{min-height:44px;width:100%}
 /* r157 · Editor de reels */
 .gyste-reel-cta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;width:100%;min-height:52px;margin:8px 0 2px;padding:8px 14px;border:0;border-radius:14px;background:linear-gradient(120deg,#6ce6c4,#a6a2f3);color:#04131c;font-size:1rem;text-align:left;box-shadow:0 4px 16px #6ce6c433}
 .gyste-reel-cta span{flex-basis:100%;font-size:.8rem;font-weight:600;opacity:.85}
@@ -1010,6 +1022,25 @@ function saveHomeFeedPreference(uid,value){
 let sharedPostId=null;
 // r156 · Para Ti y Mi Círculo
 let gysteCircle=new Set(),gysteDwellStop=null,gysteParaTiMod=null;
+let gysteRachasSerial=0;
+async function gysteLoadRachas(valid){
+ const host=document.getElementById("gyste-rachas-slot"),uid=me?.id,serial=++gysteRachasSerial;
+ if(!host||!uid||!gysteCircle.size)return;
+ const ok=()=>valid()&&serial===gysteRachasSerial&&me?.id===uid&&host.isConnected;
+ const friends=[...gysteCircle].filter(id=>id!==uid);
+ try{
+  const m=await import("/gyste-rachas-v01.mjs?v=r158");if(!ok())return;
+  const {data,error}=await db.from("posts").select("user_id,created_at").in("user_id",[uid,...friends]).gt("created_at",m.sinceISO()).order("created_at",{ascending:false}).limit(3000);
+  if(!ok())return;if(error)throw error;
+  const streaks=m.computeStreaks(data||[],uid,friends);
+  const ids=streaks.map(x=>x.friend);let profiles=new Map();
+  if(ids.length){const r=await db.from("gyste_profiles").select("user_id,display_name,username,avatar_url").in("user_id",ids);if(!ok())return;if(r.error)throw r.error;profiles=new Map((r.data||[]).map(p=>[p.user_id,p]));}
+  const lite=gysteMaxSaver(uid);
+  m.renderStreaks(host,{streaks,profiles,avatar:p=>lite?esc(initials(p?.display_name)):avatarContent(p),
+   onPost:()=>{if(ok())revealPostComposer(true);},
+   onChat:id=>{if(!ok()||!gysteCircle.has(id)||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);}});
+ }catch{if(ok())host.innerHTML='<p class="muted">No se pudieron cargar las rachas. Tus publicaciones no se han modificado.</p>';}
+}
 let gysteReelEditorBusy=false;
 async function gysteOpenReelEditor(){
  if(gysteReelEditorBusy||!me?.id)return;gysteReelEditorBusy=true;const uid=me.id;
@@ -4291,7 +4322,7 @@ ${contentFirst?composerHTML:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
-${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&!gysteCircle.size?`<section class="panel gyste-circle-empty"><h2>🫂 Tu círculo está empezando</h2><p>Mi Círculo muestra a las personas que te siguen y a las que tú sigues. Todavía no tienes amigos mutuos: sigue a personas que conozcas y pídeles que te sigan.</p><button type="button" class="primary" data-tab="explore">Buscar personas</button></section>`:""}<div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
+${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&!gysteCircle.size?`<section class="panel gyste-circle-empty"><h2>🫂 Tu círculo está empezando</h2><p>Mi Círculo muestra a las personas que te siguen y a las que tú sigues. Todavía no tienes amigos mutuos: sigue a personas que conozcas y pídeles que te sigan.</p><button type="button" class="primary" data-tab="explore">Buscar personas</button></section>`:""}${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&gysteCircle.size?`<section class="panel gyste-rachas" id="gyste-rachas-slot" aria-label="Rachas de tu círculo"><p class="muted" role="status">Cargando rachas…</p></section>`:""}<div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
 <div id="feed">${communityCards[0]||""}${contentFirst&&page===0?'<div id="gyste-shorts-slot"></div><div id="gyste-retos-slot"></div>':""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
@@ -4341,6 +4372,7 @@ bindPostComposer();
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
+ if(general&&homeFilter==="circle"&&gysteCircle.size)void gysteLoadRachas(valid);
  if(general){gysteDwellStop?.();gysteDwellStop=null;const uid=me.id,feedEl=document.getElementById("feed");void gysteParaTi().then(m=>{if(!m?.trackFeedDwell||!valid()||!feedEl?.isConnected)return;gysteDwellStop=m.trackFeedDwell(feedEl,{posts:data||[],load:()=>{try{return localStorage.getItem(m.storageKey(uid));}catch{return null;}},save:v=>{if(me?.id!==uid)return;try{localStorage.setItem(m.storageKey(uid),JSON.stringify(v));}catch{}}});});}
  if(contentFirst){
   const shortsSlot=document.getElementById("gyste-shorts-slot");
