@@ -10,20 +10,20 @@ const account="00000000-0000-4000-8000-000000000001";
 const caller="00000000-0000-4000-8000-000000000002";
 const call="00000000-0000-4000-8000-000000000003";
 const epoch=Date.UTC(2026,11,17,12,0,0);
-function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockError=null,inviteError=null,recipient=account,ignoreAbort=false,hang=null,source=poll,rows=null,blocks=null,handled=()=>false}={}){
+function lab({inviteMs=2200,blockMs=2200,expires=45000,block=undefined,blockError=null,inviteError=null,recipient=account,ignoreAbort=false,hang=null,source=poll,rows=null,blocks=null,handled=()=>false,phoneSkew=0}={}){
  let time=0,sequence=0,closed=false;
  const timers=new Map(),reads=[],shown=[],aborted=[],limits=[];
  const setTimeout=(fn,delay)=>{const id=++sequence;timers.set(id,{fn,at:time+Number(delay)});return id;};
  const clearTimeout=id=>timers.delete(id);
  const DateFixture=class extends Date {
-  constructor(...a){super(...(a.length?a:[epoch+time]));}
-  static now(){return epoch+time;}
+  constructor(...a){super(...(a.length?a:[epoch+time+phoneSkew]));}
+  static now(){return epoch+time+phoneSkew;}
  };
  const row={call_id:call,caller_id:caller,recipient_id:recipient,status:"pending",video:false,expires_at:new Date(epoch+expires).toISOString()};
  const inviteRows=rows||[row];
  const blockRows=blocks||(block?[block]:[]);
  const context={AbortController,performance:{now:()=>time},Date:DateFixture,setTimeout,clearTimeout,session:{user:{id:account}},
-  gysteIncomingQuery:null,gysteIncoming:null,gysteForegroundCanRead:uid=>!closed&&uid===context.session?.user?.id,
+  gysteIncomingQuery:null,gysteIncoming:null,gysteServerNow:()=>epoch+time,gysteSyncServerClock:()=>Promise.resolve(0),gysteForegroundCanRead:uid=>!closed&&uid===context.session?.user?.id,
   gysteClearForegroundCall:()=>{},gysteShowForegroundCall:(row,uid)=>shown.push([row.call_id,uid,time]),gysteCallNoticeWasHandled:(uid,id)=>handled(id),
   db:{from(table){
    let signal;const eqs={},ins={};
@@ -136,3 +136,13 @@ if(process.env.GYSTE_FOREGROUND_BASELINE){
   assert.equal(x.shown.length,0);assert.ok(x.aborted.some(x=>x[0]==="gyste_blocks"&&x[1]===3800));
  });
 }
+
+test("r176: a phone clock 2 minutes ahead or behind still shows the live call (server time)",async()=>{
+ for(const phoneSkew of [120000,-120000]){
+  const x=lab({phoneSkew});void x.run();await x.advance(4400);
+  assert.deepEqual(x.shown,[[call,account,4400]],"skew "+phoneSkew);
+ }
+});
+test("r176: an invite that expired by server time stays hidden even if the phone clock is behind",async()=>{
+ const x=lab({phoneSkew:-120000,expires:-1000});void x.run();await x.advance(6000);assert.equal(x.shown.length,0);
+});
