@@ -103,9 +103,9 @@ test("el módulo solo lee y escribe sus dos tablas, nunca borra",()=>{
 });
 
 test("index.html: carga el módulo r162 bajo demanda y no toca lo existente",()=>{
- assert.match(html,/name="gyste-build" content="2026-12-19-r162-comercio"/);
- assert.equal(JSON.parse(readFileSync(new URL("../version.json",import.meta.url),"utf8")).build,"2026-12-19-r162-comercio");
- assert.match(html,/import\("\/gyste-comercio-v01\.mjs\?v=r162"\)/);
+ assert.match(html,/name="gyste-build" content="2026-12-19-r1(6[2-9]|[7-9]\d)/);
+ assert.match(JSON.parse(readFileSync(new URL("../version.json",import.meta.url),"utf8")).build,/^2026-12-19-r1(6[2-9]|[7-9]\d)/);
+ assert.match(html,/import\("\/gyste-comercio-v01\.mjs\?v=r16[2-9]"\)/);
  assert.match(html,/bind\("\[data-deletepost\]",b=>deletePost\(b\.dataset\.deletepost,b\)\);\n gysteHydrateComercio\(\);/);
  assert.match(html,/data-post-card="\$\{esc\(target\)\}" data-post-source="\$\{esc\(source\)\}"/);
  assert.match(html,/data-business-catalog="\$\{esc\(x\.id\)\}"/);

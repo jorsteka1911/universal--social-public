@@ -4,6 +4,16 @@
 // Ahorro de datos: solo texto (sin imágenes de producto), columnas mínimas, consultas por lotes,
 // catálogos que se cargan al pulsar y memoria temporal para no repetir consultas.
 
+import * as M from "./gyste-moneda-v01.mjs";
+export {M as moneda};
+let fxState={fx:null,stale:true},prefCurrency=M.DEFAULT_CURRENCY;
+export async function ensureFx(meId,storage=globalThis.localStorage){prefCurrency=M.getPreference(storage,meId);try{fxState=await M.loadFx({storage});}catch{}return fxState;}
+export function setFxState(state,pref){fxState=state||{fx:null,stale:true};prefCurrency=M.isCurrency(pref)?pref:M.DEFAULT_CURRENCY;}
+export function productPrice(p){
+ if(!p)return null;
+ if(Number.isSafeInteger(p.price_minor)&&M.isCurrency(p.price_currency))return {minor:p.price_minor,currency:p.price_currency};
+ return M.parsePriceText(p.price_text);
+}
 export const PRODUCT_COLUMNS="id,business_id,owner_id,title,price_text,contact_kind,contact_value,active,created_at";
 export const TAG_COLUMNS="post_id,product_id,owner_id,media_index,x,y,hidden";
 export const BUSINESS_COLUMNS="id,owner_id,name,category,city";
@@ -40,7 +50,14 @@ export function safeHttpsUrl(v){
 
 // Valida lo que el dueño escribe en el formulario. Devuelve solo columnas permitidas por la base de datos.
 export function validateProduct(input){
- const title=cleanText(input?.title,80),price=cleanText(input?.price_text,40),kind=String(input?.contact_kind||"mensaje_gyste");
+ const title=cleanText(input?.title,80),kind=String(input?.contact_kind||"mensaje_gyste");
+ let price=cleanText(input?.price_text,40);
+ if(input&&("price_amount" in input)){
+  const raw=String(input.price_amount??"").trim(),cur=String(input.price_currency||M.DEFAULT_CURRENCY);
+  if(!M.isCurrency(cur))return {ok:false,error:"Elige euros (€) o dólares ($)."};
+  if(raw===""){price="";}
+  else{const minor=M.toMinor(raw);if(minor===null)return {ok:false,error:"Escribe el precio con números, por ejemplo 12,50."};price=M.formatMinor(minor,cur);}
+ }
  if(Array.from(title).length<2)return {ok:false,error:"El nombre del producto necesita al menos 2 letras."};
  if(!Object.hasOwn(CONTACT_KINDS,kind))return {ok:false,error:"Elige una forma de contacto válida."};
  let contact=null;
@@ -55,7 +72,7 @@ export function validateProduct(input){
 export function cleanProduct(r){
  if(!r||!isUuid(r.id)||!isUuid(r.business_id))return null;
  const kind=Object.hasOwn(CONTACT_KINDS,r.contact_kind)?r.contact_kind:"mensaje_gyste";
- return {id:r.id,business_id:r.business_id,owner_id:isUuid(r.owner_id)?r.owner_id:null,title:cleanText(r.title,80)||"Producto",price_text:cleanText(r.price_text,40),contact_kind:kind,contact_value:typeof r.contact_value==="string"?r.contact_value.slice(0,200):"",active:r.active===true,created_at:r.created_at||null};
+ return {id:r.id,business_id:r.business_id,owner_id:isUuid(r.owner_id)?r.owner_id:null,title:cleanText(r.title,80)||"Producto",price_text:cleanText(r.price_text,40),...(Number.isSafeInteger(r.price_minor)&&r.price_minor>=0&&M.isCurrency(r.price_currency)?{price_minor:r.price_minor,price_currency:r.price_currency}:{}),contact_kind:kind,contact_value:typeof r.contact_value==="string"?r.contact_value.slice(0,200):"",active:r.active===true,created_at:r.created_at||null};
 }
 
 // Qué hace el botón «Contactar». Se recalcula al mostrarlo: si alguien guardó un valor raro saltándose la app, no se abre.
@@ -128,7 +145,13 @@ export async function loadMyActive(db,meId){
 }
 
 // ---------- Plantillas HTML (todo texto pasa por esc) ----------
-export function priceHTML(p){return p?.price_text?`<span class="gyste-price">${esc(p.price_text)}</span>`:`<span class="gyste-price soft">Precio a consultar</span>`;}
+export function priceInfo(p){const v=M.priceView(productPrice(p),prefCurrency,fxState.fx);return v;}
+export function priceHTML(p,{detail=false}={}){
+ const v=priceInfo(p);
+ if(v)return `<span class="gyste-price">${esc(v.main)}</span>${v.secondary?`<small class="gyste-price-alt">${esc(v.secondary)}</small>`:""}${detail?`<small class="gyste-price-note">${esc(v.note)}${fxState.stale&&fxState.fx?" (último cambio conocido)":""}</small>`:""}`;
+ return p?.price_text?`<span class="gyste-price">${esc(p.price_text)}</span>`:`<span class="gyste-price soft">Precio a consultar</span>`;
+}
+const chipPrice=p=>{const v=priceInfo(p);return v?v.main:p?.price_text||"";};
 export function productCardHTML(p,{owner=false}={}){
  if(!p)return "";const k=CONTACT_ICONS[p.contact_kind]||"💬";
  return `<article class="gyste-product${p.active?"":" off"}" data-product-id="${esc(p.id)}"><div class="gyste-product-main"><h4>${esc(p.title)}</h4>${priceHTML(p)}</div><p class="gyste-product-meta"><span aria-hidden="true">${k}</span> ${esc(CONTACT_KINDS[p.contact_kind]||"Contacto")}${p.active?"":" · <b>Oculto</b>"}</p><div class="gyste-product-actions">${owner?`<button type="button" class="secondary" data-com-edit="${esc(p.id)}">✏️ Editar</button><button type="button" class="secondary" data-com-toggle="${esc(p.id)}" aria-pressed="${p.active}">${p.active?"🙈 Ocultar":"👁 Mostrar"}</button>`:`<button type="button" class="primary" data-com-open="${esc(p.id)}">Ver y contactar</button>`}</div></article>`;
@@ -139,7 +162,7 @@ export function catalogHTML(list,{owner=false,empty="Este negocio todavía no ti
 export function tagStripHTML(tags,products){
  const chips=(tags||[]).map(t=>({t,p:products.get(t.product_id)})).filter(x=>x.p&&x.p.active);
  if(!chips.length)return "";
- return `<div class="gyste-tag-strip" aria-label="Productos etiquetados"><span class="gyste-tag-title">🛍 En esta publicación</span>${chips.map(({p})=>`<button type="button" class="gyste-tag-chip" data-com-open="${esc(p.id)}"><b>${esc(p.title)}</b>${p.price_text?`<span>${esc(p.price_text)}</span>`:""}</button>`).join("")}</div>`;
+ return `<div class="gyste-tag-strip" aria-label="Productos etiquetados"><span class="gyste-tag-title">🛍 En esta publicación</span>${chips.map(({p})=>`<button type="button" class="gyste-tag-chip" data-com-open="${esc(p.id)}"><b>${esc(p.title)}</b>${chipPrice(p)?`<span>${esc(chipPrice(p))}</span>`:""}</button>`).join("")}</div>`;
 }
 
 export const STYLE=`.gyste-tag-strip{display:flex;gap:6px;overflow-x:auto;padding:8px 2px;align-items:center;scrollbar-width:thin}
@@ -153,6 +176,8 @@ export const STYLE=`.gyste-tag-strip{display:flex;gap:6px;overflow-x:auto;paddin
 .gyste-product h4{margin:0;font-size:15px;overflow-wrap:anywhere}
 .gyste-product-main{display:flex;flex-direction:column;gap:4px}
 .gyste-price{align-self:flex-start;background:var(--mint);color:#082b3a;font-weight:900;border-radius:9px;padding:3px 9px;font-size:14px}
+.gyste-price-alt{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.gyste-price-note{display:block;color:var(--muted);font-size:11px;margin-top:6px;line-height:1.35}
 .gyste-price.soft{background:transparent;color:var(--muted);border:1px dashed var(--line);font-weight:600;font-size:12px}
 .gyste-product-meta{margin:0;font-size:12px;color:var(--muted)}
 .gyste-product-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}.gyste-product-actions button{flex:1 1 auto;min-height:40px;font-size:13px;white-space:nowrap;padding:6px 8px}
@@ -180,7 +205,7 @@ export function openProductSheet({doc=globalThis.document,product,business,meId,
  doc.getElementById("gyste-product-sheet")?.remove();
  const d=doc.createElement("dialog");d.id="gyste-product-sheet";d.className="gyste-com-dialog";d.setAttribute("aria-labelledby","gyste-product-sheet-title");
  const act=contactAction(product),mine=product.owner_id&&product.owner_id===meId;
- d.innerHTML=`<h3 id="gyste-product-sheet-title">${esc(product.title)}</h3>${priceHTML(product)}${business?`<p class="muted" style="margin:8px 0 0">🏪 ${esc(business.name)}${business.city?" · "+esc(business.city):""}</p>`:""}<div class="gyste-com-actions" data-com-actions></div><p class="gyste-com-note">GYSTE no cobra ni procesa pagos. Acordad la compra directamente y desconfía de quien pida dinero por adelantado o tus contraseñas.</p><div class="gyste-com-actions"><button type="button" class="secondary" data-com-close>Cerrar</button></div>`;
+ d.innerHTML=`<h3 id="gyste-product-sheet-title">${esc(product.title)}</h3>${priceHTML(product,{detail:true})}${business?`<p class="muted" style="margin:8px 0 0">🏪 ${esc(business.name)}${business.city?" · "+esc(business.city):""}</p>`:""}<div class="gyste-com-actions" data-com-actions></div><p class="gyste-com-note">${esc(M.FEE_NOTE)} Acordad la compra directamente y desconfía de quien pida dinero por adelantado o tus contraseñas.</p><div class="gyste-com-actions"><button type="button" class="secondary" data-com-close>Cerrar</button></div>`;
  const box=d.querySelector("[data-com-actions]");
  if(mine){const p=doc.createElement("p");p.className="muted";p.textContent="Es tu producto. Así lo ven los demás.";box.appendChild(p);}
  if(act&&!mine){
@@ -231,7 +256,7 @@ export async function openTagDialog({doc=globalThis.document,db,meId,postId,card
  doc.getElementById("gyste-tag-dialog")?.remove();
  const imgs=cardImages(card);let point=null,index=imgs[0]?.index??0;
  const d=doc.createElement("dialog");d.id="gyste-tag-dialog";d.className="gyste-com-dialog";d.setAttribute("aria-labelledby","gyste-tag-title");
- d.innerHTML=`<h3 id="gyste-tag-title">🛍 Etiquetar producto</h3><label>Producto<select class="field" data-tag-product>${mine.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}${p.price_text?" · "+esc(p.price_text):""}</option>`).join("")}</select></label>${imgs.length>1?`<label>Foto<select class="field" data-tag-photo>${imgs.map((m,i)=>`<option value="${m.index}">Foto ${i+1}</option>`).join("")}</select></label>`:""}${imgs.length?`<p class="muted" style="margin:8px 0 0">Toca la foto donde aparece el producto (opcional).</p><div class="gyste-tag-picker" data-tag-picker><span class="gyste-tag-inner"><img alt="Foto de tu publicación" decoding="async"><span class="gyste-tag-pin" data-tag-marker hidden>🛍</span></span></div>`:`<p class="muted">Tu publicación no tiene fotos: el producto aparecerá debajo del texto.</p>`}<p role="status" class="muted" data-tag-status></p><div class="gyste-com-actions"><button type="button" class="primary" data-tag-save>Guardar etiqueta</button><button type="button" class="secondary" data-tag-cancel>Cancelar</button></div>`;
+ d.innerHTML=`<h3 id="gyste-tag-title">🛍 Etiquetar producto</h3><label>Producto<select class="field" data-tag-product>${mine.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}${chipPrice(p)?" · "+esc(chipPrice(p)):""}</option>`).join("")}</select></label>${imgs.length>1?`<label>Foto<select class="field" data-tag-photo>${imgs.map((m,i)=>`<option value="${m.index}">Foto ${i+1}</option>`).join("")}</select></label>`:""}${imgs.length?`<p class="muted" style="margin:8px 0 0">Toca la foto donde aparece el producto (opcional).</p><div class="gyste-tag-picker" data-tag-picker><span class="gyste-tag-inner"><img alt="Foto de tu publicación" decoding="async"><span class="gyste-tag-pin" data-tag-marker hidden>🛍</span></span></div>`:`<p class="muted">Tu publicación no tiene fotos: el producto aparecerá debajo del texto.</p>`}<p role="status" class="muted" data-tag-status></p><div class="gyste-com-actions"><button type="button" class="primary" data-tag-save>Guardar etiqueta</button><button type="button" class="secondary" data-tag-cancel>Cancelar</button></div>`;
  const img=d.querySelector("[data-tag-picker] img"),marker=d.querySelector("[data-tag-marker]"),status=d.querySelector("[data-tag-status]");
  const showImg=()=>{if(!img)return;const m=imgs.find(x=>x.index===index)||imgs[0];img.src=m.src;point=null;marker.hidden=true;};
  showImg();
@@ -251,6 +276,8 @@ export async function openTagDialog({doc=globalThis.document,db,meId,postId,card
 // ---------- Etiquetas en las tarjetas de publicaciones ----------
 export async function hydrateTags({root,db,meId,onChat,say=()=>{},doc=globalThis.document}={}){
  if(!root||!db||!isUuid(meId))return 0;
+ if(!root.querySelector("article[data-post-card]:not([data-gyste-tags])"))return 0;
+ await ensureFx(meId);
  const cards=Array.from(root.querySelectorAll("article[data-post-card]")).filter(c=>c.dataset.gysteTags!=="1");
  if(!cards.length)return 0;injectStyles(doc);
  cards.forEach(c=>c.dataset.gysteTags="1");
@@ -287,17 +314,17 @@ export async function hydrateTags({root,db,meId,onChat,say=()=>{},doc=globalThis
 
 // ---------- Catálogo del dueño (en Negocios) ----------
 export async function renderOwnerCatalog({host,db,meId,business,say=()=>{},valid=()=>true,doc=globalThis.document}={}){
- if(!host)return;injectStyles(doc);
+ if(!host)return;injectStyles(doc);await ensureFx(meId);
  if(!business?.id){host.innerHTML=`<h2>🛍 Mi catálogo</h2><p class="muted">Crea tu ficha comercial y, cuando esté aprobada, podrás publicar productos con precio y etiquetarlos en tus fotos.</p>`;return;}
  if(business.status!=="approved"){host.innerHTML=`<h2>🛍 Mi catálogo</h2><p class="muted">Tu catálogo se activará cuando tu ficha esté <b>aprobada</b>. Ahora está: <b>${esc({draft:"borrador",pending:"en revisión",rejected:"rechazada"}[business.status]||"sin revisar")}</b>.</p>`;return;}
- host.innerHTML=`<h2>🛍 Mi catálogo</h2><p class="muted">Solo texto: carga rápido incluso con poca cobertura. Los productos ocultos no los ve nadie más. Si editas tu ficha, vuelve a revisión y el catálogo se oculta mientras tanto.</p><form class="gyste-catalog-form" data-com-form><input type="hidden" data-com-id><label>Producto o servicio<input class="field" data-com-title required minlength="2" maxlength="80" placeholder="Ej.: Pulsera de semillas"></label><div class="row"><label>Precio (opcional)<input class="field" data-com-price maxlength="40" placeholder="Ej.: 500 CUP"></label><label>Contacto<select class="field" data-com-kind>${Object.entries(CONTACT_KINDS).map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join("")}</select></label></div><label data-com-value-wrap hidden><span data-com-value-label>Número</span><input class="field" data-com-value maxlength="200" autocomplete="off" inputmode="tel"></label><div class="row"><button class="primary" data-com-save>Añadir producto</button><button type="button" class="secondary" data-com-cancel hidden>Cancelar edición</button></div><p role="status" class="muted" data-com-status></p></form><p class="muted" data-com-count></p><div data-com-list></div>`;
+ host.innerHTML=`<h2>🛍 Mi catálogo</h2><p class="muted">Solo texto: carga rápido incluso con poca cobertura. Los productos ocultos no los ve nadie más. Si editas tu ficha, vuelve a revisión y el catálogo se oculta mientras tanto.</p><form class="gyste-catalog-form" data-com-form><input type="hidden" data-com-id><label>Producto o servicio<input class="field" data-com-title required minlength="2" maxlength="80" placeholder="Ej.: Pulsera de semillas"></label><div class="row"><label>Precio (opcional)<input class="field" data-com-price maxlength="12" inputmode="decimal" placeholder="Ej.: 12,50"></label><label>Moneda<select class="field" data-com-currency>${Object.values(M.CURRENCIES).map(c=>`<option value="${c.code}"${c.code===M.DEFAULT_CURRENCY?" selected":""}>${esc(c.symbol+" "+c.name)}</option>`).join("")}</select></label></div><p class="muted" style="margin:0;font-size:12px">Los clientes verán también el equivalente en la otra moneda con el cambio oficial del BCE. ${esc(M.FEE_NOTE)}</p><div class="row"><label>Contacto<select class="field" data-com-kind>${Object.entries(CONTACT_KINDS).map(([k,l])=>`<option value="${k}">${esc(l)}</option>`).join("")}</select></label></div><label data-com-value-wrap hidden><span data-com-value-label>Número</span><input class="field" data-com-value maxlength="200" autocomplete="off" inputmode="tel"></label><div class="row"><button class="primary" data-com-save>Añadir producto</button><button type="button" class="secondary" data-com-cancel hidden>Cancelar edición</button></div><p role="status" class="muted" data-com-status></p></form><p class="muted" data-com-count></p><div data-com-list></div>`;
  const form=host.querySelector("[data-com-form]"),kind=form.querySelector("[data-com-kind]"),wrap=form.querySelector("[data-com-value-wrap]"),val=form.querySelector("[data-com-value]"),lab=form.querySelector("[data-com-value-label]"),status=form.querySelector("[data-com-status]"),save=form.querySelector("[data-com-save]"),cancel=form.querySelector("[data-com-cancel]"),idf=form.querySelector("[data-com-id]");
  const syncKind=()=>{const k=kind.value;wrap.hidden=k==="mensaje_gyste";lab.textContent=k==="enlace"?"Dirección web (https://…)":"Número con prefijo del país";val.inputMode=k==="enlace"?"url":"tel";val.placeholder=k==="enlace"?"https://minegocio.com":"+53 5 1234567";};
  kind.onchange=syncKind;syncKind();
  let list=[];
  const reset=()=>{form.reset();idf.value="";save.textContent="Añadir producto";cancel.hidden=true;syncKind();};
  const draw=()=>{if(!valid())return;host.querySelector("[data-com-count]").textContent=list.length+" de "+MAX_CATALOG+" productos";host.querySelector("[data-com-list]").innerHTML=catalogHTML(list,{owner:true,empty:"Aún no has añadido productos."});
-  host.querySelectorAll("[data-com-edit]").forEach(b=>b.onclick=()=>{const p=list.find(x=>x.id===b.dataset.comEdit);if(!p)return;idf.value=p.id;form.querySelector("[data-com-title]").value=p.title;form.querySelector("[data-com-price]").value=p.price_text||"";kind.value=p.contact_kind;syncKind();val.value=p.contact_kind==="mensaje_gyste"?"":p.contact_value||"";save.textContent="Guardar cambios";cancel.hidden=false;form.scrollIntoView({block:"start"});});
+  host.querySelectorAll("[data-com-edit]").forEach(b=>b.onclick=()=>{const p=list.find(x=>x.id===b.dataset.comEdit);if(!p)return;idf.value=p.id;form.querySelector("[data-com-title]").value=p.title;{const pr=productPrice(p);form.querySelector("[data-com-price]").value=pr?(pr.minor/100).toFixed(2).replace(".",","):"";form.querySelector("[data-com-currency]").value=pr?pr.currency:M.DEFAULT_CURRENCY;}kind.value=p.contact_kind;syncKind();val.value=p.contact_kind==="mensaje_gyste"?"":p.contact_value||"";save.textContent="Guardar cambios";cancel.hidden=false;form.scrollIntoView({block:"start"});});
   host.querySelectorAll("[data-com-toggle]").forEach(b=>b.onclick=async()=>{const p=list.find(x=>x.id===b.dataset.comToggle);if(!p||b.disabled)return;b.disabled=true;
    const {data,error}=await db.from("gyste_products").update({active:!p.active}).eq("id",p.id).eq("owner_id",meId).select(PRODUCT_COLUMNS).single();
    if(error||!data){b.disabled=false;say("No se pudo cambiar la visibilidad.",true);return;}
@@ -308,7 +335,7 @@ export async function renderOwnerCatalog({host,db,meId,business,say=()=>{},valid
  form.onsubmit=async e=>{e.preventDefault();if(save.disabled||!valid())return;
   const editing=isUuid(idf.value);
   if(!editing&&list.length>=MAX_CATALOG){status.textContent="Has llegado al máximo de "+MAX_CATALOG+" productos. Oculta o edita alguno.";return;}
-  const v=validateProduct({business_id:business.id,title:form.querySelector("[data-com-title]").value,price_text:form.querySelector("[data-com-price]").value,contact_kind:kind.value,contact_value:val.value,active:true});
+  const v=validateProduct({business_id:business.id,title:form.querySelector("[data-com-title]").value,price_amount:form.querySelector("[data-com-price]").value,price_currency:form.querySelector("[data-com-currency]").value,contact_kind:kind.value,contact_value:val.value,active:true});
   if(!v.ok){status.textContent=v.error;return;}
   save.disabled=true;form.dataset.busy="true";status.textContent="Guardando…";
   try{
@@ -327,7 +354,7 @@ export async function renderOwnerCatalog({host,db,meId,business,say=()=>{},valid
 
 // ---------- Catálogo público de una ficha (se carga solo al pulsar) ----------
 export async function toggleListingCatalog({button,db,meId,onChat,doc=globalThis.document}={}){
- const id=button?.dataset?.businessCatalog;if(!isUuid(id))return;injectStyles(doc);
+ const id=button?.dataset?.businessCatalog;if(!isUuid(id))return;injectStyles(doc);await ensureFx(meId);
  const box=button.parentElement?.querySelector(".gyste-catalog-box");if(!box)return;
  if(!box.hidden){box.hidden=true;button.setAttribute("aria-expanded","false");button.textContent="🛍 Ver catálogo";return;}
  box.hidden=false;button.setAttribute("aria-expanded","true");button.textContent="🛍 Ocultar catálogo";box.innerHTML='<p class="muted">Cargando catálogo…</p>';
