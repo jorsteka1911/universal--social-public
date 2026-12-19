@@ -32,7 +32,7 @@ function reset(message){
  if(message)status.textContent=message;
 }
 try{
- const {preparePhoneBell,playPhoneBell}=await import("/gyste-call-bell-v01.mjs?v=r175");
+ const {preparePhoneBell,playPhoneBell}=await import("/gyste-call-bell-v01.mjs?v=r176");
  if(!AC)throw Error();
  reset("Listo. Pulsa Probar timbre.");
  start.onclick=async()=>{

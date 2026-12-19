@@ -28,7 +28,7 @@ test("solo avisa cuando la publicada es MÁS nueva (nunca vuelve atrás)",()=>{
  assert.match(html,/if\(gysteBuildNumber\(latest\)>gysteBuildNumber\(GYSTE_BUILD\)\)\{gysteUpdateState\.latest=latest;gysteShowUpdateBanner/);
 });
 test("consulta un archivo diminuto, sin caché, sin cookies, y como mucho cada 5 minutos",()=>{
- assert.match(html,/fetch\("\/version\.json\?t="\+Date\.now\(\),\{cache:"no-store",credentials:"omit"/);
+ assert.match(html,/const t0=Date\.now\(\),r=await fetch\("\/version\.json\?t="\+t0,\{cache:"no-store",credentials:"omit"/);
  assert.match(html,/Date\.now\(\)-gysteUpdateState\.last<300000/);
  assert.doesNotMatch(html,/fetch\("\/index\.html"/,"ya no descarga la página entera");
 });

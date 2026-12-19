@@ -19,15 +19,20 @@ window.qaSet=(opts={})=>{qa.invite={call_id:"cccccccc-cccc-4ccc-8ccc-ccccccccccc
 which=sys.argv[1] if len(sys.argv)>1 else 'index.html'
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('GYSTE_CHROMIUM_EXE'),args=['--no-sandbox','--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])
- for sc in (['baseline'] if which=='before.html' else ['open','accept','cancel','blocked','hidden','expired','signout','draft']):
+ for sc in (['baseline'] if which=='before.html' else ['open','accept','cancel','blocked','hidden','expired','signout','draft','skew']):
   page=b.new_page(viewport={"width":390,"height":730},is_mobile=True,has_touch=True,permissions=['microphone'],service_workers='block')
   page.add_init_script('''(()=>{window.bell=[];const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...args){window.bell.push({duration:this.buffer?.duration});return start.call(this,...args);};const stop=AudioBufferSourceNode.prototype.stop;AudioBufferSourceNode.prototype.stop=function(...args){window.bell.push({stop:true});return stop.call(this,...args);};})();''')
   errs=[];page.on('pageerror',lambda e: errs.append(str(e)))
+  # r176: teléfono con la hora 2 minutos adelantada (hora puesta a mano).
+  if sc=='skew':page.add_init_script('(()=>{const n=Date.now.bind(Date);Date.now=()=>n()+120000;})()')
   def route(r):
    url=r.request.url
    if 'supabase-js' in url:return r.fulfill(body=stub,content_type='application/javascript')
    if url=='https://call-fixture.test/':return r.fulfill(body=(root/which).read_bytes(),content_type='text/html')
    name=urlparse(url).path.lstrip('/')
+   if name=='version.json':
+    from email.utils import formatdate
+    return r.fulfill(body='{}',content_type='application/json',headers={'date':formatdate(usegmt=True)})
    f=(root/name).resolve()
    if f.parent==root and f.suffix=='.mjs' and f.exists():return r.fulfill(body=f.read_bytes(),content_type='application/javascript')
    if f.parent==root/'audio-gyste' and f.suffix=='.mp3':return r.fulfill(body=f.read_bytes(),content_type='audio/mpeg')
@@ -43,7 +48,7 @@ with sync_playwright() as p:
    if sc=='hidden':page.evaluate('Object.defineProperty(document,"hidden",{configurable:true,value:true})')
    if sc=='draft':
     page.evaluate('document.body.append(Object.assign(document.createElement("textarea"),{id:"msg",value:"mi borrador"}));window.confirm=()=>false')
-   page.evaluate('qaSet()' if sc!='expired' else 'qaSet({expires_at:new Date(Date.now()-1000).toISOString()})')
+   page.evaluate({'expired':'qaSet({expires_at:new Date(Date.now()-1000).toISOString()})','skew':'qaSet({expires_at:new Date(Date.now()-120000+40000).toISOString()})'}.get(sc,'qaSet()'))
    page.evaluate('void gystePollForegroundCall()')
    if sc in ('blocked','hidden','expired'):
     page.wait_for_timeout(500)
@@ -52,6 +57,7 @@ with sync_playwright() as p:
     panel=page.locator('#gyste-foreground-call');panel.wait_for()
     page.wait_for_function('bell.some(x=>x.duration>2&&x.duration<3)')
     assert page.evaluate('qa.dataops.some(o=>o.recipient_id===uid&&o.status==="pending")')
+    if sc=='skew':assert page.evaluate('Math.abs(gysteClockSkew+120000)<3000'),page.evaluate('gysteClockSkew')
     if sc in ('open','accept'):
      panel.get_by_role('button',name='📞 Contestar').click()
      panel.wait_for(state='detached')

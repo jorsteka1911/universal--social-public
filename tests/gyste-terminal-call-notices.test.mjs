@@ -93,7 +93,7 @@ test("timeout in status lookup does not hold a future sweep or close the wrong n
 function pollContext(data,{phase="incoming",ready=false,owner=from}={}){
  const finished=[], before={id:id(4),phase,owner};
  const q={select:()=>q,eq:(k,n)=>{assert.equal(k,"call_id");assert.equal(n,id(4));return q;},order:()=>q,limit:()=>q,maybeSingle:async()=>({data})};
- const ctx={call:before,alive:()=>true,document:{hidden:false},invitePollBusy:false,opening:false,ending:false,channels:new Map([[from,{ready}]]),peer:from,uid,db:{from:()=>q},finish:(...x)=>finished.push(x),Date};
+ const ctx={call:before,alive:()=>true,document:{hidden:false},invitePollBusy:false,opening:false,ending:false,channels:new Map([[from,{ready}]]),peer:from,uid,db:{from:()=>q},finish:(...x)=>finished.push(x),Date,serverNow:()=>Date.now()};
  const run=vm.runInNewContext(pollSource+"\n pollInvite",ctx);
  return {run,finished};
 }

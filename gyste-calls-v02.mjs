@@ -1,5 +1,5 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
-import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r175';
+import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r176';
 import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
@@ -22,6 +22,8 @@ const pendingInvites=new Map();
 // them; do not re-enable this flag without a policy change confirmed
 // in Supabase.
 import {collectLocalAudioDelta,createLocalCallTrace,localCallReport,localPeerState} from "./gyste-call-private-report.mjs";
+// r176: hora del servidor (index.html mide la diferencia con el reloj del teléfono); sin ella, la del teléfono.
+const serverNow=()=>{try{const t=globalThis.gysteServerNow?.();if(Number.isFinite(t))return t;}catch{}return Date.now();};
 const INVITE_NOTICES_ENABLED=false;
 function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvite}){
  const $=n=>host.querySelector("[data-call-"+n+"]"),status=$("status"),audio=$("audio"),video=$("video"),accept=$("accept"),reject=$("reject"),end=$("end"),mute=$("mute"),cam=$("cam"),local=$("local"),remote=$("remote"),add=$("add"),pick=$("pick"),approve=$("approve"),deny=$("deny"),extra=$("extra"),note=$("note"),flip=$("flip"),diag=$("diag"),diagout=$("diagout");
@@ -308,7 +310,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  // reconnect module) and every timer on every device derives from
  // it; no side ever starts a fresh 45 s of its own. exp=0 (no
  // invitation deadline yet) falls back to a plain 45 s from now.
- function setTimer(c){clearTimeout(c.timer);const ms=c.exp?Math.max(0,c.exp-Date.now()):45000;c.timer=setTimeout(()=>{if(call===c&&c.phase!=="active")finish("La invitación o conexión agotó el tiempo.",true)},ms);}
+ function setTimer(c){clearTimeout(c.timer);const ms=c.exp?Math.max(0,c.exp-serverNow()):45000;c.timer=setTimeout(()=>{if(call===c&&c.phase!=="active")finish("La invitación o conexión agotó el tiempo.",true)},ms);}
  function clearPending(c){clearTimeout(c.pendingTimer);c.pendingTimer=null;}
  function finish(message,notify=false){
   const c=call;
@@ -475,7 +477,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
     say("Recuperando el canal de llamadas…");
     if(!await prepareChannel())return;
    }
-   c.exp=inviteDeadline(Date.now());c.localTrace.mark("invite_sent_locally");
+   c.exp=inviteDeadline(serverNow());c.localTrace.mark("invite_sent_locally");
    try{host.dispatchEvent(new CustomEvent("gyste-call-start",{detail:{id:c.id,peer,video:withVideo,startedAt:Date.now()}}));}catch{}
    setTimer(c);ui();
    await send(c,peer,"invite",{video:withVideo,owner:uid,initial:peer,exp:c.exp});announceInvite(peer,c);
@@ -671,8 +673,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    // transitional fallback to a local deadline (both phones should
    // run the same build); accepting never extends c.exp.
    const exp=typeof p.exp==="number"&&Number.isFinite(p.exp)?p.exp:null;
-   if(exp!==null&&inviteRemainingMs(exp,Date.now())<=0)return;
-   const c=call=create(p.id,other,p.initial,p.video,"incoming");c.exp=exp!==null?exp:inviteDeadline(Date.now());if(group){c.guest=uid;c.allowed.delete(c.initial);c.allowed.add(uid);note.textContent="Invitación grupal con "+await profileName(p.initial);}
+   if(exp!==null&&inviteRemainingMs(exp,serverNow())<=0)return;
+   const c=call=create(p.id,other,p.initial,p.video,"incoming");c.exp=exp!==null?exp:inviteDeadline(serverNow());if(group){c.guest=uid;c.allowed.delete(c.initial);c.allowed.add(uid);note.textContent="Invitación grupal con "+await profileName(p.initial);}
    if(call!==c)return;say(group?"Invitación a llamada de tres personas":p.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);ui();return;
   }
   const c=call;if(!c||c.id!==p.id||++c.count>1500)return;
@@ -689,7 +691,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(p.kind==="approve"&&c.owner===uid&&other===c.initial&&p.guest===c.guest&&typeof p.allow==="boolean"){
    if(!p.allow){cancelGuest(c,"No se autorizó la incorporación.");return;}
    if(!c.roster.consent(other,true))return;
-   try{c.guestExp=inviteDeadline(Date.now());await send(c,c.guest,"invite",{owner:uid,initial:c.initial,guest:c.guest,video:c.video,exp:c.guestExp});announceInvite(c.guest,c);say("Invitación enviada al tercer contacto. Debe abrir tu chat.");}catch{cancelGuest(c,"El tercer contacto no está disponible.");}return;
+   try{c.guestExp=inviteDeadline(serverNow());await send(c,c.guest,"invite",{owner:uid,initial:c.initial,guest:c.guest,video:c.video,exp:c.guestExp});announceInvite(c.guest,c);say("Invitación enviada al tercer contacto. Debe abrir tu chat.");}catch{cancelGuest(c,"El tercer contacto no está disponible.");}return;
   }
   if(p.kind==="cancel-add"&&other===c.owner&&p.guest===(c.proposal||c.guest)){c.proposal=null;c.guest=null;c.committed=false;note.textContent="";ui();return;}
   if(p.kind==="commit"&&other===c.owner&&p.guest===c.guest&&c.stream&&!c.committed){
@@ -752,10 +754,11 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   try{
    let query=db.from("gyste_call_invites").select("call_id,caller_id,recipient_id,video,status,expires_at");
    if(before)query=query.eq("call_id",before.id);
-   else query=query.eq("caller_id",peer).eq("recipient_id",uid).eq("status","pending").gt("expires_at",new Date().toISOString());
+   else query=query.eq("caller_id",peer).eq("recipient_id",uid).eq("status","pending").gt("expires_at",new Date(serverNow()-600000).toISOString());
    const {data,error}=await query.order("created_at",{ascending:false}).limit(1).maybeSingle();
    if(!alive()||call!==before||opening)return;
    if(error){if(before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";return;}
+   if(data&&typeof globalThis.gysteSyncServerClock==="function"){try{await globalThis.gysteSyncServerClock();}catch{}if(!alive()||call!==before||opening)return;}
    if(before){
     before.inviteCheck=data?"Invitación en servidor: "+({pending:"pendiente",accepted:"aceptada",rejected:"rechazada",cancelled:"cancelada",expired:"caducada"}[data.status]||"estado desconocido"):"Invitación todavía no confirmada por el servidor.";
     if(!data||data.call_id!==before.id)return;
@@ -764,7 +767,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
     if(!outgoing&&!incoming)return;
     before.localInviteState=data.status;
     if(["rejected","cancelled","expired"].includes(data.status)||
-       incoming&&before.phase==="incoming"&&data.status==="pending"&&Date.parse(data.expires_at)<=Date.now()){
+       incoming&&before.phase==="incoming"&&data.status==="pending"&&Date.parse(data.expires_at)<=serverNow()){
      finish("La invitación ya no está disponible.",false);return;
     }
     if(incoming&&before.phase==="incoming"&&data.status==="accepted"){
@@ -777,10 +780,10 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    }
    if(!data||data.caller_id!==peer||data.recipient_id!==uid||finishedInvites.has(data.call_id))return;
    const exp=Date.parse(data.expires_at);
-   const d=externalInviteDecision({id:data.call_id,from:peer,video:data.video,expiresAt:exp,status:data.status},Date.now());
+   const d=externalInviteDecision({id:data.call_id,from:peer,video:data.video,expiresAt:exp,status:data.status},serverNow());
    if(d.state!=="live")return;
    await refreshBlocked(true);
-   if(!alive()||call||opening||isBlocked(peer)||finishedInvites.has(data.call_id)||exp<=Date.now())return;
+   if(!alive()||call||opening||isBlocked(peer)||finishedInvites.has(data.call_id)||exp<=serverNow())return;
    const c=call=create(data.call_id,peer,uid,data.video,"incoming");c.exp=exp;c.inviteCheck="Invitación recuperada del servidor.";
    say(data.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);ui();
   }catch{if(before&&call===before)before.inviteCheck="No se pudo consultar la invitación en el servidor.";}
@@ -798,7 +801,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;resetPrivateReport();copyReport.remove();copyReportStatus.remove();copyReportText.remove();for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();recoverMic.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);window.removeEventListener("online",onNetwork);networkInfo?.removeEventListener?.("change",onNetwork);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values()){s.settle?.(false);void db.removeChannel(s.ch);}channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});window.addEventListener("online",onNetwork);networkInfo?.addEventListener?.("change",onNetwork);document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
- if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,Date.now())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
+ if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,serverNow())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
  // Llamadas definitivas (r107; origen: Misión 1): invitación externa
  // — llegó por notificación push con GYSTE cerrado y el usuario tocó
  // el aviso. opts.externalInvite la trae la app ya resuelta contra
@@ -810,7 +813,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  // llamada perdida y no se crea ninguna llamada fantasma.
  const ext=externalInvite;
  if(ext&&!call&&ext.from===peer){
-  const decision=externalInviteDecision({id:ext.id,from:ext.from,video:ext.video,expiresAt:ext.expiresAt,status:ext.status},Date.now());
+  const decision=externalInviteDecision({id:ext.id,from:ext.from,video:ext.video,expiresAt:ext.expiresAt,status:ext.status},serverNow());
   if(decision.state==="not_live"){note.textContent="Llamada perdida: la invitación ya no está vigente.";}
   else if(decision.state==="expired"){note.textContent="Llamada perdida: la invitación ya caducó.";}
   else if(decision.state==="live"){
