@@ -28,8 +28,12 @@ test("reuses bounded suggestions only when near view; real profile buttons omit 
  const x=fixture();x.visible(false);assert.equal(x.calls.length,0);assert.equal(x.disconnected,false);
  x.visible();await wait();assert.deepEqual(x.calls,[["me",{limit:6}]]);
  assert.equal(x.disconnected,true);assert.equal(x.list.children.length,1);
- const card=x.list.children[0],copy=card.children.find(node=>node.className==="home-suggestion-copy");
+ const item=x.list.children[0],card=item.children[0],copy=card.children.find(node=>node.className==="home-suggestion-copy");
+ assert.equal(item.className,"home-suggestion-card");
  assert.equal(copy?.children[0]?.textContent,"<Nombre>");assert.equal(card.attributes["aria-label"],"Ver perfil de <Nombre>");card.onclick();assert.deepEqual(x.opened,["new"]);
+ // r178: botón «Agregar amigo» (seguimiento = solicitud) y «Quitar»
+ const add=item.children[1],drop=item.children[2];
+ assert.equal(add.attributes["data-follow"],"new");assert.equal(add.textContent,"👋 Agregar amigo");assert.equal(drop.textContent,"Quitar");
  x.navigate();card.onclick();assert.deepEqual(x.opened,["new"]);
 });
 test("no cards when block lookup fails; explicit retry only",async()=>{
@@ -49,6 +53,6 @@ test("empty real suggestions are explained, not replaced with sample accounts",a
 test("Inicio retains Seguidos, filters and Reels; discovery stays outside shared posts and on first general page",()=>{
  assert.match(source,/data-filter="following">Ver sus publicaciones/);
  assert.match(source,/data-tab="reels"[^<]*>[^\n]*Reels/);
- assert.match(source,/general&&page===0&&homeFilter==="all"\?'[^\n]+homeSuggestionsHTML\(\)/);
+ assert.match(source,/general&&page===0&&homeFilter==="all"\?homeSuggestionsHTML\(\):""\}\$\{homeDiscoverFolderHTML\(/,"r178: suggestions visible between posts, outside «Descubre más»");
  assert.match(source,/const general=!sharedPostId&&!selectedSpaceId/);
 });
