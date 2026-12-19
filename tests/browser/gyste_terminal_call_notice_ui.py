@@ -1,6 +1,7 @@
 """Real Chromium, exact GYSTE HTML with synthetic auth, backend, bell and OS notices.
 
-python tests/browser/gyste_terminal_call_notice_ui.py BASE_HTML CANDIDATE_HTML [CHROMIUM]
+python tests/browser/gyste_terminal_call_notice_ui.py [--chromium PATH]            (regresión: index.html actual)
+python tests/browser/gyste_terminal_call_notice_ui.py BASE_HTML CANDIDATE_HTML [CHROMIUM]  (comparación histórica)
 Every HTTP request stays intercepted. This does not send push or prove Android sound.
 """
 import argparse
@@ -8,10 +9,16 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("baseline",type=Path)
-parser.add_argument("candidate",type=Path)
-parser.add_argument("chromium",nargs="?",default="/tmp/chromium")
+import os
+REPO=Path(__file__).resolve().parents[2]
+parser.add_argument("baseline",type=Path,nargs="?")
+parser.add_argument("candidate",type=Path,nargs="?")
+parser.add_argument("chromium_pos",nargs="?")
+parser.add_argument("--chromium",default=None)
 args=parser.parse_args()
+args.chromium=args.chromium or args.chromium_pos or os.environ.get("GYSTE_CHROMIUM_EXE") or "/opt/pw-browsers/chromium"
+if args.baseline and not args.candidate:parser.error("CANDIDATE_HTML requerido con BASE_HTML")
+if not args.baseline:args.candidate=REPO/"index.html"
 
 mock=r'''
 (()=>{
@@ -134,11 +141,14 @@ def late_login(page):
 
 with sync_playwright() as pw:
  br=pw.chromium.launch(executable_path=args.chromium,headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
- base=args.baseline.read_text();new=args.candidate.read_text()
- assert "gysteReconcileCallNotices" not in base and "gysteReconcileCallNotices" in new
- run(br,base,lambda p:tag_isolation(p,False))
+ new=args.candidate.read_text()
+ assert "gysteReconcileCallNotices" in new
+ base=args.baseline.read_text() if args.baseline else None
+ if base is not None:
+  assert "gysteReconcileCallNotices" not in base
+  run(br,base,lambda p:tag_isolation(p,False))
  run(br,new,lambda p:tag_isolation(p,True))
- run(br,base,lambda p:audible_banner(p,False))
+ if base is not None:run(br,base,lambda p:audible_banner(p,False))
  run(br,new,lambda p:audible_banner(p,True))
  run(br,new,late_login)
  br.close()

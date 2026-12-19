@@ -1,6 +1,7 @@
 """Launch exact app HTML in real Chromium with synthetic account, Realtime and RPC.
 
-Usage: python tests/browser/gyste_invite_rpc_ui.py BASE_HTML CANDIDATE_HTML ENGINE_DIR [CHROMIUM]
+Usage: python tests/browser/gyste_invite_rpc_ui.py [--chromium PATH]   (regresión: index.html y módulos actuales)
+       python tests/browser/gyste_invite_rpc_ui.py BASE_HTML CANDIDATE_HTML ENGINE_DIR [CHROMIUM]
 Use an unchanged production gyste-calls-v02.mjs and its module files from ENGINE_DIR.
 Script intercepts all HTTP in both contexts so it never calls Supabase or sends notifications.
 """
@@ -9,14 +10,22 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 args=argparse.ArgumentParser(description=__doc__)
-args.add_argument("base",type=Path)
-args.add_argument("candidate",type=Path)
-args.add_argument("modules",type=Path)
-args.add_argument("chromium",nargs="?",default="/tmp/chromium")
-args=args.parse_args()
-base=args.base.read_text()
+import os
+REPO=Path(__file__).resolve().parents[2]
+_p=args
+_p.add_argument("base",type=Path,nargs="?")
+_p.add_argument("candidate",type=Path,nargs="?")
+_p.add_argument("modules",type=Path,nargs="?")
+_p.add_argument("chromium_pos",nargs="?")
+_p.add_argument("--chromium",default=None)
+args=_p.parse_args()
+args.chromium=args.chromium or args.chromium_pos or os.environ.get("GYSTE_CHROMIUM_EXE") or "/opt/pw-browsers/chromium"
+if args.base and not (args.candidate and args.modules):_p.error("CANDIDATE_HTML y ENGINE_DIR requeridos con BASE_HTML")
+if not args.base:args.candidate=REPO/"index.html";args.modules=REPO
+base=args.base.read_text() if args.base else None
 new=args.candidate.read_text()
-assert 'async function gysteCreateCallInvite' in base and 'gysteInviteWriteTails' in new
+assert 'gysteInviteWriteTails' in new
+if base is not None:assert 'async function gysteCreateCallInvite' in base
 mock=r'''
 (()=>{
  const uid="00000000-0000-4000-8000-000000000001", peer="00000000-0000-4000-8000-000000000002";
@@ -99,8 +108,8 @@ def failure(page,hasWarning):
  print("failure",hasWarning)
 with sync_playwright() as pw:
  br=pw.chromium.launch(executable_path=args.chromium,headless=True,args=["--no-sandbox","--disable-dev-shm-usage","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"])
- run(br,base,"race",lambda p:race(p,["missing","duplicate"]))
+ if base is not None:run(br,base,"race",lambda p:race(p,["missing","duplicate"]))
  run(br,new,"race",lambda p:race(p,[]))
- run(br,base,"fail",lambda p:failure(p,False))
+ if base is not None:run(br,base,"fail",lambda p:failure(p,False))
  run(br,new,"fail",lambda p:failure(p,True))
  br.close()
