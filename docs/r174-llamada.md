@@ -29,3 +29,11 @@ mundo, no solo la de Cuba. Sin gastos y sin cambios en la base de datos.
 - Teléfono real: volumen real del tono (depende del volumen MULTIMEDIA del teléfono) y llegada con la red real.
 - Con la app cerrada o el teléfono bloqueado sigue sin sonar (necesita aplicación nativa; pendiente, solo plan).
 - La conexión entre redes muy cerradas sigue sin servidor TURN (de pago, no autorizado).
+
+# r175 — Sonido de teléfono (19/12/2026)
+El propietario pidió un sonido de teléfono como el de WhatsApp, no una melodía. El tono r174 era musical: error mío.
+- Nuevo `audio-gyste/timbre-gyste-r175.mp3`: «riiing-riiing» de teléfono electrónico (trino 1050/1320 Hz a 20 Hz),
+  dos timbrazos de 0,95 s, se repite cada 3 s. Volumen medio −3,3 dBFS (r174: −5,5). Generador `tools/timbre-gyste-r175.py`.
+- No copia el tono de WhatsApp (derechos de autor); es un sonido genérico de teléfono. Los tonos anteriores se conservan.
+- Se puede escuchar sin llamada en `/prueba-timbre.html`.
+- Pruebas: unitarias 330/330; navegador 38/38 (tu-algoritmo falló una vez por tiempo y pasó 3/3 al repetirlo); workflows OK.

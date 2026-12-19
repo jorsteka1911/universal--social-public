@@ -1,6 +1,6 @@
-// r174: timbre original de GYSTE, potente: notas sostenidas y brillantes (2,95 s, volumen medio
-// -5,5 dBFS frente a -13 dBFS del anterior). Los timbres anteriores se conservan en audio-gyste/.
-export const PHONE_BELL_URL="/audio-gyste/timbre-gyste-r174.mp3";
+// r175: sonido de teléfono «riiing-riiing» (trino electrónico de dos frecuencias), muy fuerte (2,95 s,
+// volumen medio -3,3 dBFS). Los timbres anteriores se conservan en audio-gyste/.
+export const PHONE_BELL_URL="/audio-gyste/timbre-gyste-r175.mp3";
 // r174: timbre continuo: el MP3 dura 2,95 s y se repite cada 3 s.
 export const PHONE_BELL_REPEAT_MS=3000;
 export const PHONE_RINGBACK_LEVEL=.75;
