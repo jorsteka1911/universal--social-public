@@ -6,8 +6,8 @@ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const mod=readFileSync(new URL("../gyste-descubrir-v01.mjs",import.meta.url),"utf8");
 test("Descubrir is a fourth Inicio tab and the choice is remembered",()=>{
  assert.match(html,/data-filter="discover" aria-pressed="\$\{homeFilter==="discover"&&!selectedSpaceId\}"/);
- assert.match(html,/\["all","following","mine","discover"\]\.includes\(requested\)/);
- assert.match(html,/return v==="following"\|\|v==="discover"\?v:"all";/);
+ assert.match(html,/\["all","following","mine","discover"(,"circle")?\]\.includes\(requested\)/);
+ assert.match(html,/return v==="following"\|\|v==="discover"(\|\|v==="circle")?\?v:"all";/);
  assert.match(html,/if\(homeFilter==="discover"&&!sharedPostId&&!selectedSpaceId\)return discoverView\(epoch,viewKey\);/);
 });
 test("only reads existing posts: no writes, no new tables",()=>{
