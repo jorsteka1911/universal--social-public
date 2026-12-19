@@ -28,7 +28,7 @@ test('local hide preferences persist and removed mounts are never painted',()=>{
 
 test('editorial and starter lessons are real static copy, outside demo identities',async()=>{
  const {editorialEntries,starterCourses}=await import('../gyste-contenido-inicial-v01.mjs');
- assert.equal(editorialEntries.length,3);
+ assert.equal(editorialEntries.length,4);
  assert.equal(starterCourses.length,4);
  assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),8);
  assert.ok(starterCourses.every(c=>c.lessons.every(l=>l.materials&&l.steps.length===3&&l.check)));
@@ -51,7 +51,7 @@ test('Home prioritizes genuine posts and a real inbox; examples are opt-in',asyn
  const h=source.indexOf('id="gyste-starter-editorial"'),d=source.indexOf('id="gyste-example-disclosure"');
  assert.ok(h>0&&d>h);
  assert.ok(!source.includes('gysteDemoHomeStaticHTML'));
- assert.match(source,/<button type="button" class="gyste-home-inbox" data-tab="messages">[^\n]+unreadBadge\("messages"\)/);
+ assert.match(source,/<button type="button" data-tab="messages" class="home-action-messages">[^\n]+unreadBadge\("messages"\)/);
  assert.match(source,/seedDetails\.addEventListener\("toggle"/);
  assert.match(source,/if\(!seedDetails.open\|\|seedSlot.dataset.mounted/);
 });
