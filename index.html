@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r180-abrir-aviso">
+<meta name="gyste-build" content="2026-12-19-r181-eliminar-cuenta">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2432,6 +2432,7 @@ else if(tab==="feed"&&!sharedPostId&&!selectedSpaceId)homeFilter=readHomeFeedPre
 await renderTab();
  if(active()){gysteWarmCallReadyUid=user.id;void gystePollForegroundCall();gysteRefreshVisibleCallNotices();}
  if(active()&&openNoticeId)void gysteOpenNoticeById(user.id,openNoticeId);
+ if(active())void gysteAccountStateNotice(user.id,active);
  if(active()&&tab==="feed"&&!sharedPostId){
   let wdone105=false,wpend105=gysteNewUser102;try{wdone105=!!localStorage.getItem("gyste-welcome-v1:"+user.id);if(!wpend105)wpend105=!!localStorage.getItem("gyste-welcome-pending-v1:"+user.id);}catch{}
   if(wpend105&&!wdone105){
@@ -5864,7 +5865,7 @@ if(!valid())return;
 shell(`<section class="panel profile-section">
 <div class="profile-cover" id="profile-cover-preview" role="img" aria-label="${esc(p?.cover_url?"Portada de "+(p?.display_name||"mi perfil"):"Portada predeterminada de GYSTE")}">${profileImageHTML(p?.cover_url,"Portada de "+(p?.display_name||"mi perfil"))}</div>
 <div class="profile-identity"><div class="profile-identity-top"><div class="face profile-face" id="profile-avatar-preview">${esc(initials(p?.display_name))}${profileImageHTML(p?.avatar_url,"Foto de perfil de "+(p?.display_name||"mi perfil"))}</div><div class="profile-photo-links"><button class="ghost" id="profile-open-avatar" ${p?.avatar_url?"":"disabled"} aria-label="Ampliar foto de perfil">Ver foto</button><button class="ghost" id="profile-open-cover" ${p?.cover_url?"":"disabled"} aria-label="Ampliar portada">Ver portada</button></div></div>
-<div class="profile-heading"><h2>${esc(p?.display_name||"Mi perfil")}</h2><p class="muted">@${esc(p?.username||"usuario")}</p><p>${esc(p?.bio||"Tu historia empieza aquí.")}</p></div><div class="profile-metrics"><div><strong>${postError?"—":totalPosts??(myPosts||[]).length}</strong><span>Publicaciones</span></div><div><button type="button" class="ghost" data-profile-people="followers"><strong>${followersError?"—":followers??0}</strong><span>Seguidores</span></button></div><div><button type="button" class="ghost" data-profile-people="following"><strong>${followingError?"—":followingCount??0}</strong><span>Siguiendo</span></button></div></div><div class="profile-quick"><button type="button" class="primary" id="profile-edit">Editar perfil</button><button type="button" class="secondary" id="profile-add-story" data-tab="stories">＋ Añadir a historia</button><button type="button" class="secondary" id="profile-quick-avatar">📷 Cambiar foto de perfil</button><button type="button" class="secondary" id="profile-show-publications">Ver mis fotos y publicaciones</button><button type="button" class="secondary" data-tab="saved">Mis guardados</button><button type="button" class="secondary" id="profile-change-password">Cambiar contraseña</button><p class="muted" id="profile-password-status" role="status" aria-live="polite"></p></div></div>
+<div class="profile-heading"><h2>${esc(p?.display_name||"Mi perfil")}</h2><p class="muted">@${esc(p?.username||"usuario")}</p><p>${esc(p?.bio||"Tu historia empieza aquí.")}</p></div><div class="profile-metrics"><div><strong>${postError?"—":totalPosts??(myPosts||[]).length}</strong><span>Publicaciones</span></div><div><button type="button" class="ghost" data-profile-people="followers"><strong>${followersError?"—":followers??0}</strong><span>Seguidores</span></button></div><div><button type="button" class="ghost" data-profile-people="following"><strong>${followingError?"—":followingCount??0}</strong><span>Siguiendo</span></button></div></div><div class="profile-quick"><button type="button" class="primary" id="profile-edit">Editar perfil</button><button type="button" class="secondary" id="profile-add-story" data-tab="stories">＋ Añadir a historia</button><button type="button" class="secondary" id="profile-quick-avatar">📷 Cambiar foto de perfil</button><button type="button" class="secondary" id="profile-show-publications">Ver mis fotos y publicaciones</button><button type="button" class="secondary" data-tab="saved">Mis guardados</button><button type="button" class="secondary" id="profile-change-password">Cambiar contraseña</button><a class="secondary" href="/eliminar-cuenta.html" data-account-delete-link style="display:inline-flex;align-items:center;min-height:44px">Desactivar o eliminar mi cuenta</a><p class="muted" id="profile-password-status" role="status" aria-live="polite"></p></div></div>
 </section><section class="panel" aria-label="Publicar en mi perfil"><h2>Publica en tu perfil</h2><button type="button" class="primary full" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir?</button><button type="button" class="secondary full" id="profile-publish-video">🎥 Publicar vídeo</button><button type="button" class="secondary full" id="quick-media">📷 Publicar foto</button></section>${postComposerHTML(true,'<option value="">Mi estado personal</option>')}<details class="panel profile-editor" id="profile-editor"><summary>Personalización y ajustes de cuenta</summary><div class="profile-form">
 <div class="profile-photo-controls">
 <p class="muted" style="font-size:12px;margin:0">Fotos públicas de perfil y portada. JPG, PNG o WebP, hasta 5 MB por imagen.</p>
@@ -6045,7 +6046,18 @@ async function gysteOpenNoticeById(uid,id){
  if(n.kind==="message"&&actor){if(!confirmNavigationDraft())return "kept";chatUser=actor;goTab("messages",null,true);return "chat";}
  goTab("notifications");return "notices";
 }
-function gysteNoticeLabel(n){return (n.actor_name||"Una persona")+" "+String(n.message||"ha enviado un aviso");}
+// r181: si la cuenta está desactivada o pendiente de eliminación, avisarlo al entrar y ofrecer recuperarla.
+async function gysteAccountStateNotice(uid,active){
+ let st=null;try{const r=await db.rpc("gyste_account_status");if(r.error)return;st=r.data;}catch{return;}
+ if(!active()||me?.id!==uid||!st||st.status!=="pending"||document.getElementById("gyste-account-state"))return;
+ const box=document.createElement("section");box.id="gyste-account-state";box.className="panel";box.setAttribute("role","alert");
+ const when=st.purge_after?new Date(st.purge_after).toLocaleDateString("es-ES",{day:"numeric",month:"long",year:"numeric"}):"";
+ const p=document.createElement("p");p.textContent=st.mode==="deactivate"?"Tu cuenta está desactivada: nadie ve tu perfil ni tus publicaciones.":"Tu cuenta se eliminará definitivamente el "+when+". Puedes recuperarla antes de esa fecha.";
+ const b=document.createElement("button");b.type="button";b.className="primary";b.textContent=st.mode==="deactivate"?"Reactivar mi cuenta":"Recuperar mi cuenta";
+ b.onclick=async()=>{if(me?.id!==uid)return;b.disabled=true;try{const r=await db.rpc("gyste_cancel_account_deletion");if(r.error||r.data!==true)throw 0;p.textContent="Tu cuenta está recuperada. Ya vuelve a verse.";b.remove();}catch{p.textContent="No se pudo recuperar ahora. Inténtalo de nuevo.";b.disabled=false;}};
+ box.append(p,b);app.prepend(box);
+}
+function gysteNoticeLabel(n){return (n.actor_name||(n.actor_id?"Una persona":"Usuario eliminado"))+" "+String(n.message||"ha enviado un aviso");}
 function gysteNoticePreview(m){if(!m)return "";const type=String(m.media_type||"");const body=String(m.content||"").trim();const label=type.startsWith("audio/")?"Mensaje de voz":type.startsWith("image/")?"Fotografía":type.startsWith("video/")?"Vídeo":"";return Array.from(label?(body?label+" · "+body:label):body).slice(0,240).join("");}
 async function gysteReadNotices(uid,limit=60){
  const r=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id,kind,message_id,post_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(limit);
