@@ -1,0 +1,5 @@
+timbre-gyste-r175.mp3 — Timbre telefónico de GYSTE (19/12/2026).
+Sintetizado por código (tools/timbre-gyste-r175.py): sonido genérico de teléfono electrónico, trino de dos frecuencias (1050/1320 Hz, 20 Hz) en doble timbrazo «riiing-riiing».
+No contiene grabaciones de terceros ni copia el tono de WhatsApp ni de otras apps.
+Titular: GYSTE / Jorge Luis Pérez Izquierdo. Todos los derechos reservados.
+Los timbres anteriores (r173, r174 y timbre-telefonico*) se conservan en el repositorio.

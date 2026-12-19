@@ -22,8 +22,8 @@ test('both the live incoming engine and the public test use the credited bell mo
  assert.match(demo,/playPhoneBell\(ctx,nodes\)/);
  assert.ok(asset.length<28000&&asset.length>14000);assert.match(attribution,/CianMcCann/);
  assert.match(attribution,/creativecommons\.org\/licenses\/by-sa\/3\.0/);
- const own=await readFile(new URL('../audio-gyste/timbre-gyste-r174.LICENSE.txt',import.meta.url),'utf8');
- assert.match(PHONE_BELL_URL,/timbre-gyste-r174\.mp3$/);assert.match(own,/original de GYSTE/);
+ const own=await readFile(new URL('../audio-gyste/timbre-gyste-r175.LICENSE.txt',import.meta.url),'utf8');
+ assert.match(PHONE_BELL_URL,/timbre-gyste-r175\.mp3$/);assert.match(own,/Timbre telefónico de GYSTE/);
 });
 
 test('a live incoming invitation rings the recorded asset through the currently mounted chat',async()=>{
