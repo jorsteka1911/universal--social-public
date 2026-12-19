@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r178-sugerencias">
+<meta name="gyste-build" content="2026-12-19-r179-avisos">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -581,6 +581,12 @@ header{gap:6px;padding:8px 9px}
 .notice-inbox .notice-day{font-size:12px;color:var(--muted);padding:12px 0 5px}
 .notice-item{display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;padding:12px 10px;margin:5px 0;border:1px solid var(--line);border-radius:12px}
 .chat-line[data-chat-message-id]:focus-visible{outline:2px solid var(--mint);outline-offset:-2px;border-radius:8px}
+.gyste-mention-box{display:grid;gap:4px;margin:4px 0 8px;padding:6px;border:1px solid #2f5d78;border-radius:12px;background:#10283a;max-width:100%}
+.gyste-mention-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:44px;width:100%;text-align:left;padding:8px 10px;border-radius:10px;background:transparent;color:inherit;border:0}
+.gyste-mention-item[aria-selected="true"],.gyste-mention-item:hover{background:#193d50}
+.gyste-mention-item small{opacity:.75;overflow-wrap:anywhere}
+.gyste-pref-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 0}
+.gyste-pref-row input{width:22px;height:22px;flex:0 0 auto}
 .notice-item.unread{background:#193d50;border-left:3px solid var(--mint)}
 .notice-item .notice-symbol{color:var(--mint);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#10283a}
 .notice-item .notice-copy{overflow-wrap:anywhere;line-height:1.45}
@@ -6016,10 +6022,13 @@ async function refreshUnreadBadges(force=false){
  paintUnreadBadges();
  }finally{if(unreadState===state&&state.serial===serial)state.loading=false;}
 }
+const GYSTE_NOTICE_SYMBOLS={follow:"👋",friend:"🤝",mention:"@",post:"📝",comment:"💬",like:"❤️",message:"✉️",call:"📞"};
+function gysteNoticePost(n){return ["mention","post","comment","like"].includes(n?.kind)&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(n?.post_id||"")?n.post_id:null;}
+function gysteOpenNoticePost(id){if(!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id||"")||!confirmNavigationDraft())return false;sharedPostId=id;selectedSpaceId=null;homeFilter="all";chatUser=null;tab="feed";renderTab();window.scrollTo({top:0,behavior:"smooth"});return true;}
 function gysteNoticeLabel(n){return (n.actor_name||"Una persona")+" "+String(n.message||"ha enviado un aviso");}
 function gysteNoticePreview(m){if(!m)return "";const type=String(m.media_type||"");const body=String(m.content||"").trim();const label=type.startsWith("audio/")?"Mensaje de voz":type.startsWith("image/")?"Fotografía":type.startsWith("video/")?"Vídeo":"";return Array.from(label?(body?label+" · "+body:label):body).slice(0,240).join("");}
 async function gysteReadNotices(uid,limit=60){
- const r=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id,kind,message_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(limit);
+ const r=await db.from("gyste_notifications").select("id,message,is_read,created_at,actor_id,kind,message_id,post_id").eq("user_id",uid).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(limit);
  if(r.error)throw r.error;
  const rows=r.data||[],actors=[...new Set(rows.map(n=>n.actor_id).filter(Boolean))],ids=[...new Set(rows.map(n=>n.message_id).filter(Boolean))];
  const [p,m]=await Promise.allSettled([actors.length?db.from("gyste_profiles").select("user_id,display_name,username").in("user_id",actors):{data:[]},ids.length?db.from("gyste_messages").select("id,sender_id,recipient_id,content,media_type").eq("recipient_id",uid).in("id",ids):{data:[]}]);
@@ -6031,7 +6040,7 @@ function noticeTargetMessage(n,message,uid){
 }
 function notificationMarkup(rows,busy){
  let day=null;
- return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+gysteIcon("notifications")+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?(n.target_message_id?"Ir al mensaje":"Abrir conversación"):"Ver perfil")+'</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
+ return rows.map((n,i)=>{const key=chatDateKey(n.created_at),separator=key&&key!==day?'<div class="notice-day">'+esc(chatDayLabel(n.created_at))+'</div>':"";day=key;return separator+'<article class="notice-item '+(n.is_read?"":"unread")+'"><span class="notice-symbol">'+(GYSTE_NOTICE_SYMBOLS[n.kind]?'<span aria-hidden="true">'+GYSTE_NOTICE_SYMBOLS[n.kind]+'</span>':gysteIcon("notifications"))+'</span><div class="notice-copy"><strong>'+esc(gysteNoticeLabel(n))+'</strong>'+(n.preview?'<p style="white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0">'+esc(n.preview)+'</p>':"")+(n.actor_id?'<button type="button" class="ghost" data-notice-actor="'+i+'" '+(busy?"disabled":"")+'>'+(n.kind==="message"?(n.target_message_id?"Ir al mensaje":"Abrir conversación"):(n.kind==="follow"||n.kind==="friend"?"Ver perfil y responder":"Ver perfil"))+'</button>':"")+(gysteNoticePost(n)?'<button type="button" class="primary" data-notice-post="'+i+'" '+(busy?"disabled":"")+'>Ver publicación</button>':"")+'<div class="notice-meta"><span>'+esc(chatClock(n.created_at))+' · '+(n.is_read?"Leído":"Nuevo")+'</span>'+(!n.is_read?'<button type="button" class="secondary" data-read-index="'+i+'" '+(busy?"disabled":"")+'>Marcar leído</button>':"")+'</div></div></article>';}).join("")||'<p class="muted">No hay avisos en esta selección. Pulsa Todos para consultar los demás.</p>';
 }
 const GYSTE_PUSH_URL="https://fmmsfyenevlordrupzdw.supabase.co/functions/v1/gyste-push-v2";
 function pushDeviceStore(write=false,value=null){return new Promise((resolve,reject)=>{const r=indexedDB.open("gyste-push-device-v2",1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>reject(r.error);r.onsuccess=()=>{const d=r.result,t=d.transaction("settings",write?"readwrite":"readonly"),o=t.objectStore("settings");const q=write?(value?o.put(value,"active"):o.delete("active")):o.get("active");let result=null;q.onsuccess=()=>{result=q.result||null;};t.oncomplete=()=>{d.close();resolve(result);};t.onerror=t.onabort=()=>{d.close();reject(t.error||Error("No se pudo guardar"));};};});}
@@ -6261,6 +6270,26 @@ async function bindPhonePush(uid){const on=document.getElementById("push-phone-o
  };
  off.onclick=async()=>{if(busy||!valid())return;busy=true;on.disabled=off.disabled=true;try{await gysteDisablePhonePush();if(valid())status.textContent="Avisos del teléfono desactivados.";}catch{if(valid())status.textContent="Avisos locales desactivados; no se pudo confirmar la baja del servidor.";}finally{busy=false;if(valid())on.disabled=off.disabled=false;}};
 }
+// r179 · «Qué avisos quiero recibir» (tabla gyste_notice_prefs: cada persona solo su fila).
+const GYSTE_NOTICE_PREFS=[["friend","👋 Solicitudes de amistad y amistades aceptadas"],["mention","@ Cuando me mencionan"],["post","📝 Publicaciones nuevas de mis amistades"],["comment","💬 Comentarios en mis publicaciones"],["like","❤️ Reacciones a mis publicaciones"]];
+function gysteNoticePrefsHTML(){return '<section class="panel gyste-notice-prefs" id="notice-prefs"><h3>Qué avisos quiero recibir</h3><p class="muted">Vale para la lista de avisos y para la pantalla del teléfono. Los mensajes y las llamadas siempre llegan.</p>'+GYSTE_NOTICE_PREFS.map(([k,t])=>'<label class="gyste-pref-row"><input type="checkbox" data-notice-pref="'+k+'" checked disabled> <span>'+esc(t)+'</span></label>').join("")+'<p class="muted" role="status" id="notice-prefs-status">Cargando tus preferencias…</p></section>';}
+async function gysteMountNoticePrefs(uid,valid){
+ const anchor=document.getElementById("notice-list");if(!anchor||document.getElementById("notice-prefs"))return;
+ const holder=document.createElement("div");holder.innerHTML=gysteNoticePrefsHTML();const panel=holder.firstElementChild;
+ const inbox=anchor.closest(".notice-inbox");const phone=inbox?.querySelector("#push-phone-on")?.closest("section.panel");(phone||anchor).insertAdjacentElement(phone?"afterend":"beforebegin",panel);
+ const status=panel.querySelector("#notice-prefs-status"),boxes=[...panel.querySelectorAll("[data-notice-pref]")];
+ let saving=false;
+ try{const {data,error}=await db.from("gyste_notice_prefs").select("friend,mention,post,comment,like").eq("user_id",uid).maybeSingle();if(!valid())return;if(error)throw error;
+  boxes.forEach(b=>{b.checked=data?data[b.dataset.noticePref]!==false:true;b.disabled=false;});status.textContent="Toca para activar o desactivar. Se guarda solo.";}
+ catch{if(valid())status.textContent="No se pudieron cargar tus preferencias. Recibes todos los avisos.";return;}
+ boxes.forEach(b=>b.onchange=async()=>{if(saving||!valid()||me?.id!==uid){b.checked=!b.checked;return;}saving=true;boxes.forEach(x=>x.disabled=true);status.textContent="Guardando…";
+  const row={user_id:uid,updated_at:new Date().toISOString()};boxes.forEach(x=>row[x.dataset.noticePref]=x.checked);
+  try{const {error}=await db.from("gyste_notice_prefs").upsert(row,{onConflict:"user_id"});if(error)throw error;if(valid())status.textContent="Guardado. "+(b.checked?"Recibirás":"Ya no recibirás")+" ese tipo de aviso.";}
+  catch{if(valid()){b.checked=!b.checked;status.textContent="No se pudo guardar. Comprueba Internet y vuelve a intentarlo.";}}
+  finally{saving=false;if(valid())boxes.forEach(x=>x.disabled=false);}});
+}
+// r179 · Menciones @nombre: sugerencias de personas que sigues o te siguen.
+import("/gyste-menciones-v01.mjs?v=r179").then(m=>m.installMentions({getUid:()=>me?.id&&session?.user?.id===me.id?me.id:null,loadPeople:async()=>{const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;const ids=[...new Set([...following,...(followersOfMe||[])])].filter(x=>uuid.test(x)&&x!==me?.id).slice(0,300);if(!ids.length)return [];const {data,error}=await db.from("gyste_profiles").select("user_id,display_name,username").in("user_id",ids);if(error)throw error;return data||[];}})).catch(()=>{});
 let gysteLiveNotice={uid:null,seen:new Set(),ready:false,busy:false,last:0};
 async function gystePollNotices(){
  const uid=me?.id;if(!uid||session?.user?.id!==uid||document.hidden||navigator.onLine===false)return;
@@ -6277,7 +6306,7 @@ async function gystePollNotices(){
  const toast=document.createElement("aside");toast.id="gyste-live-toast";toast.setAttribute("role","status");Object.assign(toast.style,{position:"fixed",top:"8px",left:"8px",right:"8px",maxWidth:"480px",margin:"auto",zIndex:"9999",background:"#17364d",color:"#fff",padding:"12px",borderRadius:"12px",boxShadow:"0 2px 12px #0005"});
  const label=document.createElement("strong");label.textContent=gysteNoticeLabel(n);const preview=document.createElement("p");preview.textContent=n.preview||"";preview.style.overflowWrap="anywhere";
  const isCall=n.kind==="call"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(n.actor_id||"");
- const open=document.createElement("button");open.textContent=isCall?"📞 Abrir llamada":"Abrir avisos";open.onclick=()=>{if(me?.id!==uid)return;toast.remove();if(isCall){if(!confirmNavigationDraft())return;chatUser=n.actor_id;goTab("messages",null,true);}else goTab("notifications");};
+ const open=document.createElement("button");const postId=!isCall&&gysteNoticePost(n);open.textContent=isCall?"📞 Abrir llamada":postId?"Ver publicación":"Abrir avisos";open.onclick=()=>{if(me?.id!==uid)return;toast.remove();if(isCall){if(!confirmNavigationDraft())return;chatUser=n.actor_id;goTab("messages",null,true);}else if(postId)gysteOpenNoticePost(postId);else goTab("notifications");};if(postId)open.className="primary";
  if(isCall){label.textContent="📞 "+label.textContent;open.className="primary";}
  const close=document.createElement("button");close.textContent="Cerrar";close.onclick=()=>toast.remove();toast.append(label,preview,open,close);document.body.append(toast);setTimeout(()=>toast.remove(),isCall?45000:9000);void refreshUnreadBadges(true);
  }catch{}finally{state.busy=false;}
@@ -6303,6 +6332,7 @@ async function notificationView(){
  if(!valid())return;
  shell('<section class="panel notice-inbox"><h2>Notificaciones</h2><section class="panel"><h3>Avisos en tu teléfono</h3><p class="muted">Recibe avisos de llamadas, mensajes, seguidores y reacciones incluso con GYSTE cerrada, si tienes Internet y el teléfono permite avisos.</p><label><input id="push-phone-preview" type="checkbox" checked> Mostrar quién me escribe y el contenido del mensaje en la pantalla del teléfono</label><p class="muted">Si activas esta opción, otras personas podrían leer los avisos en tu pantalla bloqueada.</p><div class="actions"><button type="button" class="primary" id="push-phone-on">Activar avisos del teléfono / Probar</button><button type="button" class="secondary" id="push-phone-local">Prueba local (Android)</button> <a href="/prueba-timbre.html">Probar sonido del timbre</a><button type="button" class="secondary" id="push-phone-off">Desactivar</button></div><p id="push-phone-status" role="status">Pulsa Activar y concede permiso.</p></section><p class="muted">Últimos 60 avisos. Tú decides cuándo marcarlos como leídos.</p><div class="actions"><button class="secondary" data-notice-filter="all">Todos</button><button class="secondary" data-notice-filter="unread">Sin leer</button><button class="secondary" id="refresh-notices">Actualizar</button></div><p id="notice-count" role="status"></p><button class="primary full" id="read-notices">Marcar avisos mostrados como leídos</button><p class="muted" id="notice-result" role="status"></p><div id="notice-list"></div></section>');
  void bindPhonePush(uid);
+ gysteMountNoticePrefs(uid,valid);
  const box=document.getElementById("notice-list"),bulk=document.getElementById("read-notices"),status=document.getElementById("notice-result");
  let busy=false;
  const draw=()=>{
@@ -6313,6 +6343,7 @@ async function notificationView(){
  bulk.disabled=busy||!displayed.some(n=>!n.is_read);
  box.innerHTML=notificationMarkup(displayed,busy);
  box.querySelectorAll("[data-notice-actor]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticeActor)];if(valid()&&!busy&&n?.actor_id){if(n.kind==="message"||n.kind==="call"){if(!confirmNavigationDraft())return;noticeChatJump=n.kind==="call"?null:n.target_message_id?{uid,peer:n.actor_id,id:n.target_message_id}:null;chatUser=n.actor_id;goTab("messages",null,true);}else openMemberProfile(n.actor_id);}});
+ box.querySelectorAll("[data-notice-post]").forEach(b=>b.onclick=()=>{const n=displayed[Number(b.dataset.noticePost)],id=gysteNoticePost(n);if(!valid()||busy||!id)return;if(!n.is_read)void markNotificationRows(uid,[n.id]).then(ok=>{if(ok){n.is_read=true;void refreshUnreadBadges(true);}}).catch(()=>{});gysteOpenNoticePost(id);});
  box.querySelectorAll("[data-read-index]").forEach(b=>b.onclick=()=>mark([displayed[Number(b.dataset.readIndex)].id]));
  };
  const mark=async(ids)=>{
