@@ -57,11 +57,11 @@ export function formatDate(iso){const m=String(iso||"").match(/^(\d{4})-(\d{2})-
 // Texto de precio guardado por la app: "12,50 €", "12,50 EUR", "$12.50", "12.50 USD". Formato estricto: si no encaja, no se convierte.
 export function parsePriceText(text){
  const s=String(text??"").trim();if(!s||s.length>40)return null;
- let m=s.match(/^(?:(€|EUR|US\$|\$|USD)\s*)?(\d{1,9}(?:[.,]\d{1,2})?)\s*(€|EUR|euros?|US\$|\$|USD|d[oó]lares?)?$/i);
+ let m=s.match(/^(?:(€|EUR|US\$|\$|USD)\s*)?((?:\d{1,3}(?:\.\d{3}){1,2},\d{2})|(?:\d{1,9}(?:[.,]\d{1,2})?))\s*(€|EUR|euros?|US\$|\$|USD|d[oó]lares?)?$/i);
  if(!m||(!m[1]===!m[3]))return null;// exactamente una marca de moneda
  const mark=(m[1]||m[3]).toUpperCase();
  const currency=/€|EUR/.test(mark)?"EUR":/\$|USD|D[OÓ]LAR/.test(mark)?"USD":null;
- const minor=toMinor(m[2]);
+ const minor=toMinor(/^\d{1,3}(?:\.\d{3}){1,2},\d{2}$/.test(m[2])?m[2].replace(/\./g,""):m[2]);
  return currency&&minor!==null?{minor,currency}:null;
 }
 export const priceText=(minor,currency)=>formatMinor(minor,currency);

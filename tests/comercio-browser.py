@@ -25,6 +25,7 @@ const products=[
  {id:PR_OFF,business_id:BZ_SEC,owner_id:second,title:"Producto retirado secreto",price_text:"1 CUP",contact_kind:"whatsapp",contact_value:"+5351234567",active:false,created_at:new Date(2026,2,1).toISOString()},
  {id:PR_BAD,business_id:BZ_SEC,owner_id:second,title:"Enlace trampa",price_text:"",contact_kind:"enlace",contact_value:"javascript:alert(document.cookie)",active:true,created_at:new Date(2026,2,1).toISOString()},
  {id:PR_MINE,business_id:BZ_ME,owner_id:uid,title:"Pulsera de semillas",price_text:"5,00 €",contact_kind:"mensaje_gyste",contact_value:null,active:true,created_at:new Date(2026,2,1).toISOString()}];
+products.push({id:"33333333-3333-4333-8333-333333333335",business_id:BZ_ME,owner_id:uid,title:"Precio anterior",price_text:"Consultar en tienda",contact_kind:"mensaje_gyste",contact_value:null,active:true,created_at:new Date(2026,1,1).toISOString()});
 const tags=[{post_id:P_SEC,product_id:PR_JAM,owner_id:second,media_index:0,x:null,y:null,hidden:false},{post_id:P_SEC,product_id:PR_OFF,owner_id:second,media_index:0,x:null,y:null,hidden:false},{post_id:P_SEC,product_id:PR_BAD,owner_id:second,media_index:0,x:null,y:null,hidden:false}];
 let seq=0;
 const comments=''',1)
@@ -143,6 +144,46 @@ def check(b,width):
  up=[x for x in page.evaluate('qa.writes') if x[0]=='gyste_products' and x[1]=='update']
  assert up and up[-1][2]=={'active':False},up
  if environ.get("GYSTE_SHOTS"):page.locator('#gyste-catalog-slot').scroll_into_view_if_needed();page.screenshot(path=environ["GYSTE_SHOTS"]+f"/comercio-catalogo-{width}.png")
+ # 5b · round trip: grouping, cents and selected currency survive a title-only edit.
+ def entry(name):return page.locator('#gyste-catalog-slot .gyste-product').filter(has_text=name)
+ def history():return [w for w in page.evaluate('qa.writes') if w[0]=='gyste_products']
+ for cur,symbol in [('EUR','€'),('USD','$')]:
+  title='Precio agrupado '+cur
+  slot.locator('[data-com-title]').fill(title)
+  slot.locator('[data-com-price]').fill('12345,67')
+  slot.locator('[data-com-currency]').select_option(cur)
+  slot.locator('[data-com-save]').click()
+  entry(title).wait_for(timeout=5000)
+  price=N(history()[-1][2]['price_text'])
+  assert price=='12.345,67 '+symbol,price
+  assert '≈' in N(entry(title).inner_text()),"expected equivalent for a stored grouped price"
+  entry(title).locator('[data-com-edit]').click()
+  assert slot.locator('[data-com-price]').input_value()=='12345,67'
+  assert slot.locator('[data-com-currency]').input_value()==cur
+  slot.locator('[data-com-title]').fill(title+' editado')
+  slot.locator('[data-com-save]').click()
+  entry(title+' editado').wait_for(timeout=5000)
+  assert 'price_text' not in history()[-1][2],history()[-1]
+  assert price in N(entry(title+' editado').inner_text())
+  page.evaluate('goTab("appearance",null,true)')
+  page.locator('#gyste-moneda-setting').wait_for(timeout=10000)
+  page.evaluate('goTab("business",null,true)')
+  entry(title+' editado').wait_for(timeout=10000)
+  entry(title+' editado').locator('[data-com-edit]').click()
+  assert slot.locator('[data-com-price]').input_value()=='12345,67'
+  assert slot.locator('[data-com-currency]').input_value()==cur
+  slot.locator('[data-com-cancel]').click()
+ entry('Precio anterior').locator('[data-com-edit]').click()
+ assert 'Consultar en tienda' in slot.locator('[data-com-legacy]').inner_text()
+ slot.locator('[data-com-title]').fill('Precio histórico editado')
+ slot.locator('[data-com-save]').click()
+ entry('Precio histórico editado').wait_for(timeout=5000)
+ assert 'price_text' not in history()[-1][2] and 'Consultar en tienda' in entry('Precio histórico editado').inner_text()
+ entry('Precio histórico editado').locator('[data-com-edit]').click()
+ slot.locator('[data-com-remove]').check()
+ slot.locator('[data-com-save]').click()
+ page.wait_for_function("qa.writes.at(-1)?.[2]?.price_text === null")
+ assert 'CUP' not in slot.locator('[data-com-currency]').inner_text()
  # currency setting: USD first, then the product sheet shows dollars first
  page.evaluate('goTab("appearance",null,true)')
  page.locator('#gyste-fx-status:has-text("1 € = 1,0412 $")').wait_for(timeout=10000)
