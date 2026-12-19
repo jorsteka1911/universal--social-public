@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r170-primeros">
+<meta name="gyste-build" content="2026-12-19-r171-video">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1349,6 +1349,7 @@ function revealOwnAdmin(client,button,uid,isCurrent){
  }catch{return false;}})();
 }
 function shell(content){
+ gysteSaveVideoPositions();
  homeSuggestionObserver?.disconnect();homeSuggestionObserver=null;
  gysteWorldsView?.dispose();gysteWorldsView=null;
  reelCommentView?.cleanup?.();reelCommentView=null;
@@ -1774,6 +1775,8 @@ async function gysteManualUpdate(button,status){
 setTimeout(()=>void gysteCheckForUpdate(),4000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void gysteCheckForUpdate();});
 addEventListener("online",()=>void gysteCheckForUpdate());
+// r171 · También cada 10 minutos mientras GYSTE está abierta y a la vista (consulta de menos de 1 KB).
+setInterval(()=>{if(document.visibilityState==="visible")void gysteCheckForUpdate();},600000);
 addEventListener("pageshow",e=>{if(e.persisted){gysteUpdateState.last=0;void gysteCheckForUpdate();}});
 // Local, bounded diagnostics. No error text, URLs, user identifiers or content are recorded.
 const GYSTE_FAULT_AREAS=Object.freeze(["inicio","acceso","registro","publicaciones","mensajes","archivos","secciones","programa"]);
@@ -3175,7 +3178,7 @@ function bindReelPlayback(video,button,status,active){
  let pending=false,failed=false;
  const write=(label,message,disabled=false)=>{if(!active())return;button.textContent=label;status.textContent=message;button.disabled=disabled;};
  const error=()=>{failed=true;write("▶ Reproducir",videoErrorHint(video.error?.code)+" Pulsa Recargar vídeo.",true);};
- const ready=()=>{if(!failed&&video.paused&&!video.ended&&!pending)write("▶ Reproducir",Number.isFinite(video.duration)&&video.duration>0?"Duración: "+Math.ceil(video.duration)+" s · Pulsa Reproducir":"Pulsa Reproducir");};
+ const ready=()=>{if(!failed&&video.paused&&!video.ended&&!pending)write("▶ Reproducir",video.dataset.gysteResumeLabel?video.dataset.gysteResumeLabel+" · Pulsa Reproducir":Number.isFinite(video.duration)&&video.duration>0?"Duración: "+Math.ceil(video.duration)+" s · Pulsa Reproducir":"Pulsa Reproducir");};
  const buffering=()=>{if(!failed&&!video.paused&&!video.ended)write("⏸ Pausar",navigator.onLine===false?"Sin conexión. Espera a que vuelva Internet o recarga el vídeo.":"Cargando vídeo… Gyste ajusta las próximas cargas si detecta pausas repetidas.");};
  video.addEventListener("loadedmetadata",ready);
  video.addEventListener("play",buffering);
@@ -3281,7 +3284,7 @@ async function reelsView(){
  async function draw(resumeAt=0){
  const n=++serial,active=()=>valid()&&n===serial&&stage.isConnected;
  reelCommentView?.cleanup?.();reelCommentView=null;
- stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
+ gysteSaveVideoPositions(stage);stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});prev.disabled=index<=0;next.disabled=index>=entries.length-1;count.textContent=entries.length?"Reel "+(index+1)+" de "+entries.length:"0 Reels";
  picker.value=String(index);const x=entries[index];if(!x){stage.innerHTML='<p>No hay Reels disponibles en esta selección. Publica un vídeo propio para empezar.</p>';return;}
  reelVideoKey=x.key;stage.innerHTML='<p role="status">Preparando vídeo…</p>';
  let url=mediaItemUrl(x.m,x.p);if(!url&&x.m.path){try{const bucket=bucketFor(x.p),ttl=bucket===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;const {data,error}=await db.storage.from(bucket).createSignedUrl(x.m.path,ttl);if(!active())return;if(!error&&data?.signedUrl){mediaUrlCache.set(bucket+":"+x.m.path,{url:data.signedUrl,expiresAt:Date.now()+ttl*1000});url=mediaItemUrl(x.m,x.p);}}catch{}}
@@ -3289,7 +3292,9 @@ async function reelsView(){
  stage.innerHTML=`${url?'<dialog id="reel-comments-dialog" class="reel-comments-view" aria-labelledby="reel-comments-title">':""}<div class="reel-player-controls"><button class="primary" id="reelplay" ${url?"":"disabled"}>▶ Reproducir</button><button class="secondary" id="reelretry">Recargar vídeo</button>${url?'<button class="secondary" id="reel-back10">−10 s</button><button class="secondary" id="reel-forward10">+10 s</button><button class="secondary" id="reel-full">⛶ Ampliar</button><button type="button" class="secondary" data-reel-open-comments aria-haspopup="dialog" aria-controls="reel-comments-dialog" aria-expanded="false">💬 Comentarios</button>':""}</div><p id="reelstatus" role="status">${url?"Pulsa Reproducir para comenzar.":"No se pudo obtener el vídeo. Revisa tu acceso o vuelve a intentarlo."}</p>${url?`<div class="reel-media"><video id="reelvideo" controls playsinline preload="${gysteDataSaver()?"none":"metadata"}" style="display:block;touch-action:pan-y pinch-zoom;object-fit:contain;background:#05090e" src="${esc(url)}"></video></div><section class="reel-comments-sheet" aria-labelledby="reel-comments-title"><div class="reel-comments-head"><h3 id="reel-comments-title">Comentarios</h3><button type="button" class="secondary" data-reel-close-comments aria-label="Cerrar comentarios" autofocus>✕</button></div></section></dialog>`:""}<div class="actions"><button class="secondary" data-savepost="${esc(x.p.id)}" data-reel-save aria-pressed="${savedIds.has(x.p.id)}">${savedIds.has(x.p.id)?"✓ Reel guardado":"🔖 Guardar Reel"}</button>${x.p.user_id===uid?`<button class="secondary" data-downloadpost="${esc(x.p.id)}">⬇ Descargar mi vídeo</button>`:""}</div><p id="reel-save-status" role="status" aria-live="polite"></p>${postCard(x.p,postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null),"")}`;
  const v=document.getElementById("reelvideo"),play=document.getElementById("reelplay"),status=document.getElementById("reelstatus");
  document.getElementById("reelretry").onclick=()=>{if(navigator.onLine===false){status.textContent="Sin conexión. Pulsa Recargar vídeo cuando vuelva Internet.";return;}if(!confirmNavigationDraft())return;const position=gystePlaybackPosition(v);if(x.m.path)mediaUrlCache.delete(bucketFor(x.p)+":"+x.m.path);return draw(position);};
+ if(v)v.dataset.gysteKey="post:"+x.key;
  gysteRestorePosition(v,resumeAt,active);
+ if(v&&!resumeAt){v.dataset.gysteResumed="";gysteResumeVideos(stage,{autoplay:false});const r=v.dataset.gysteResumed&&gysteCont?.recall(gysteContRead(gysteCont,me?.id),v.dataset.gysteResumed);if(r){v.dataset.gysteResumeLabel="Sigue donde lo dejaste ("+gysteCont.fmt(r.t)+")";if(status)status.textContent=v.dataset.gysteResumeLabel+" · Pulsa Reproducir";}}
  if(v){const seek=delta=>{if(!active()||!Number.isFinite(v.duration)||v.duration<=0)return;v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+delta));};document.getElementById("reel-back10").onclick=()=>seek(-10);document.getElementById("reel-forward10").onclick=()=>seek(10);}
  if(v){let touchStart=null;v.addEventListener("touchstart",e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});v.addEventListener("touchcancel",()=>{touchStart=null;});v.addEventListener("touchend",e=>{const t=e.changedTouches[0],start=touchStart;touchStart=null;if(!start||!t||!active()||v.closest("dialog")?.open)return;const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;draw();}},{passive:true});const full=document.getElementById("reel-full");full.onclick=async()=>{try{if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else status.textContent="Usa el control de pantalla completa del vídeo.";}catch{status.textContent="Usa el control de pantalla completa del vídeo.";}};bindReelPlayback(v,play,status,active);}
  bindPostActions();
@@ -3507,7 +3512,7 @@ function postMediaHTML(p){
   const url=mediaItemUrl(m,p);if(!url)return '<p class="muted">Archivo no disponible temporalmente.</p>';
   const video=m.type?.startsWith("video/");
   const deferred=!video&&gysteDataSaver();
-  const element=video?`<video class="media" controls playsinline muted preload="none" data-feed-video src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
+  const element=video?`<video class="media" controls playsinline muted preload="none" data-feed-video data-gyste-key="post:${esc(p.id)}:${i}" src="${esc(url)}"></video><p class="muted" style="margin:4px 8px;font-size:12px">Pulsa ▶ para cargar y reproducir.</p>`:deferred?`<button type="button" class="load-photo">${gysteIcon("photos")} Ver foto ${i+1} de ${items.length}</button><img class="media" decoding="async" data-photo-src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`:`<img class="media" loading="lazy" decoding="async" src="${esc(url)}" alt="Foto ${i+1} de ${items.length}">`;
   return `<div class="media-frame ${video?"video-frame":""}">${element}${album?`<span class="album-index" aria-hidden="true">${i+1}/${items.length}</span>`:""}<button type="button" class="media-expand" ${deferred?"hidden":""}>⛶ ${video?"Pantalla completa":"Ampliar foto"}</button>${album&&m.path?photoReactionHTML(p.id,m.path):""}</div>`;
  }).join("")}</div>`;
 }
@@ -3587,6 +3592,7 @@ function bindMediaActions(){
   };
  });
  gysteWatchFeedVideos(app);
+ if(gysteCont)gysteResumeVideos(app);else void gysteContReady.then(m=>{if(m)gysteResumeVideos(app);});
 }
 document.addEventListener("keydown",e=>{if(e.key==="Escape")app.querySelectorAll(".media-overlay .media-expand").forEach(b=>b.click());});
 // r150 · Ver y comentar: el mismo <video> sigue sonando arriba mientras se leen los comentarios abajo.
@@ -3659,6 +3665,43 @@ async function gysteOpenWatch(frame){
  await loadComments(id);
 }
 document.addEventListener("fullscreenchange",()=>{const f=document.fullscreenElement;if(f?.classList?.contains("media-frame"))void gysteShowLiveComments(f);});
+// r171 · Continuidad de vídeo: al cambiar de pantalla se recuerda el segundo de cada vídeo (solo en esta sesión
+// del navegador, por cuenta) y al volver sigue ahí. El último que sonaba en Inicio vuelve a verse y a sonar.
+let gysteCont=null;
+const gysteContReady=import("/gyste-continuidad-v01.mjs?v=r171").then(m=>{if(typeof m?.snapshot==="function")gysteCont=m;return gysteCont;},()=>null);
+function gysteContRead(m,uid){try{return sessionStorage.getItem(m.storeKey(uid));}catch{return null;}}
+function gysteContWrite(m,uid,v){try{sessionStorage.setItem(m.storeKey(uid),JSON.stringify(v));}catch{}}
+function gysteSaveVideoPositions(root=app){
+ const m=gysteCont,uid=me?.id;if(!m||!uid||!root?.querySelectorAll)return;
+ const snap=m.snapshot(root);if(snap.length)gysteContWrite(m,uid,m.remember(gysteContRead(m,uid),snap));
+}
+function gysteResumeVideos(root=app,{autoplay=true}={}){
+ const m=gysteCont,uid=me?.id;if(!m||!uid||!root?.querySelectorAll)return;
+ const store=m.cleanStore(gysteContRead(m,uid));if(!Object.keys(store).length)return;
+ const last=m.lastPlaying(store);let target=null;
+ for(const v of root.querySelectorAll("video")){
+  const key=m.keyOf(v),e=key&&store[key];if(!e||v.dataset.gysteResumed===key)continue;
+  v.dataset.gysteResumed=key;if(v.preload==="none")v.preload="metadata";
+  const ok=()=>v.isConnected&&me?.id===uid;gysteRestorePosition(v,e.t,ok);
+  const hint=v.nextElementSibling?.matches?.("p.muted")?v.nextElementSibling:null;
+  if(hint){hint.hidden=false;hint.textContent="▶ Sigue donde lo dejaste ("+m.fmt(e.t)+")";}
+  if(autoplay&&last?.key===key&&v.closest("article.post"))target={v,e,key};
+ }
+ if(!target)return;
+ // Solo una vez: se marca como «ya retomado» para no volver a saltar a él en cada repintado.
+ gysteContWrite(m,uid,m.remember(gysteContRead(m,uid),[{key:target.key,t:target.e.t,at:Date.now(),playing:false,muted:target.e.muted}]));
+ const {v,e}=target;
+ try{v.closest("article.post").scrollIntoView({block:"center",behavior:"instant"});}catch{}
+ let paused=false;v.addEventListener("pause",()=>{paused=true;},{once:true});
+ const go=()=>{if(!v.isConnected||me?.id!==uid||paused)return;v.muted=e.muted;const p=v.play();if(p?.catch)p.catch(err=>{
+  // Solo si el navegador bloquea el sonido se reintenta sin sonido; si la persona lo pausó, se respeta.
+  if(!v.isConnected||paused||err?.name!=="NotAllowedError")return;v.muted=true;v.play().catch(()=>{});});};
+ if(v.readyState>=1)go();else v.addEventListener("loadedmetadata",go,{once:true});
+}
+addEventListener("pagehide",()=>gysteSaveVideoPositions());
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")gysteSaveVideoPositions();});
+// Un vídeo visto hasta el final empieza desde el principio la próxima vez.
+document.addEventListener("ended",e=>{const v=e.target,m=gysteCont,uid=me?.id;if(v?.tagName!=="VIDEO"||!m||!uid)return;const key=m.keyOf(v);if(key)gysteContWrite(m,uid,m.forgetKey(gysteContRead(m,uid),key));},true);
 // r154 · Solo se prepara el vídeo visible y el siguiente (metadatos, no el vídeo entero). Con ahorro de datos, ninguno.
 let gysteVideoPrep=null;
 function gysteWatchFeedVideos(root=document){
@@ -4007,7 +4050,7 @@ function bindVerticalVideos(items){
  const uid=me?.id;let index=Math.max(0,entries.findIndex(x=>x.key===verticalVideoKey)),serial=0;
  const draw=async()=>{
   const n=++serial,valid=()=>n===serial&&tab==="videos"&&videoLayout==="vertical"&&me?.id===uid&&stage.isConnected;
-  stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});
+  gysteSaveVideoPositions(stage);stage.querySelectorAll("video").forEach(v=>{v.pause();v.removeAttribute("src");v.load();});
   prev.disabled=index<=0||!entries.length;next.disabled=index>=entries.length-1;
   count.textContent=entries.length?(index+1)+" de "+entries.length:"0 vídeos";
   const x=entries[index];if(!x){stage.innerHTML='<p class="muted">Aún no hay vídeos para mostrar. Puedes publicar el primero.</p>';return;}
@@ -4027,6 +4070,7 @@ function bindVerticalVideos(items){
   stage.innerHTML=postCard(x.p,postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null),media);
   const retry=stage.querySelector("[data-retry-video]");if(retry)retry.onclick=()=>{if(x.m.path)mediaUrlCache.delete(bucketFor(x.p)+":"+x.m.path);draw();};
   const v=stage.querySelector("video");if(v){v.addEventListener("loadedmetadata",()=>{if(!valid())return;const label=stage.querySelector("[data-duration]");if(label&&Number.isFinite(v.duration)){const seconds=Math.ceil(v.duration);label.textContent=seconds<60?seconds+" s":Math.floor(seconds/60)+" min "+(seconds%60)+" s";}});v.addEventListener("error",()=>{if(!valid())return;const label=stage.querySelector("[data-duration]");if(label)label.textContent="No se pudo cargar el vídeo.";if(retry)retry.hidden=false;});}
+  if(v){v.dataset.gysteKey="post:"+x.key;gysteResumeVideos(stage,{autoplay:false});}
   stage.querySelectorAll("[data-seek-video]").forEach(b=>{b.onclick=()=>{const vv=stage.querySelector("video");if(vv&&valid()&&Number.isFinite(vv.duration)&&vv.duration>0)vv.currentTime=Math.max(0,Math.min(vv.duration,vv.currentTime+Number(b.dataset.seekVideo)));};});
   bindPostActions();
  };
