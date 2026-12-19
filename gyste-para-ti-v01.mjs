@@ -72,7 +72,7 @@ export function trackFeedDwell(root,{posts,load,save,minMs=1200}={}){
  const flush=()=>{
   const now=performance.now();
   for(const [id,t] of since){pending.set(id,(pending.get(id)||0)+(now-t));since.set(id,now);}
-  if(!pending.size)return;let store=load();
+  if(!pending.size)return;let store=cleanDwell(load());
   for(const [id,ms] of pending){const p=byId.get(id);if(p&&ms>=minMs)store=addDwell(store,p,ms);}
   pending=new Map();save(store);
  };

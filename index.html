@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-19-r155-descubrir">
+<meta name="gyste-build" content="2026-12-19-r156-para-ti-circulo">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -903,6 +903,9 @@ html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
 .gyste-immersive-stage .media-frame:not(.media-overlay):not(:fullscreen) video,.gyste-immersive-stage .media-frame img.media{max-height:68dvh;width:100%;object-fit:contain;background:#000}
 .gyste-immersive-nav{display:flex;gap:8px;padding:8px 12px max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .gyste-immersive-nav button{flex:1;min-height:44px}
+/* r156 · Mi Círculo */
+.gyste-circle-empty h2{margin:0 0 6px}
+.gyste-circle-empty p{color:var(--muted)}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -994,13 +997,16 @@ let tab="feed";
 let homeFilter="all"; // all | following | mine
 function readHomeFeedPreference(uid){
  if(!uid)return "all";
- try{const v=localStorage.getItem("gyste-home-feed-v1:"+uid);return v==="following"||v==="discover"?v:"all";}catch{return "all";}
+ try{const v=localStorage.getItem("gyste-home-feed-v1:"+uid);return v==="following"||v==="discover"||v==="circle"?v:"all";}catch{return "all";}
 }
 function saveHomeFeedPreference(uid,value){
- if(!uid||!["all","following","discover"].includes(value))return;
+ if(!uid||!["all","following","discover","circle"].includes(value))return;
  try{localStorage.setItem("gyste-home-feed-v1:"+uid,value);}catch{}
 }
 let sharedPostId=null;
+// r156 · Para Ti y Mi Círculo
+let gysteCircle=new Set(),gysteDwellStop=null,gysteParaTiMod=null;
+function gysteParaTi(){return gysteParaTiMod||(gysteParaTiMod=import("/gyste-para-ti-v01.mjs?v=r156").then(m=>typeof m?.scorePage==="function"?m:null,()=>{gysteParaTiMod=null;return null;}));}
 let selectedSpaceId=null;
 let spaces=[];
 let spacesReady=false;
@@ -1241,7 +1247,7 @@ bindCaribbeanBulletins();
 bindCubaBrief();
 app.querySelectorAll("[data-filter]").forEach(b=>b.onclick=async event=>{
 event.preventDefault();event.stopPropagation();if(!confirmNavigationDraft())return;
-const requested=b.dataset.filter;if(!["all","following","mine","discover"].includes(requested))return;
+const requested=b.dataset.filter;if(!["all","following","mine","discover","circle"].includes(requested))return;
 saveHomeFeedPreference(me?.id===session?.user?.id?me?.id:null,requested);resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter=requested;tab="feed";await renderTab();if(tab==="feed"&&homeFilter===requested){const target=document.querySelector(".home-tabs")||document.getElementById("feed");target?.scrollIntoView({block:"start",behavior:"auto"});}
 });
 }
@@ -1708,6 +1714,7 @@ ${spaces.slice(0,24).map(s=>`<button class="shortcut ${selectedSpaceId===s.id?"a
 function filtersHTML(){
 return `<div class="home-tabs" role="group" aria-label="Elegir publicaciones">
 <button type="button" data-filter="all" aria-pressed="${homeFilter==="all"&&!selectedSpaceId}" class="${homeFilter==="all"&&!selectedSpaceId?"active":""}">Para ti</button>
+<button type="button" data-filter="circle" aria-pressed="${homeFilter==="circle"&&!selectedSpaceId}" class="${homeFilter==="circle"&&!selectedSpaceId?"active":""}">Mi Círculo</button>
 <button type="button" data-filter="following" aria-pressed="${homeFilter==="following"&&!selectedSpaceId}" class="${homeFilter==="following"&&!selectedSpaceId?"active":""}">Siguiendo</button>
 <button type="button" data-filter="discover" aria-pressed="${homeFilter==="discover"&&!selectedSpaceId}" class="${homeFilter==="discover"&&!selectedSpaceId?"active":""}">Descubrir</button>
 <button type="button" data-filter="mine" aria-pressed="${homeFilter==="mine"&&!selectedSpaceId}" class="${homeFilter==="mine"&&!selectedSpaceId?"active":""}">Mis estados</button>
@@ -3397,7 +3404,7 @@ function gysteWatchFeedVideos(root=document){
   if(gysteDataSaver())return;
   for(const e of entries){if(!e.isIntersecting)continue;const v=e.target;if(v.preload==="none"&&!v.dataset.prepared){v.dataset.prepared="1";v.preload="metadata";}}
  },{rootMargin:"0px 0px 100% 0px"});
- vids.forEach(v=>gysteVideoPrep.observe(v));
+ vids.forEach(v=>{gysteVideoPrep.observe(v);if(!v.dataset.hintBound){v.dataset.hintBound="1";v.addEventListener("playing",()=>{const h=v.nextElementSibling;if(h?.matches?.("p.muted"))h.hidden=true;});}});
 }
 // r151 · Traducir comentarios con el traductor integrado del navegador (en el propio teléfono, sin APIs de pago).
 const gysteTr={det:null,pairs:new Map()};
@@ -3497,6 +3504,7 @@ let q=db.from("posts").select(POST_COLUMNS+(spacesReady?",space_id":""));
 if(sharedPostId)q=q.eq("id",sharedPostId);
  else if(queryMode==="mine")q=q.eq("user_id",me.id);
 else if(queryMode==="following")q=q.in("user_id",[...new Set([me.id,...following])]);
+else if(queryMode==="circle")q=q.in("user_id",[...new Set([me.id,...gysteCircle])]);
 else if(selectedSpaceId&&spacesReady)q=q.eq("space_id",selectedSpaceId);
 q=q.order("created_at",{ascending:false}).order("id",{ascending:false});
 if(sharedPostId)return q.limit(1);
@@ -4238,6 +4246,7 @@ const showError=()=>{
 };
 let data,cards,hasNext=false;
 try{
+ if(filter==="circle"){gysteCircle=new Set();const back=[...following];if(back.length){const {data:f,error:fe}=await db.from("gyste_follows").select("follower_id").eq("followed_id",me.id).in("follower_id",back);if(!valid())return;if(fe){showError();return;}gysteCircle=new Set((f||[]).map(x=>x.follower_id).filter(id=>following.has(id)));if(!valid())return;}}
  const result=await readPosts(filter,page);if(!valid())return;
  if(result.error){showError();return;}
  const rows=result.data||[];
@@ -4245,14 +4254,15 @@ try{
  data=rows.slice(0,FEED_PAGE_SIZE);
  const personal=general&&homeFilter==="all"&&typeof window.rankGystePage==="function";
  if(personal){let topic="",weight=.5,discovery=false;try{topic=localStorage.getItem("gyste-feed-topic:"+me.id)||"";const saved=localStorage.getItem("gyste-feed-weight:"+me.id);if(saved!==null)weight=Number(saved)/100;discovery=localStorage.getItem("gyste-feed-discovery:"+me.id)==="1";}catch{} data=window.rankGystePage(data,following,{topic,socialWeight:weight,userId:me.id,discovery}).map(x=>({...x.post,gysteRecommendationReason:x.reason}));}
+ if(personal&&data.length>1){const m=await gysteParaTi();if(!valid())return;if(m?.scorePage){const ids=data.map(p=>p.id);let comments=new Map(),reactions=new Map();if(!gysteDataSaver()){try{const [c,r]=await Promise.all([db.from("gyste_comments").select("post_id").in("post_id",ids).limit(1000),loadReactionTotals(ids)]);if(!c.error)for(const x of c.data||[])comments.set(x.post_id,(comments.get(x.post_id)||0)+1);if(r instanceof Map)reactions=r;}catch{}if(!valid())return;}let dwell=null;try{dwell=localStorage.getItem(m.storageKey(me.id));}catch{}data=m.scorePage(data.map(p=>({post:p,reason:p.gysteRecommendationReason,discovery:/^Descubrimiento/.test(p.gysteRecommendationReason||"")})),{comments,reactions,dwell,userId:me.id}).map(x=>({...x.post,gysteRecommendationReason:x.reason}));}}
  if(!sharedPostId&&page>0&&!data.length){return feedView(page-1);}
  cards=await prepareCards(data,{split:true});
 }catch{showError();return;}
 if(!valid())return;
 if(sharedPostId&&!(data||[]).length){shell(`<section class="panel"><h2>Publicación no disponible</h2><p>Puede haber sido eliminada o no tienes permiso para verla.</p><button class="primary" data-tab="feed">Volver al inicio</button></section>`);return;}
 const activeSpace=selectedSpaceId?spaceById(selectedSpaceId):null;
-const title=sharedPostId?"Publicación compartida":activeSpace?`${activeSpace.emoji||"✦"} ${activeSpace.name}`:homeFilter==="following"?"Personas que sigues":homeFilter==="mine"?"Mis estados":"Para ti";
-const intro=sharedPostId?"Abre Inicio para ver el resto de publicaciones.":activeSpace?(activeSpace.description||"Comparte y aprende en este espacio."):homeFilter==="following"?"Publicaciones de personas que sigues y las tuyas.":homeFilter==="mine"?"Tus publicaciones, siempre a mano.":"Comparte lo que sabes. Descubre lo que te inspira.";
+const title=sharedPostId?"Publicación compartida":activeSpace?`${activeSpace.emoji||"✦"} ${activeSpace.name}`:homeFilter==="following"?"Personas que sigues":homeFilter==="circle"?"Mi Círculo":homeFilter==="mine"?"Mis estados":"Para ti";
+const intro=sharedPostId?"Abre Inicio para ver el resto de publicaciones.":activeSpace?(activeSpace.description||"Comparte y aprende en este espacio."):homeFilter==="following"?"Publicaciones de personas que sigues y las tuyas.":homeFilter==="circle"?"Tus amigos: personas que te siguen y a las que sigues.":homeFilter==="mine"?"Tus publicaciones, siempre a mano.":"Comparte lo que sabes. Descubre lo que te inspira.";
 const selectOptions=`<option value="">Mi estado personal</option>${spaces.map(s=>`<option value="${esc(s.id)}" ${selectedSpaceId===s.id?"selected":""}>${esc(s.emoji||"✦")} ${esc(s.name)}</option>`).join("")}`;
 const contentFirst=!sharedPostId&&!selectedSpaceId&&homeFilter!=="mine";
 const communityCards=Array.isArray(cards)?cards:[];
@@ -4267,7 +4277,7 @@ ${contentFirst?composerHTML:""}
 ${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel"><summary>Personaliza tus recomendaciones</summary><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><p class="muted">Solo en este navegador. Reordena las publicaciones visibles de cada página.</p></details>`:""}
-<div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
+${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&!gysteCircle.size?`<section class="panel gyste-circle-empty"><h2>🫂 Tu círculo está empezando</h2><p>Mi Círculo muestra a las personas que te siguen y a las que tú sigues. Todavía no tienes amigos mutuos: sigue a personas que conozcas y pídeles que te sigan.</p><button type="button" class="primary" data-tab="explore">Buscar personas</button></section>`:""}<div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>
 <div id="feed">${communityCards[0]||""}${contentFirst&&page===0?'<div id="gyste-shorts-slot"></div><div id="gyste-retos-slot"></div>':""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-worlds-inicio"></div><div id="gyste-creations-showcase"></div>'+homeSuggestionsHTML():""}${contentFirst&&page===0&&homeFilter==="all"?homePageDiscoveryHTML():""}${contentFirst&&page===0?editorialFeed(homeFilter,null,1):""}${general&&page===0&&homeFilter==="all"?'<div id="gyste-starter-gallery"></div><div id="gyste-starter-editorial"></div>':""}${communityCards.slice(1).join("")}${!communityCards.length?`<div class="empty-state"><span class="symbol">✧</span><strong>Empieza una nueva conversación</strong><p>${esc(intro)}</p></div>`:""}${!sharedPostId&&(page>0||hasNext)?feedPageHTML(page,hasNext):""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba"))?cubaBriefHTML():""}${contentFirst&&page===0&&(homeFilter==="all"||pageFollows().has("cuba")||pageFollows().has("caribe-tiempo"))?caribbeanBulletinsHTML():""}${contentFirst&&page===0&&homeFilter!=="all"?pageShelf(homeFilter):""}</div>
 ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
@@ -4317,6 +4327,7 @@ bindPostComposer();
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
+ if(general){gysteDwellStop?.();gysteDwellStop=null;const uid=me.id,feedEl=document.getElementById("feed");void gysteParaTi().then(m=>{if(!m?.trackFeedDwell||!valid()||!feedEl?.isConnected)return;gysteDwellStop=m.trackFeedDwell(feedEl,{posts:data||[],load:()=>{try{return localStorage.getItem(m.storageKey(uid));}catch{return null;}},save:v=>{if(me?.id!==uid)return;try{localStorage.setItem(m.storageKey(uid),JSON.stringify(v));}catch{}}});});}
  if(contentFirst){
   const shortsSlot=document.getElementById("gyste-shorts-slot");
   const shortsModule=import("/gyste-cortos-v01.mjs?v=r152").then(m=>typeof m?.createShortViewer==="function"&&typeof m.mountShortsRail==="function"&&typeof m.fillStoryRail==="function"?m:null,()=>null);
