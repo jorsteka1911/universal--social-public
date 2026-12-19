@@ -63,5 +63,5 @@ test("index.html: botones en Inicio y Estudio, y publica con el flujo de reels e
  assert.match(html,/id="studio-reel-editor"/);
  assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r157"\)/);
  assert.match(html,/onDone:async\(file,caption\)=>\{if\(me\?\.id!==uid\)return;await goReelCompose\(file,caption\);\}/);
- assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r15[7-9]/);
+ assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r1(5[7-9]|[6-9]\d)/);
 });
