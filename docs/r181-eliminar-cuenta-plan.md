@@ -1,7 +1,9 @@
-# r181 · «Eliminar mi cuenta» y «Desactivar temporalmente» — PLAN (nada aplicado)
+# r181 · «Eliminar mi cuenta» y «Desactivar temporalmente» — Fase 1 APLICADA, Fase 2 apagada
 
-Estado: **propuesta para revisión del fundador**. No se ha aplicado SQL en Supabase, no se ha desplegado la función
-del servidor y esta rama no está integrada en `main`.
+Estado (2026-12-20): **Fase 1 v4 aplicada en Supabase** con autorización expresa del fundador (migración
+`20261219224214 gyste_r181_eliminar_cuenta_fase1_v4`, commit 31df214). **Fase 2 NO aplicada** (sin borrado definitivo,
+sin pg_cron). La pantalla de la app **no está publicada** (esta rama no está integrada en `main`): ningún usuario real
+puede todavía pedir la eliminación. Resultados abajo, en «Aplicación en producción».
 
 ## Por qué así (compatible con Google Play)
 Google Play exige que quien crea una cuenta pueda pedir su eliminación **dentro de la app** y en **una página web**.
@@ -120,3 +122,56 @@ Medido: el botón «⋯» se movía 257–466 px; ahora ≤ 2 px. La prueba orig
 2. **Escritura directa en solicitudes de baja: FALLABA en v3.** Producción ya tenía la política `deletion_request_cancel_own_pending` y el permiso DELETE: una cuenta desactivada con un token antiguo (válido hasta que caduque) podía borrar su solicitud y reactivarse sin identificarse. Probado en base aislada: v3 `DELETE 1` (se reactivaba); v4 `DELETE 0` (sigue desactivada). v4 añade 3 políticas RESTRICTIVAS (`gyste_account_hidden_requests_no_insert/update/delete`) que solo permiten cambios mediante las funciones seguras; la política antigua no se toca. INSERT/UPDATE directos ya estaban bloqueados (sin permiso).
 3. **Candado de reversión reforzado:** exige la copia Y la instalación completa (12 funciones, 18 políticas, 32 disparadores). Probado: sin aplicar → rechazo; instalación incompleta → rechazo sin tocar nada; revertir dos veces → rechazo.
 4. **Realtime con conexiones ya abiertas (límite conocido):** según la documentación de Supabase, los permisos de Realtime se calculan al unirse al canal y se guardan durante la conexión; se recalculan al enviar un token nuevo y la conexión se cierra cuando el token caduca. Como al desactivar se cierran todas las sesiones y se borran los tokens de renovación, la cuenta no puede conseguir un token nuevo: **una llamada ya abierta puede seguir hasta que caduque su token (máximo la duración del token, normalmente 1 hora)**. No puede crear llamadas nuevas (disparador en `gyste_call_invites`) ni escribir nada en la base. Para acortarlo, sin coste: reducir la duración del token en Supabase → Authentication → (JWT expiry), decisión del fundador.
+
+## Aplicación en producción (2026-12-20) — Fase 1 v4
+
+**Antes de aplicar**
+- Huellas sha256 iguales al commit 31df214: `20261219_eliminar_cuenta_fase1.sql` = `26f914b6…3bfa41`,
+  `.down.sql` = `26d8ee58…650f4c`.
+- Foto inicial: 9 usuarios, 25 publicaciones, 5 comentarios, 50 mensajes, 229 avisos, 1 historia, 31 reacciones,
+  153 invitaciones de llamada, 15 seguimientos, 61 archivos, 151 políticas, 31 disparadores, 0 solicitudes.
+
+**Aplicación (una sola transacción)**
+- Copia de seguridad `gyste_backup_20261219_r181` comprobada: 151 políticas, 31 disparadores, 0 solicitudes; no accesible
+  para usuarios.
+- Después: 169 políticas y 63 disparadores (+18 y +32 de r181), 12 funciones. Políticas y disparadores anteriores intactos.
+- Las 62 definiciones instaladas son idénticas (md5) a las probadas en la base aislada.
+- Huellas de publicaciones, mensajes y usuarios idénticas tras aplicar. Cuenta del fundador presente y activa.
+
+**Prueba real con 2 cuentas ficticias** (`tests/db/r181-prueba-produccion.sql`; todo dentro de un bloque que se deshace:
+no quedó ninguna cuenta ficticia, comprobado con 0 filas `@gyste.invalid`)
+- Regresión con cuentas activas: publicar, comentar, reaccionar (publicación y reel), seguir, historia, mensajes en los
+  dos sentidos, llamada de voz + aceptar, videollamada, 7 avisos generados → todo OK.
+- Intentos de saltarse protecciones, todos rechazados: palabra en minúsculas, identificación de hace 1 h, crear la
+  solicitud directamente, anónimo, fundador desde la app.
+- Desactivar: sesiones de U 0, tokens de renovación 0, sesión de O intacta. Con su token antiguo U no puede borrar ni
+  cambiar su solicitud (0 filas / sin permiso), ni reactivarse, publicar, editar, borrar, comentar, reaccionar, escribir,
+  publicar historia, seguir, llamar ni contestar la videollamada pendiente. Permiso Realtime de U: 0.
+- O hacia U desactivada: mensaje, comentario, reacción, llamada y videollamada rechazados («esta cuenta no está
+  disponible»). O no puede borrar la solicitud de U. O, el anónimo y el fundador dejan de ver lo de U; U ve lo suyo.
+- Recuperar: con identificación vieja se rechaza; con identificación reciente funciona y todo vuelve a verse.
+- Eliminar: plazo de 28 días. Fase 2: 0 funciones, sin pg_cron.
+- Fundador por el servidor: solicitud, borrado de usuario y borrado de la fila de fundadores rechazados; intacto.
+
+**Llamadas ya establecidas**
+- Una videollamada aceptada sigue «accepted» en el registro tras desactivar, pero U pierde el permiso Realtime (0) y O
+  lo conserva (1). O puede seguir videollamando a otras cuentas activas.
+- **Límite conocido:** una conexión WebSocket ya abierta guarda los permisos hasta que caduca el token (normalmente
+  ≤ 1 h). No se ha cambiado la duración de los tokens (instrucción del fundador). Las sesiones y tokens de renovación se
+  borran, así que no puede renovar.
+
+**Actividad real después de aplicar** (prueba de que no se rompió nada): un registro nuevo (10 usuarios) y un «me gusta»
+real con su aviso. La huella de mensajes no cambió.
+
+**Rendimiento (ms de media, antes → después):** inicio 3,65 → 3,14; perfiles 4,00 → 3,33; comentarios 1,92 → 1,76;
+historias 0,06 → 0,06; mensajes 0,18 → 0,18; **listado de archivos con sesión 1,67 → ~4,5** (por la comprobación fila a
+fila de cuenta visible; anónimo 0,44). Se considera menor, no regresión grave: no se revierte. Optimización posible más
+adelante, solo con autorización.
+
+**Avisos de seguridad de Supabase:** nuevo aviso (WARN) porque las 3 funciones r181 se pueden ejecutar con sesión; es
+intencionado (igual que las de llamadas). Lo demás ya existía antes.
+
+**No verificado todavía:** prueba completa por HTTP/Auth/WebSocket real desde la app, teléfono real, y el comportamiento
+de una conexión abierta hasta que caduca el token.
+
+**Reversión:** `20261219_eliminar_cuenta_fase1.down.sql` (con candado; no se ha ejecutado).
