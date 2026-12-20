@@ -211,6 +211,37 @@ function resolveDestination(p){
 }
 const PUSH_DB="gyste-push-device-v2";
 function readPushDevice(){return new Promise(resolve=>{const r=indexedDB.open(PUSH_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore("settings");r.onerror=()=>resolve(null);r.onsuccess=()=>{const d=r.result;const t=d.transaction("settings","readonly");const q=t.objectStore("settings").get("active");q.onsuccess=()=>{d.close();resolve(q.result||null);};q.onerror=()=>{d.close();resolve(null);};};});}
+// The worker can start with no open tab and its own empty clock cache.
+const CALL_CLOCK_TIMEOUT_MS=1200,CALL_CLOCK_FRESH_MS=5*60e3,CALL_CLOCK_RETRY_MS=30e3;
+let callClockSample=null,callClockRetryAt=0,callClockPending=null;
+const callClockMono=()=>performance.now();
+function callClockNow(){
+ const now=callClockMono();
+ return callClockSample&&now-callClockSample.checkedAt<CALL_CLOCK_FRESH_MS
+  ?callClockSample.serverAt+now-callClockSample.checkedAt:Date.now();
+}
+async function syncCallClock(){
+ const start=callClockMono();
+ if(callClockSample&&start-callClockSample.checkedAt<CALL_CLOCK_FRESH_MS)return;
+ if(callClockPending)return callClockPending;
+ if(start<callClockRetryAt)return;
+ callClockRetryAt=start+CALL_CLOCK_RETRY_MS;
+ callClockPending=(async()=>{
+  const controller=new AbortController();
+  const limit=setTimeout(()=>controller.abort(),CALL_CLOCK_TIMEOUT_MS);
+  try{
+   const response=await fetch(new URL("/version.json",self.location.origin),{
+    method:"HEAD",cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal
+   });
+   const checkedAt=callClockMono(),server=Date.parse(response.headers.get("Date")||"");
+   if(response.ok&&Number.isFinite(server)&&checkedAt-start<=CALL_CLOCK_TIMEOUT_MS){
+    callClockSample={checkedAt,serverAt:server+(checkedAt-start)/2+500};
+   }
+  }catch{}finally{clearTimeout(limit);}
+ })();
+ try{await callClockPending;}finally{callClockPending=null;}
+}
+const sameCallDevice=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.deviceId===b.deviceId;
 self.addEventListener("push",event=>{event.waitUntil((async()=>{
  let p={};try{p=event.data?.json()||{};}catch{}
  const active=await readPushDevice();
@@ -220,7 +251,9 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
  const tokens=(p.receiptTokens&&typeof p.receiptTokens==="object")?p.receiptTokens:null;
  const data={uid:p.uid,deviceId:p.deviceId,noticeId:typeof p.noticeId==="string"?p.noticeId:"",dest,openedToken:tokens&&typeof tokens.opened==="string"?tokens.opened:""};
  if(dest.type==="call"){
-  if(Date.now()>=dest.expiresAt){
+  await syncCallClock();
+  if(!sameCallDevice(active,await readPushDevice()))return;
+  if(callClockNow()>=dest.expiresAt){
    // La invitación ya caducó cuando el push llega: llamada perdida,
    // sin botones y sin hacerla sonar como llamada viva (ERROR 003).
    await self.registration.showNotification("Llamada perdida",{body:"La llamada entrante ya terminó.",tag:"gyste-call-"+dest.callId,icon:GYSTE_NOTICE_ICON,data});
@@ -265,9 +298,13 @@ self.addEventListener("notificationclick",event=>{
   // El clic de aceptar/rechazar no puede esperar al acuse de recibo:
   // una red lenta no debe dejar caducar la llamada antes de abrirla.
   try{
-   const dest=sameDevice?data.dest:null;
-   const live=dest?.type!=="call"||(Number.isFinite(dest.expiresAt)&&dest.expiresAt>Date.now());
-   await openPushDestination(dest&&live?dest:{type:"notices"},event.action||"",sameDevice?active:null);
+   let dest=sameDevice?data.dest:null,targetDevice=sameDevice?active:null;
+   if(dest?.type==="call"){
+    await syncCallClock();
+    if(!sameCallDevice(active,await readPushDevice())){dest=null;targetDevice=null;}
+   }
+   const live=dest?.type!=="call"||(Number.isFinite(dest.expiresAt)&&dest.expiresAt>callClockNow());
+   await openPushDestination(dest&&live?dest:{type:"notices"},event.action||"",targetDevice);
   }finally{
    await openedReceipt;
   }
@@ -317,7 +354,7 @@ async function openPushDestination(dest,action,device){
    const delivery=await deliverWarmCallToWindow(existing,intent);
    if(delivery.state==="opened")return;
    const active=await readPushDevice();
-   if(delivery.state==="foreign"||intent.expiresAt<=Date.now()||!active||active.uid!==device?.uid||active.deviceId!==device?.deviceId){
+   if(delivery.state==="foreign"||intent.expiresAt<=callClockNow()||!active||active.uid!==device?.uid||active.deviceId!==device?.deviceId){
     return self.clients.openWindow(new URL("/?avisos=1",self.location.origin).href);
    }
    const url=new URL("/",self.location.origin);

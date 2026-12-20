@@ -18,8 +18,9 @@ async function reached(predicate){
  assert.fail('Timed out waiting for mocked worker');
 }
 
-function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply='opened',wait=0,activeDevice={uid,deviceId,preview:false}}={}){
- const listeners=new Map(),shown=[],posts=[],opened=[],messages=[];
+function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply='opened',wait=0,deviceSkew=0,clock=()=>({ok:false,headers:{get:()=>null}}),activeDevice={uid,deviceId,preview:false}}={}){
+ const listeners=new Map(),shown=[],posts=[],opened=[],messages=[],clockReads=[];
+ class DeviceDate extends Date{static now(){return Date.now()+deviceSkew;}}
  const origin="https://gyste.example";
  const stores=new Map([
   ['settings',new Map([['active',activeDevice]])],
@@ -52,9 +53,10 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply=
    registration:{
    showNotification:async (...args)=>{shown.push(args);},
   }},
-  indexedDB:{open:()=>request(()=>db)}, URL, AbortController, MessageChannel,
+  indexedDB:{open:()=>request(()=>db)}, URL, AbortController, MessageChannel, performance, Date:DeviceDate,
   setTimeout:shortTimeout?(fn,ms)=>setTimeout(fn,Math.min(ms,25)):setTimeout,clearTimeout,
-  fetch:async (_url,{body,signal})=>{
+  fetch:async (url,{body,signal,method,credentials,cache,redirect})=>{
+   if(method==='HEAD'){clockReads.push([String(url),credentials,cache,redirect]);return clock(signal);}
    const args=JSON.parse(body);posts.push(args);return await response(args,signal);
   },
  });
@@ -75,7 +77,7 @@ function worker(response,{shortTimeout=false,warm=false,failClient='',warmReply=
   }}}),
   retry:()=>emit('message',{data:{type:'GYSTE_FLUSH_RECEIPTS'}}),
   changeDevice(value){stores.get('settings').set('active',value);},
-  posts,shown,opened,messages,pending:stores.get('pending'),dead:stores.get('dead'),
+  posts,shown,opened,messages,clockReads,pending:stores.get('pending'),dead:stores.get('dead'),
  };
 }
 
@@ -353,3 +355,41 @@ for(const state of ['stay','navigate','detach']){
   else assert.equal(reached,undefined,'stale setup must return before accessing new chat DOM');
  });
 }
+
+const serverClock=()=>({ok:true,headers:{get:key=>key.toLowerCase()==='date'?new Date().toUTCString():null}});
+test('worker with no open tab: phone ahead 2 minutes still shows a live call and accepts it',async()=>{
+ const w=worker(()=>({status:200}),{deviceSkew:120000,clock:serverClock});
+ await w.push(first);
+ assert.equal(w.shown[0][0],'Llamada entrante');
+ assert.equal(w.shown[0][1].actions[0].action,'accept');
+ await w.click('accept');
+ assert.equal(new URL(w.opened[0]).searchParams.get('aceptar'),'1');
+ assert.deepEqual(w.clockReads,[['https://gyste.example/version.json','omit','no-store','error']]);
+});
+test('phone behind 2 minutes: server-expired push has no actions and click opens only notices',async()=>{
+ const w=worker(()=>({status:200}),{deviceSkew:-120000,clock:serverClock});
+ const expiresAt=Date.now()-10000;
+ await w.push(first,{call:{callId,from:caller,video:false,expiresAt}});
+ assert.equal(w.shown[0][0],'Llamada perdida');
+ assert.equal(w.shown[0][1].actions,undefined);
+ await w.click('accept',{expiresAt});
+ assert.equal(w.opened[0],'https://gyste.example/?avisos=1');
+});
+test('clock timeout falls back and does not read the clock for unrelated notifications',async()=>{
+ const w=worker(()=>({status:200}),{shortTimeout:true,clock:(signal)=>new Promise((_r,reject)=>signal.addEventListener('abort',()=>reject(new Error('timeout')),{once:true}))});
+ await w.push(first,{kind:'test'});
+ assert.equal(w.clockReads.length,0);
+ await w.push(second);
+ assert.equal(w.clockReads.length,1);
+ assert.equal(w.shown[1][0],'Llamada entrante');
+});
+test('switching accounts while checking the clock never exposes the previous call',async()=>{
+ const gate=delay(),w=worker(()=>({status:200}),{clock:()=>gate.promise});
+ const p=w.push(first);
+ await reached(()=>w.clockReads.length===1);
+ w.changeDevice({uid:caller,deviceId,preview:true});
+ gate.finish(serverClock());
+ await p;
+ assert.equal(w.shown.length,0);
+ assert.equal(w.posts.length,0);
+});

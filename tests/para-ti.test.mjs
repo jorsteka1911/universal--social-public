@@ -55,7 +55,7 @@ test("el módulo no escribe en la base de datos ni envía el tiempo visto",()=>{
  assert.doesNotMatch(src,/\.(insert|upsert|update|rpc|from)\s*\(|\bfetch\s*\(|sendBeacon|XMLHttpRequest|WebSocket/);
 });
 test("Mi Círculo: pestaña, preferencia y consulta solo de lectura",()=>{
- assert.match(html,/data-filter="circle"[^>]*>Mi Círculo</);
+ assert.match(html,/data-filter="circle"[^>]*>(🫂 )?Mi Círculo</);
  assert.match(html,/queryMode==="circle"\)q=q\.in\("user_id",\[\.\.\.new Set\(\[me\.id,\.\.\.gysteCircle\]\)\]\)/);
  assert.match(html,/from\("gyste_follows"\)\.select\("follower_id"\)\.eq\("followed_id",me\.id\)/);
  assert.match(html,/Tu círculo está empezando/);

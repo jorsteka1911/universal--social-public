@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Gyste — Tu universo social",
   "short_name": "Gyste",
-  "description": "Comparte, aprende y conecta con tu comunidad.",
+  "description": "Red social para todo el mundo: comparte fotos, vídeos e historias, habla con tu familia y amigos, crea El Patio familiar y da a conocer tu negocio.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",
@@ -42,7 +42,20 @@
     }
   ],
   "categories": [
-    "social"
+    "social",
+    "lifestyle",
+    "communication"
   ],
-  "prefer_related_applications": false
+  "prefer_related_applications": false,
+  "dir": "ltr",
+  "orientation": "portrait",
+  "screenshots": [
+    {
+      "src": "/screenshots/gyste-entrada-390.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Entrada a Gyste"
+    }
+  ]
 }
