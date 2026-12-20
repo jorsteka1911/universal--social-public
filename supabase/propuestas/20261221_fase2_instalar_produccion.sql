@@ -1,5 +1,21 @@
 -- Fase 2 · instalación para producción (PR 166): borrado.sql v1.1 + activar.sql = permisos originales aprobados por ChatGPT.
 -- Instalar NO borra nada. El borrado solo lo haría la función de borde gyste-purge, que NO está desplegada.
+-- Fase 2 v1.1 · Borrado definitivo de cuentas (28 días después de pedirlo). PROPUESTA: NO APLICADA.
+-- Necesita: revisión de ChatGPT + autorización específica de Jorge. No se ejecuta sola: solo la llama la función de borde
+-- «gyste-purge» (service_role) cuando el fundador pulsa «Procesar eliminaciones vencidas».
+--
+-- Qué hace con una cuenta cuyo plazo de 28 días ha vencido (modo 'delete'):
+--   1. Se niega con la cuenta del fundador, sin solicitud, con modo 'deactivate' o antes de los 28 días.
+--   2. El Patio: traspasa sus Patios al miembro activo más antiguo o los cierra (family_handover_v1).
+--   3. BORRA lo que esa persona creó: publicaciones, comentarios, reacciones, historias, encuestas y votos, mensajes
+--      que ELLA envió, negocio, productos y etiquetas, seguimientos y bloqueos, avisos, suscripciones de avisos,
+--      ajustes, presencia, guardados, denuncias que hizo, opiniones, fecha de nacimiento, perfil antiguo y copias internas.
+--   4. CONSERVA los mensajes que OTRAS personas le enviaron (la cuenta queda como «Usuario eliminado»), los espacios
+--      públicos (quedan sin dueño) y los Patios de los demás.
+--   5. No borra la fila de auth.users: después, la función de borde borra sus archivos con la API de Storage y
+--      anonimiza la cuenta con la API de administración (borrado «suave»: sin correo, sin contraseña, sin sesiones).
+--   6. Deja un registro SIN datos personales (huella con sal, etapa y número de filas).
+-- Solo borra filas con WHERE sobre la cuenta concreta. Nada de DROP, TRUNCATE ni DELETE sin WHERE.
 begin;
 
 do $$
@@ -161,6 +177,9 @@ begin
      or has_function_privilege('service_role', 'public.gyste_purge_account_v1(uuid, uuid)', 'execute')
      or has_function_privilege('service_role', 'gyste_private.purge_account_v1(uuid, uuid)', 'execute')
      or has_table_privilege('authenticated', 'gyste_private.account_purge_log', 'select') then
+    raise exception 'fase2: permisos demasiado amplios';
+  end if;
+end $$;
 grant execute on function public.gyste_purge_due_v1(), public.gyste_purge_account_v1(uuid, uuid), public.gyste_purge_is_founder_v1(uuid) to service_role;
 grant execute on function gyste_private.purge_due_v1(), gyste_private.purge_account_v1(uuid, uuid) to service_role;
 commit;
