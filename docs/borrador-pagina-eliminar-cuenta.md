@@ -11,7 +11,7 @@
 
 **Desde la aplicación** (la forma más rápida):
 1. Abre GYSTE e inicia sesión.
-2. Ve a **Más → Ajustes → Mi cuenta → Eliminar mi cuenta**.
+2. Ve a **Más → Ajustes → Eliminar mi cuenta** (ruta provisional: el botón todavía no existe en la app; se confirmará al publicarlo).
 3. Confirma. Tu perfil deja de verse para los demás en ese momento.
 
 **Sin la aplicación**: escribe a **[CORREO]** desde el correo con el que te registraste, con el asunto «Eliminar mi cuenta». Te responderemos para confirmar que eres tú.
