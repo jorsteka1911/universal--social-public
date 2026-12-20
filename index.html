@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-20-r200-reel-claro">
+<meta name="gyste-build" content="2026-12-20-r201-negocio-mapa">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -616,6 +616,7 @@ header{gap:6px;padding:8px 9px}
 .business-card .bodytext{font-size:13px;margin:10px 0 0}
 .business-card [data-business-share]{margin-top:6px}
 .business-card-focus{border-color:var(--mint);box-shadow:0 0 0 2px var(--mint)}
+.business-map-link{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;margin-top:8px;text-decoration:none;font-weight:600}
 .business-editor summary{cursor:pointer;padding:10px 0;font-weight:800;color:var(--mint)}
 /* Revisión de compatibilidad: mantener menús y pantalla completa fuera de la contención */
 #feed .post:has(.media-overlay),#feed .post:has(.post-menu[open]){content-visibility:visible;contain-intrinsic-size:none}
@@ -5886,7 +5887,8 @@ const BUSINESS_CATEGORIES={artesania:"Artesanía",comercio:"Comercio",servicios:
 const BUSINESS_ICONS={artesania:"🧶",comercio:"🏪",servicios:"🛠",educacion:"📚",arte:"🎨",deporte:"🏅",otro:"✦"};
 const businessSearchKey=v=>String(v??"").normalize("NFD").replace(/\p{M}/gu,"").toLocaleLowerCase("es").trim();
 function filterBusinessEntries(entries,term,category){const words=businessSearchKey(term).split(/\s+/).filter(Boolean);return entries.filter(x=>{const haystack=businessSearchKey([x.name,x.city,BUSINESS_CATEGORIES[x.category],x.description].join(" "));return (category==="all"||x.category===category)&&words.every(w=>haystack.includes(w));});}
-function businessCardHTML(x){return `<article class="business-card" data-business-id="${esc(x.id)}"><div class="business-card-head"><span class="business-card-icon" aria-hidden="true">${BUSINESS_ICONS[x.category]||"✦"}</span><div><h3>${esc(x.name)}</h3><small class="muted">${esc(BUSINESS_CATEGORIES[x.category]||"Otros")} · ${esc(x.city||"Sin ciudad indicada")}</small></div></div><p class="bodytext">${esc(x.description||"")}</p><button type="button" class="secondary full gyste-catalog-open" data-business-catalog="${esc(x.id)}" aria-expanded="false">🛍 Ver catálogo</button><button type="button" class="secondary full" data-business-share="${esc(x.id)}">📤 Compartir este negocio</button><div class="gyste-catalog-box" hidden></div></article>`;}
+function businessMapUrl(x){const city=String(x?.city||"").trim();if(!city)return "";const q=[String(x?.name||"").trim(),city].filter(Boolean).join(", ").slice(0,160);return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q);}
+function businessCardHTML(x){return `<article class="business-card" data-business-id="${esc(x.id)}"><div class="business-card-head"><span class="business-card-icon" aria-hidden="true">${BUSINESS_ICONS[x.category]||"✦"}</span><div><h3>${esc(x.name)}</h3><small class="muted">${esc(BUSINESS_CATEGORIES[x.category]||"Otros")} · ${esc(x.city||"Sin ciudad indicada")}</small></div></div><p class="bodytext">${esc(x.description||"")}</p><button type="button" class="secondary full gyste-catalog-open" data-business-catalog="${esc(x.id)}" aria-expanded="false">🛍 Ver catálogo</button><button type="button" class="secondary full" data-business-share="${esc(x.id)}">📤 Compartir este negocio</button>${businessMapUrl(x)?`<a class="secondary full business-map-link" href="${esc(businessMapUrl(x))}" target="_blank" rel="noopener noreferrer">📍 Ver la zona en el mapa</a>`:""}<div class="gyste-catalog-box" hidden></div></article>`;}
 let businessEpoch=0;
 async function businessView(){
  const uid=me?.id,epoch=++businessEpoch;if(!uid)return;const valid=()=>tab==="business"&&me?.id===uid&&epoch===businessEpoch;
