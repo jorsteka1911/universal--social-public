@@ -1,6 +1,6 @@
 # BORRADOR · Página «Eliminar tu cuenta de GYSTE» (para Google Play)
 
-> Estado: **BORRADOR, NO PUBLICADO.** Se convertirá en `eliminar-cuenta.html` cuando Jorge:
+> Estado: **PUBLICADO** como `eliminar-cuenta.html` (r205, 20/12/2026). Este archivo queda como historial.
 > 1. autorice publicar la opción «Eliminar mi cuenta» para usuarios reales, y
 > 2. ~~correo de contacto~~ ✅ gyste.soporte@gmail.com (creado por Jorge el 20/12/2026).
 > Antes de publicarla hay que probar el borrado completo con una cuenta ficticia (función `gyste-purge`, no desplegada).
