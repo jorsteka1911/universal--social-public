@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-20-r202-beta-abierta">
+<meta name="gyste-build" content="2026-12-20-r203-mundo">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -616,6 +616,7 @@ header{gap:6px;padding:8px 9px}
 .business-card .bodytext{font-size:13px;margin:10px 0 0}
 .business-card [data-business-share]{margin-top:6px}
 .business-card-focus{border-color:var(--mint);box-shadow:0 0 0 2px var(--mint)}
+.gyste-world-lang{margin:6px 0 12px;font-size:14px}.gyste-world-lang>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:4px;color:var(--mint);font-weight:600}.gyste-world-lang ul{margin:6px 0 0;padding-left:18px;display:grid;gap:8px}.gyste-world-lang li{overflow-wrap:anywhere;line-height:1.5}
 .gyste-beta-open{font-size:14px;margin:4px 0 10px;line-height:1.5}.gyste-beta-badge{display:inline-block;background:var(--mint);color:#06202a;font-weight:800;font-size:12px;letter-spacing:.04em;border-radius:20px;padding:2px 10px;margin-right:4px}
 .business-map-link{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;margin-top:8px;text-decoration:none;font-weight:600}
 .business-editor summary{cursor:pointer;padding:10px 0;font-weight:800;color:var(--mint)}
@@ -2178,7 +2179,17 @@ app.innerHTML=`
 <section class="auth">
 <h1>Gyste</h1>
 <p class="gyste-beta-open"><span class="gyste-beta-badge">BETA ABIERTA</span> Regístrate gratis. Estamos en beta: algunas funciones pueden cambiar y tus ideas nos ayudan a mejorar.</p>
-<p class="muted">Tu universo social: comparte, descubre y conecta.</p><p><a href="/presentacion.html">Conoce Gyste · presentación del piloto</a></p><p class="muted" style="font-size:13px">GYSTE · Proyecto fundado por <strong>JORSTEKA</strong></p><p><a href="/proyectos.html" target="_blank" rel="noopener noreferrer">Conoce nuestras aplicaciones y proyectos ↗</a></p><p><a href="/negocios.html" target="_blank" rel="noopener noreferrer">Conoce Gyste para negocios ↗</a></p>
+<p class="muted">Tu universo social: comparte, descubre y conecta.</p>
+<details class="gyste-world-lang"><summary>🌍 English · Français · Português · العربية · 中文 · हिन्दी · Kiswahili</summary><ul>
+<li lang="en">Gyste is open to everyone, everywhere. To read it in your language, open your browser menu (⋮) and tap «Translate».</li>
+<li lang="fr">Gyste est ouvert à tous, partout. Pour le lire dans votre langue, ouvrez le menu du navigateur (⋮) et touchez «Traduire».</li>
+<li lang="pt">O Gyste é aberto a todos, em qualquer lugar. Para ler no seu idioma, abra o menu do navegador (⋮) e toque em «Traduzir».</li>
+<li lang="ar" dir="rtl">‏Gyste مفتوح للجميع في كل مكان. لقراءته بلغتك، افتح قائمة المتصفح (⋮) واضغط «ترجمة».</li>
+<li lang="zh">Gyste 向全世界所有人开放。要用你的语言阅读，请打开浏览器菜单（⋮）并点按“翻译”。</li>
+<li lang="hi">Gyste हर जगह, सभी के लिए खुला है। अपनी भाषा में पढ़ने के लिए ब्राउज़र मेनू (⋮) खोलें और «अनुवाद करें» दबाएँ।</li>
+<li lang="sw">Gyste iko wazi kwa kila mtu, kila mahali. Ili kuisoma kwa lugha yako, fungua menyu ya kivinjari (⋮) na ubonyeze «Tafsiri».</li>
+</ul></details>
+<p><a href="/presentacion.html">Conoce Gyste · presentación del piloto</a></p><p class="muted" style="font-size:13px">GYSTE · Proyecto fundado por <strong>JORSTEKA</strong></p><p><a href="/proyectos.html" target="_blank" rel="noopener noreferrer">Conoce nuestras aplicaciones y proyectos ↗</a></p><p><a href="/negocios.html" target="_blank" rel="noopener noreferrer">Conoce Gyste para negocios ↗</a></p>
 <div id="notice" class="notice ${noticeError?"error":""}">${esc(notice)}</div>
 <div id="gyste-patio-invite"></div>
 <form id="login-form" novalidate>
