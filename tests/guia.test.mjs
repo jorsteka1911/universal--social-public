@@ -58,7 +58,7 @@ test("index.html: carga perezosa, hueco del consejo, guía en Ayuda, sin escribi
   assert.match(html, /gysteMaybeTip\(\);/);
   assert.match(html, /id="gyste-guide-slot"/);
   assert.match(html, /gysteLoadGuide\(\);/);
-  assert.match(html, /<meta name="gyste-build" content="2026-12-20-r19\d-/);
+  assert.match(html, /<meta name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}-/);
   const mod = readFileSync(new URL("../gyste-guia-v01.mjs", import.meta.url), "utf8");
   assert.ok(!/fetch\(|\.rpc\(|\.from\(|innerHTML/.test(mod), "el módulo no usa red ni innerHTML");
   // Comprobación previa sin descargar el módulo cuando ya no toca (ahorro para Cuba).

@@ -218,15 +218,15 @@ export function openReelEditor({onDone,saver=false,doc=document,preset=null}={})
 <div class="gre-chips" role="group" aria-label="Plantilla">${Object.entries(TEMPLATES).map(([k,t])=>`<button type="button" data-gre-template="${k}" aria-pressed="${k==="calistenia"}">${t.emoji} ${t.label}</button>`).join("")}</div>
 <div class="gre-row"><button type="button" class="gre-sec" data-gre-photo>📷 Elegir foto</button><button type="button" class="gre-sec" data-gre-nophoto hidden>Quitar foto</button><label data-gre-zoomwrap hidden>Zoom <input type="range" min="1" max="3" step="0.05" value="1" data-gre-zoom aria-label="Zoom de la foto"></label><input type="file" accept="image/*" hidden data-gre-file></div>
 <p class="gre-note" data-gre-draghint hidden>Arrastra la foto con el dedo para que no se corte ninguna cara.</p>
-<label>Tu texto (se convierte en subtítulos)<textarea data-gre-text maxlength="2400" placeholder="Ej.: Hoy completé 20 dominadas. Constancia cada día."></textarea></label>
+<label>Tu texto (aparece escrito como subtítulos; no crea imágenes: pon tu foto con «Elegir foto»)<textarea data-gre-text maxlength="2400" placeholder="Ej.: Hoy completé 20 dominadas. Constancia cada día."></textarea></label>
 <div class="gre-row" style="justify-content:space-between"><span class="gre-count" data-gre-count>0 / ${MAX_CHARS}</span><span class="gre-note" data-gre-dur></span></div>
 <div class="gre-row"><label><input type="checkbox" data-gre-music checked> 🎵 Música GYSTE</label><button type="button" class="gre-sec" data-gre-speak hidden>🔊 Escuchar texto</button></div>
 <p class="gre-note" data-gre-speaknote hidden>La voz solo se oye aquí; no se guarda dentro del vídeo.</p>
 <div class="gre-progress" hidden><i></i></div>
 <p class="gre-status" role="status" aria-live="polite"></p>
 <button type="button" class="gre-main" data-gre-make>🎬 Crear vídeo</button>
-<div class="gre-row" data-gre-result hidden><button type="button" class="gre-main" data-gre-use style="flex:1">Usar en publicación</button><button type="button" class="gre-sec" data-gre-back>Volver a editar</button></div>
-<p class="gre-note">Se crea en tu teléfono. Nada se publica hasta que pulses «Compartir Reel».</p>
+<div class="gre-row" data-gre-result hidden><button type="button" class="gre-main" data-gre-use style="flex:1">Siguiente: publicar mi reel ➜</button><button type="button" class="gre-sec" data-gre-back>Volver a editar</button></div>
+<p class="gre-note">Se crea en tu teléfono. Para publicarlo: pulsa «Siguiente: publicar mi reel» y después «Compartir Reel».</p>
 </form>`;
  doc.body.append(dlg);
  const $=s=>dlg.querySelector(s),canvas=$("canvas"),ctx=canvas.getContext("2d"),video=$("video"),text=$("[data-gre-text]"),status=$(".gre-status"),bar=$(".gre-progress"),make=$("[data-gre-make]");
@@ -276,7 +276,7 @@ export function openReelEditor({onDone,saver=false,doc=document,preset=null}={})
    const file=await recordReel({canvas,duration:plan.duration,music:$("[data-gre-music]").checked,template,saver,signal:st.ctrl.signal,
     render:t=>drawFrame(ctx,{img,focus,template,plan,t,badge}),onProgress:p=>{bar.firstElementChild.style.width=Math.round(p*100)+"%";}});
    if(st.closed)return;
-   st.file=file;st.url=URL.createObjectURL(file);video.src=st.url;showResult(true);video.scrollIntoView?.({block:"nearest"});say("¡Listo! Revisa tu reel ("+(file.size/1048576).toFixed(1)+" MB).");
+   st.file=file;st.url=URL.createObjectURL(file);video.src=st.url;showResult(true);video.scrollIntoView?.({block:"nearest"});say("¡Reel creado ("+(file.size/1048576).toFixed(1)+" MB)! Revísalo y pulsa «Siguiente: publicar mi reel».");$("[data-gre-use]")?.scrollIntoView?.({block:"nearest"});
   }catch(e){if(!st.closed&&e?.name!=="AbortError")say(e?.message||"No se pudo crear el vídeo.",true);}
   finally{st.busy=false;st.ctrl=null;if(!st.closed){make.disabled=!canRecord();bar.hidden=true;text.readOnly=false;dlg.querySelectorAll("[data-gre-template],[data-gre-photo],[data-gre-nophoto],[data-gre-music]").forEach(x=>x.disabled=false);if(!st.file){st.t0=performance.now();preview();}}}
  };

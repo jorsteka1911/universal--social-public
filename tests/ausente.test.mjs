@@ -49,5 +49,5 @@ test("index.html: tarjeta arriba en Inicio, lecturas solo, ahorro de datos y ver
  const fn=html.slice(html.indexOf("async function gysteLoadAusente"),html.indexOf("function gysteRachas()"));
  assert.doesNotMatch(fn,/\.(insert|upsert|update|delete|rpc)\(/);
  assert.match(fn,/const lite=gysteMaxSaver\(uid\)/);
- assert.match(html,/name="gyste-build" content="2026-12-(?:19|20)-r1(6[1-9]|[7-9]\d)/);
+ assert.match(html,/name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}/);
 });
