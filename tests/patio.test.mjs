@@ -132,3 +132,15 @@ test("v4: la pantalla — crear sin seguimientos marcados y fallos de unirse com
   assert.ok(!/gp-create-follow" : null, checked: true/.test(src), "crear: casilla sin marcar");
   assert.match(src, /data && data\.ok === false/, "unirse: lee {ok:false}");
 });
+
+test("v5: invitación de dueña desactivada y lectura con cuenta desactivada", () => {
+  const i = sql.indexOf("create function public.gyste_family_join("); const join = sql.slice(i, sql.indexOf("end $$;", i));
+  assert.match(join, /or not gyste_private\.account_visible_v1\(g\.owner_id\) then\s+return jsonb_build_object\('ok', false, 'error', 'GYSTE_FAMILIA_NO_EXISTE'\)/, "[v5-F]");
+  assert.match(sql, /create policy gyste_family_posts_guard on public\.posts as restrictive for select to authenticated\s+using \(gyste_private\.family_post_ok_v1\(id, user_id\)\)/, "[v5-G] regla restrictiva");
+  const f = sql.slice(sql.indexOf("create function gyste_private.family_post_ok_v1"), sql.indexOf("$$;", sql.indexOf("create function gyste_private.family_post_ok_v1")));
+  assert.match(f, /security definer/); assert.match(f, /account_visible_v1\(auth\.uid\(\)\)/); assert.match(f, /g\.closed_at is null/);
+  assert.match(sql, /grant execute on function gyste_private\.family_post_ok_v1\(uuid, uuid\) to authenticated/);
+  const down = readFileSync(new URL("../supabase/propuestas/20261220_grupo_familiar.down.sql", import.meta.url), "utf8");
+  assert.ok(!/revoke[^;]*family_post_ok_v1/.test(down), "el apagado NO quita el permiso de la regla de posts");
+  assert.match(down, /not has_function_privilege\('authenticated', 'gyste_private\.family_post_ok_v1\(uuid, uuid\)', 'execute'\)/);
+});

@@ -1,10 +1,10 @@
--- r183 v4 · «El Patio»: escenario con cuentas FICTICIAS dentro de un bloque que se DESHACE (RAISE EXCEPTION final).
+-- r183 v5 · «El Patio»: escenario con cuentas FICTICIAS dentro de un bloque que se DESHACE (RAISE EXCEPTION final).
 -- Cada corrección de ChatGPT tiene su prueba negativa (marcada [C1]…[C10]). «RECHAZADO» = lo esperado.
 -- Se puede ejecutar en la base aislada (tras r183-preparar-base-aislada.sql) o en producción (todo se deshace).
 do $do$
 declare
   a uuid := gen_random_uuid(); b uuid := gen_random_uuid(); c uuid := gen_random_uuid(); x uuid := gen_random_uuid();
-  bl uuid := gen_random_uuid(); d uuid := gen_random_uuid(); e uuid := gen_random_uuid();
+  bl uuid := gen_random_uuid(); d uuid := gen_random_uuid(); e uuid := gen_random_uuid(); kk uuid := gen_random_uuid();
   r text := ''; v text; n bigint; j jsonb; g uuid; g2 uuid; code text; code2 text; pid uuid; pid2 uuid;
 begin
   insert into auth.users(id, email, aud, role, created_at, updated_at)
@@ -250,5 +250,51 @@ begin
   execute 'select gyste_private.family_handover_v1($1)::text' using a into v; r := r || E'\nV4C5 [v4-C] traspaso automático sin sucesor (esperado closed 1) → ' || v;
   begin delete from auth.users where id = a; r := r || E'\nV4C6 [v4-C] tras el traspaso automático, la cuenta de A ya no queda bloqueada por sus Patios → PERMITIDO';
   exception when others then r := r || E'\nV4C6 cuenta de A → BLOQUEADA (' || sqlerrm || ')'; end;
-  raise exception 'PRUEBA R183 v4 (todo se deshace):%', r;
+
+  -- ===== v5 =====
+  insert into auth.users(id, email, aud, role, created_at, updated_at) values (kk, 'r183-k@gyste.invalid', 'authenticated', 'authenticated', now(), now());
+  -- [v5-F] Invitación de una dueña con la cuenta desactivada: no se puede entrar.
+  perform set_config('request.jwt.claims', json_build_object('sub',e,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_create(''Patio de E'')' into j; g2 := (j->>'id')::uuid; code2 := j->>'code';
+  execute 'reset role';
+  insert into public.gyste_account_deletion_requests(user_id, mode) values (e, 'deactivate');
+  delete from gyste_private.family_rate where key = 'j:' || kk;
+  perform set_config('request.jwt.claims', json_build_object('sub',kk,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_join($1)::text' using code2 into v; r := r || E'\nV5F1 [v5-F] unirse con la invitación de una dueña DESACTIVADA (esperado ok false NO_EXISTE) → ' || v;
+  execute 'select coalesce(public.gyste_family_preview($1)::text,''null'')' using code2 into v; r := r || E'\nV5F2 la vista previa tampoco la muestra (esperado null) → ' || v;
+  execute 'reset role';
+  select count(*) into n from public.gyste_family_members where group_id = g2 and user_id = kk; r := r || E'\nV5F3 K no quedó dentro (esperado 0) → ' || n;
+  delete from public.gyste_account_deletion_requests where user_id = e;   -- (prueba que se deshace) E reactiva
+  perform set_config('request.jwt.claims', json_build_object('sub',kk,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select (public.gyste_family_join($1))->>''ok''' using code2 into v; r := r || E'\nV5F4 con la dueña reactivada sí se puede (esperado true) → ' || v;
+  execute 'reset role';
+  -- [v5-G] Publicación del Patio: una cuenta desactivada con sesión antigua no la lee por NINGÚN camino.
+  perform set_config('request.jwt.claims', json_build_object('sub',e,'role','authenticated')::text, true); execute 'set local role authenticated';
+  pid2 := gen_random_uuid();
+  execute 'select public.gyste_family_publish($1, jsonb_build_object(''id'',$2,''user_id'',$3,''content'',''R183 v5'',''audience'',''selected''))' using g2, pid2, e;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub',kk,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select count(*) from public.posts where id = $1' using pid2 into n; r := r || E'\nV5G1 K activa lee la publicación del Patio (esperado 1) → ' || n;
+  execute 'reset role';
+  insert into public.gyste_account_deletion_requests(user_id, mode) values (kk, 'deactivate');
+  perform set_config('request.jwt.claims', json_build_object('sub',kk,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select count(*) from public.posts where id = $1' using pid2 into n; r := r || E'\nV5G2 [v5-G] K DESACTIVADA, por id directo (esperado 0) → ' || n;
+  execute 'select count(*) from public.posts where user_id = $1' using e into n; r := r || E'\nV5G3 [v5-G] K DESACTIVADA, en el perfil de E (esperado 0 del Patio) → ' || n;
+  execute 'select count(*) from public.posts where content like ''R183 v5%''' into n; r := r || E'\nV5G4 [v5-G] K DESACTIVADA, buscando por texto (esperado 0) → ' || n;
+  execute 'reset role';
+  delete from public.gyste_account_deletion_requests where user_id = kk;
+  insert into public.gyste_account_deletion_requests(user_id, mode) values (e, 'deactivate');
+  perform set_config('request.jwt.claims', json_build_object('sub',e,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select count(*) from public.posts where id = $1' using pid2 into n; r := r || E'\nV5G5 [v5-G] la AUTORA desactivada con sesión antigua (esperado 0) → ' || n;
+  execute 'reset role';
+  delete from public.gyste_account_deletion_requests where user_id = e;
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select count(*) from public.posts where id = $1' using pid2 into n; r := r || E'\nV5G6 X, que no es del Patio (esperado 0) → ' || n;
+  execute 'reset role';
+  -- Las publicaciones normales NO cambian: una pública de X la sigue viendo K activa.
+  insert into public.posts(id, user_id, content, audience) values (gen_random_uuid(), x, 'R183 v5 pública', 'public') returning id into pid;
+  perform set_config('request.jwt.claims', json_build_object('sub',kk,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select count(*) from public.posts where id = $1' using pid into n; r := r || E'\nV5G7 publicación pública normal, sin cambios (esperado 1) → ' || n;
+  execute 'reset role';
+  raise exception 'PRUEBA R183 v5 (todo se deshace):%', r;
 end $do$;

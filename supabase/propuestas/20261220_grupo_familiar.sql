@@ -1,4 +1,4 @@
--- r183 v4 · «El Patio»: grupo familiar con un solo enlace. Para cualquier familia del mundo.
+-- r183 v5 · «El Patio»: grupo familiar con un solo enlace. Para cualquier familia del mundo.
 -- Solo añade cosas nuevas. Ninguna orden que elimine tablas, las vacíe o borre filas.
 -- Salir, expulsar o cerrar solo MARCA filas (left_at, closed_at).
 --
@@ -32,6 +32,13 @@
 --     bloquea la futura eliminación. family_handover_v1 cierra los Patios sin sucesor.
 --  D. Seguimientos mutuos DESACTIVADOS por defecto también al crear (p_follow default false), igual que al unirse.
 --  E. Traspasar respeta el límite de 3 Patios propios de quien recibe, con su candado de persona.
+--
+-- Cambios de v5 (revisión de ChatGPT sobre v4):
+--  F. No se puede entrar con una invitación cuya dueña tiene la cuenta desactivada o pendiente de eliminación
+--     (unirse responde {ok:false, error:'GYSTE_FAMILIA_NO_EXISTE'}, igual que la vista previa, que ya no la mostraba).
+--  G. Las publicaciones del Patio solo se leen con la cuenta ACTIVA, también fuera de El Patio (inicio, perfil,
+--     enlace directo, consultas a mano con una sesión antigua): regla RESTRICTIVA nueva en public.posts que usa
+--     gyste_private.family_post_ok_v1. Solo la autora o un miembro activo del Patio abierto, con la cuenta activa.
 begin;
 
 do $$
@@ -207,6 +214,20 @@ begin
   return jsonb_build_object('transferred', v_moved, 'closed', v_closed);
 end $$;
 
+-- v5: ¿puede quien llama leer esta publicación? Las que no son del Patio: sí (deciden las demás reglas).
+-- Las del Patio: solo la autora o un miembro activo del Patio abierto, y siempre con la cuenta activa.
+-- SECURITY DEFINER para que el resultado no dependa de lo que la persona pueda leer de las tablas del Patio.
+create function gyste_private.family_post_ok_v1(p_post uuid, p_author uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select not exists (select 1 from public.gyste_family_posts fp where fp.post_id = p_post)
+      or (auth.uid() is not null and gyste_private.account_visible_v1(auth.uid()) and (
+            p_author = auth.uid()
+            or exists (select 1 from public.gyste_family_posts fp
+                       join public.gyste_family_members m on m.group_id = fp.group_id and m.user_id = auth.uid() and m.left_at is null
+                       join public.gyste_family_groups g on g.id = fp.group_id and g.closed_at is null
+                       where fp.post_id = p_post)));
+$$;
+
 -- 3. Funciones públicas.
 -- Crear un Patio.
 create function public.gyste_family_create(p_name text, p_emoji text default '🏡', p_kind text default 'familia', p_follow boolean default false)
@@ -294,7 +315,7 @@ begin
   select * into g from public.gyste_family_groups
    where invite_code = lower(btrim(coalesce(p_code, ''))) and closed_at is null
    for update;
-  if not found or not g.invites_open or g.invite_expires_at <= now() then
+  if not found or not g.invites_open or g.invite_expires_at <= now() or not gyste_private.account_visible_v1(g.owner_id) then
     return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_NO_EXISTE');
   end if;
   select * into v_prev from public.gyste_family_members where group_id = g.id and user_id = v_uid;
@@ -463,12 +484,18 @@ create policy gyste_family_members_read on public.gyste_family_members for selec
 create policy gyste_family_posts_read on public.gyste_family_posts for select to authenticated
   using (gyste_private.family_member_v1(group_id));
 
+-- v5: regla RESTRICTIVA (se suma a todas las demás; no abre nada, solo cierra) para leer publicaciones del Patio.
+create policy gyste_family_posts_guard on public.posts as restrictive for select to authenticated
+  using (gyste_private.family_post_ok_v1(id, user_id));
+
 -- 5. Permisos de las funciones: primero se quitan a todos y luego se dan solo los necesarios.
 revoke all on function gyste_private.family_guard_v1(), gyste_private.family_rate_v1(text, int, interval),
   gyste_private.family_code_v1(), gyste_private.family_link_v1(uuid, uuid), gyste_private.family_audience_v1(uuid, uuid, boolean),
   gyste_private.family_handover_v1(uuid) from public, anon, authenticated;
 revoke all on function gyste_private.family_member_v1(uuid) from public, anon;
 grant execute on function gyste_private.family_member_v1(uuid) to authenticated;
+revoke all on function gyste_private.family_post_ok_v1(uuid, uuid) from public, anon;
+grant execute on function gyste_private.family_post_ok_v1(uuid, uuid) to authenticated;   -- la usa la regla de posts
 revoke all on function public.gyste_family_create(text, text, text, boolean), public.gyste_family_join(text, boolean),
   public.gyste_family_set_follow(uuid, boolean), public.gyste_family_publish(uuid, jsonb), public.gyste_family_leave(uuid),
   public.gyste_family_transfer(uuid, uuid), public.gyste_family_new_code(uuid, int), public.gyste_family_invites_off(uuid),

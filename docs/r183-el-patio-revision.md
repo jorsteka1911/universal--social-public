@@ -165,3 +165,15 @@ entera se deshace y ese intento no queda contado; PostgreSQL no tiene transaccio
 adicionales. Los fallos previstos (enlace no válido, caducado o apagado; expulsado; bloqueo; lleno; límite) sí cuentan.
 
 Estado: **NO aplicado en producción.** Fase 2 apagada. Sin gastos.
+
+## v5 — dos ajustes de la revisión de ChatGPT sobre v4
+
+| Punto | Cambio | Prueba (base aislada) |
+|---|---|---|
+| F. Invitación de una dueña desactivada | `gyste_family_join` responde `{ok:false, error:'GYSTE_FAMILIA_NO_EXISTE'}` si la dueña no tiene la cuenta activa (la vista previa ya devolvía null) | V5F1–V5F4: rechazado, no queda dentro; al reactivarse la dueña, sí se puede |
+| G. Lectura con cuenta desactivada y sesión antigua, también fuera de El Patio | Regla RESTRICTIVA nueva `gyste_family_posts_guard` en `public.posts` con `gyste_private.family_post_ok_v1` (SECURITY DEFINER): una publicación del Patio solo la leen la autora o un miembro activo del Patio abierto, siempre con la cuenta activa | Antes de v5 se reprodujo el fallo (la cuenta desactivada leía 1). V5G1–V5G7: por id, por perfil y por texto → 0; autora desactivada → 0; persona ajena → 0; publicación pública normal → sin cambios |
+
+- Apagado (`.down.sql`): conserva el permiso de `family_post_ok_v1`. Si se quitara, fallarían todas las consultas de publicaciones. Comprobado: tras apagar, las publicaciones se leen y unirse queda denegado.
+- Concurrencia: todas las pruebas C6 y v4 siguen pasando.
+
+Nota para revisión: fuera de El Patio, las publicaciones con audiencia «selected» normales dependen de las reglas r181 ya existentes. Esta v5 no las cambia.
