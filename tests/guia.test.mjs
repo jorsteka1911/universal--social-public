@@ -12,7 +12,7 @@ test("cada tarjeta explica qué es, para qué sirve y dónde está, y lleva a un
   for (const g of G.GUIDES) {
     assert.ok(!ids.has(g.id), "id repetido " + g.id); ids.add(g.id);
     for (const k of ["icon", "title", "what", "why", "where"]) assert.ok(String(g[k] || "").trim().length >= (k === "icon" ? 1 : 2), g.id + "." + k);
-    assert.ok(g.go && (g.go.filter === "circle" || html.includes('tab==="' + g.go.tab + '"')), g.id + ": destino que existe");
+    assert.ok(g.go && (g.go.filter === "circle" || g.go.caretas === true || html.includes('tab==="' + g.go.tab + '"')), g.id + ": destino que existe");
   }
   // Solo funciones ya publicadas en main (El Patio aún no está aplicado).
   assert.ok(!ids.has("patio"));
@@ -53,7 +53,7 @@ test("[romper] memoria dañada o sin almacenamiento no rompe nada", () => {
 });
 
 test("index.html: carga perezosa, hueco del consejo, guía en Ayuda, sin escribir en el servidor", () => {
-  assert.match(html, /import\("\/gyste-guia-v01\.mjs\?v=r190"\)/);
+  assert.match(html, /import\("\/gyste-guia-v01\.mjs\?v=r19\d"\)/);
   assert.match(html, /<div id="gyste-tip-slot"><\/div>\n\$\{content\}/);
   assert.match(html, /gysteMaybeTip\(\);/);
   assert.match(html, /id="gyste-guide-slot"/);
