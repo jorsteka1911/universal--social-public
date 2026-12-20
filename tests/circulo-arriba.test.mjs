@@ -7,3 +7,8 @@ test("r188: las pestañas Para ti · Mi Círculo · Siguiendo van arriba del tod
  const feed=html.slice(html.indexOf('${!sharedPostId&&!activeSpace?filtersHTML():""}'),html.indexOf("${!contentFirst?composerHTML"));
  assert.equal((feed.match(/filtersHTML\(\)/g)||[]).length,1,"una sola fila de pestañas, sin duplicar");
 });
+test("r189: botón de elegir archivo con el estilo de GYSTE en toda la app", ()=>{
+ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+ assert.match(html,/input\[type=file\]::file-selector-button\{[^}]*border:1\.5px solid var\(--mint\)[^}]*min-height:44px/);
+ assert.match(html,/>🫂 Mi Círculo</);
+});
