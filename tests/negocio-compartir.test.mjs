@@ -32,3 +32,15 @@ test("r198: index.html usa el módulo nuevo y limpia ?negocio=", () => {
   assert.match(html, /searchParams\.delete\("negocio"\)/);
   assert.match(html, /data-business-share=/);
 });
+test("r201: «Ver la zona en el mapa» solo con ciudad y con texto codificado", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const src = html.match(/function businessMapUrl\(x\)\{[^\n]*\}/)[0];
+  const businessMapUrl = new Function(src + ";return businessMapUrl;")();
+  assert.equal(businessMapUrl({ name: "Dulces", city: "La Habana" }), "https://www.google.com/maps/search/?api=1&query=Dulces%2C%20La%20Habana");
+  assert.equal(businessMapUrl({ name: "Sin ciudad", city: "  " }), "");
+  assert.equal(businessMapUrl(null), "");
+  const evil = businessMapUrl({ name: '"><script>x</script>&a=1', city: "Vigo" });
+  assert.ok(evil.startsWith("https://www.google.com/maps/search/?api=1&query=") && !/[<>"&]/.test(evil.slice(48)));
+  assert.ok(businessMapUrl({ name: "x".repeat(500), city: "Vigo" }).length < 260);
+  assert.match(html, /rel="noopener noreferrer">📍 Ver la zona en el mapa/);
+});

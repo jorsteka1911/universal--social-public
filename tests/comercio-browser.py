@@ -210,6 +210,10 @@ def check(b,width):
  page.evaluate('Object.defineProperty(navigator,"share",{configurable:true,value:undefined});Object.defineProperty(navigator,"clipboard",{configurable:true,value:undefined});window.__opened=[];window.open=u=>{window.__opened.push(u);return null;}')
  sb.dblclick();page.wait_for_function('window.__opened.length>=1',timeout=5000);page.wait_for_timeout(400)
  op=[u for u in page.evaluate('window.__opened') if str(u).startswith('https:')];assert len(op)==1 and op[0].startswith('https://wa.me/?text=') and BZ_SEC in op[0],op
+ # 6c · r201 map link: only city + name, opens a new tab, no write
+ ml=page.locator(f'[data-business-id="{BZ_SEC}"] .business-map-link')
+ assert ml.count()==1 and ml.get_attribute('href')=='https://www.google.com/maps/search/?api=1&query=Dulces%20Seguido%2C%20La%20Habana',ml.get_attribute('href')
+ assert ml.get_attribute('target')=='_blank' and 'noopener' in ml.get_attribute('rel') and ml.bounding_box()['height']>=40
  # 7 · nothing else written, no errors, no sideways scroll
  tables={x[0] for x in page.evaluate('qa.writes')}
  assert tables<= {'gyste_products','gyste_post_tags'},tables

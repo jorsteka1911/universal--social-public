@@ -6,3 +6,16 @@
   Inicio, Mi Círculo, El Patio, Mensajes, Explorar y Guía.
 - Textos de la ficha: `docs/campana-gyste.md`. Pasos con PWABuilder: `docs/r164-guias.md` §3.
 - Pendiente y NO autorizado: la cuota de 25 USD de la cuenta de desarrollador de Google Play.
+
+## Lista de lo que pide Google Play antes de publicar (r201)
+
+| Requisito | Estado |
+|---|---|
+| Icono 512×512, gráfico 1024×500, capturas | ✅ en esta carpeta |
+| Textos de la ficha (nombre, descripción corta y larga) | ✅ `docs/campana-gyste.md` |
+| Manifiesto de la app (nombre, iconos, orientación, categorías) | ✅ `gyste.webmanifest` (r197) |
+| Enlace a la política de privacidad | ⚠️ `privacidad.html` existe, pero es la versión beta: faltan el responsable y el contacto de privacidad |
+| **Enlace web para pedir la eliminación de la cuenta** (Google lo exige a las apps con registro) | ❌ Pendiente. La Fase 2 ya está instalada en la base de datos, pero el botón «Eliminar mi cuenta» todavía no se ha publicado (necesita autorización) y falta un canal de contacto |
+| Formulario «Seguridad de los datos» en la consola de Google Play | ❌ Se rellena en la consola, después de pagar la cuenta |
+| Cuenta de desarrollador de Google Play (25 USD, pago único) | ⛔ NO autorizado. No se paga nada sin permiso de Jorge |
+| Paquete Android (.aab) con PWABuilder y archivo `/.well-known/assetlinks.json` | ❌ Se genera con PWABuilder después de crear la cuenta: el archivo necesita la huella de la clave de firma que da PWABuilder |
