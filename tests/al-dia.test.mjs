@@ -10,7 +10,7 @@ const at = (iso) => new Date(iso);
 
 test("aparece solo al final de Mi Círculo y sin más páginas", () => {
   assert.match(html, /general&&homeFilter==="circle"&&!hasNext&&communityCards\.length\?gysteAlDiaHTML\(data,page\)/);
-  assert.match(html, /name="gyste-build" content="2026-12-20-r184-al-dia"/);
+  assert.match(html, /name="gyste-build" content="2026-12-[0-9]{2}-r1(8[4-9]|9[0-9])-[a-z-]+"/);
 });
 
 test("cuenta los días que cubre lo que has visto", () => {
