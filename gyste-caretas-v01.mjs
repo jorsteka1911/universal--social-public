@@ -1,4 +1,4 @@
-// GYSTE · Caretas GYSTE (r194), paso 1: eliges una foto y le pones caretas dibujadas por GYSTE con el dedo
+// GYSTE · Caretas GYSTE (r194 paso 1, r195 paso 2 con la cara detectada sola): eliges una foto y le pones caretas dibujadas por GYSTE con el dedo
 // (arrastrar, agrandar con dos dedos, girar). Todo ocurre dentro del teléfono: la foto no se envía a ningún sitio
 // hasta que tú decides compartirla o publicarla. Sin red, sin «cerebros» descargables, sin base de datos.
 export const MAX_SIDE = 1600, MAX_STICKERS = 12;
@@ -72,7 +72,7 @@ function el(doc, tag, props = {}, kids = []) {
 }
 
 // Abre el editor. onPublish(file) recibe la foto final para usarla en una publicación.
-export function openCaretas(doc, { onPublish } = {}) {
+export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-caretas-cara-v01.mjs?v=r195") } = {}) {
   doc.getElementById("gyste-caretas")?.remove();
   const nav = doc.defaultView?.navigator;
   const dialog = el(doc, "dialog", { id: "gyste-caretas", class: "gyste-caretas", "aria-labelledby": "gyste-caretas-t" });
@@ -81,6 +81,8 @@ export function openCaretas(doc, { onPublish } = {}) {
   const canvas = el(doc, "canvas", { class: "gyste-caretas-canvas", hidden: true, "aria-label": "Foto con caretas. Arrastra para mover, dos dedos para agrandar y girar." });
   const ctx = canvas.getContext("2d");
   let photo = null, items = [], sel = -1, busy = false, closed = false;
+  // Paso 2: caras detectadas (solo si la persona lo pide) y efectos sobre la foto original.
+  let base = null, faces = [], cara = null, fx = { eyes: false, mouth: false, long: false }, detecting = false, serial = 0;
   const imgs = new Map();
   const getImg = async key => { if (!imgs.has(key)) imgs.set(key, loadImg(svgUrl(key))); return imgs.get(key); };
   async function draw(withSel = true) {
@@ -107,9 +109,39 @@ export function openCaretas(doc, { onPublish } = {}) {
   function paintTools() { tools.hidden = sel < 0; }
   const shelf = (list) => el(doc, "div", { class: "gyste-caretas-shelf" }, list.map(s => {
     const b = el(doc, "button", { type: "button", class: "gyste-caretas-item", "data-careta": s.key, "aria-label": "Poner " + s.name, title: s.name }, [el(doc, "img", { src: svgUrl(s.key), alt: "", width: "56", height: "40" })]);
-    b.onclick = () => { if (!photo) { status.textContent = "Primero elige una foto."; return; } if (items.length >= MAX_STICKERS) { status.textContent = "Máximo " + MAX_STICKERS + " caretas por foto."; return; } items.push(place(s.key, canvas.width, canvas.height)); sel = items.length - 1; status.textContent = s.name + " puesta. Muévela con el dedo."; redraw(); };
+    b.onclick = () => { if (!photo) { status.textContent = "Primero elige una foto."; return; } if (items.length >= MAX_STICKERS) { status.textContent = "Máximo " + MAX_STICKERS + " caretas por foto."; return; }
+      const onFace = faces.length && cara ? cara.autoPlace(s.key, faces[items.filter(x => x.key === s.key).length % faces.length]) : null;
+      items.push(onFace || place(s.key, canvas.width, canvas.height)); sel = items.length - 1; status.textContent = s.name + " puesta. Muévela con el dedo."; redraw(); };
     return b;
   }));
+  // ——— Paso 2: detectar la cara (descarga opcional) y efectos ———
+  const detectBtn = el(doc, "button", { type: "button", class: "secondary full", id: "gyste-caretas-detect", text: "✨ Colocar sola en la cara (descarga de unos " + 4 + " MB, una sola vez)" });
+  const fxBtn = (k, text) => el(doc, "button", { type: "button", class: "secondary", "data-efecto": k, "aria-pressed": "false", text, onclick: () => { fx[k] = !fx[k]; paintEffects(); renderEffects(); } });
+  const effects = el(doc, "div", { class: "gyste-caretas-fx", hidden: true, role: "group", "aria-label": "Efectos de la cara" }, [fxBtn("eyes", "👀 Ojos grandes"), fxBtn("mouth", "😮 Boca grande"), fxBtn("long", "🥒 Cara larga")]);
+  const faceBox = el(doc, "div", { class: "gyste-caretas-face", hidden: true }, [detectBtn, effects]);
+  function paintEffects() { effects.querySelectorAll("[data-efecto]").forEach(b => b.setAttribute("aria-pressed", String(!!fx[b.dataset.efecto]))); }
+  function renderEffects() {
+    if (!photo || !base || !cara) return;
+    const img = cara.applyEffects(base, faces, fx), data = new ImageData(img.data, img.width, img.height);
+    photo.getContext("2d").putImageData(data, 0, 0); redraw();
+  }
+  detectBtn.onclick = async () => {
+    if (!photo || detecting) return; detecting = true; detectBtn.disabled = true; const my = serial;
+    status.textContent = "Preparando el detector de caras… (solo la primera vez descarga unos 4 MB)";
+    try {
+      cara = cara || await loadCara();
+      const det = await cara.loadDetector();
+      if (closed || my !== serial) return;
+      const clean = doc.createElement("canvas"); clean.width = canvas.width; clean.height = canvas.height;
+      if (base) clean.getContext("2d").putImageData(base, 0, 0); else clean.getContext("2d").drawImage(photo, 0, 0);
+      faces = cara.toFaces(det.detect(clean), canvas.width, canvas.height);
+      if (!faces.length) { status.textContent = "No encontramos ninguna cara en esta foto. Puedes poner las caretas con el dedo."; detectBtn.disabled = false; return; }
+      for (const it of items) { const p = cara.autoPlace(it.key, faces[0]); if (p) Object.assign(it, p); }
+      effects.hidden = false; detectBtn.textContent = faces.length === 1 ? "✅ Cara encontrada" : "✅ " + faces.length + " caras encontradas";
+      status.textContent = "Toca una careta y se colocará sola en la cara. Prueba también los efectos."; redraw();
+    } catch { status.textContent = "No se pudo preparar el detector (¿sin conexión?). Puedes seguir poniendo las caretas con el dedo."; detectBtn.disabled = false; }
+    finally { detecting = false; }
+  };
   const jokes = el(doc, "details", { class: "gyste-caretas-jokes" }, [el(doc, "summary", { text: "😜 Bromas (pueden asustar a niños pequeños)" }), shelf(STICKERS.filter(s => s.joke))]);
   // Gestos: un dedo mueve; dos dedos agrandan y giran.
   const pts = new Map(); let gesture = null;
@@ -135,7 +167,10 @@ export function openCaretas(doc, { onPublish } = {}) {
     try {
       url = URL.createObjectURL(f); const im = await loadImg(url); const size = fitSize(im.naturalWidth, im.naturalHeight); if (!size) throw new Error("tamaño");
       if (closed) return;
-      canvas.width = size.w; canvas.height = size.h; photo = im; items = []; sel = -1; canvas.hidden = false; actions.hidden = false;
+      const work = doc.createElement("canvas"); work.width = size.w; work.height = size.h; const wctx = work.getContext("2d"); wctx.drawImage(im, 0, 0, size.w, size.h);
+      canvas.width = size.w; canvas.height = size.h; photo = work; items = []; sel = -1; canvas.hidden = false; actions.hidden = false;
+      serial++; faces = []; fx = { eyes: false, mouth: false, long: false }; try { base = wctx.getImageData(0, 0, size.w, size.h); } catch { base = null; }
+      faceBox.hidden = false; effects.hidden = true; paintEffects(); detectBtn.disabled = false;
       status.textContent = "Toca una careta para ponerla. Arrastra para moverla; con dos dedos, agrándala o gírala.";
       redraw();
     } catch { status.textContent = "No se pudo abrir esa foto. Prueba con otra."; }
@@ -165,7 +200,7 @@ export function openCaretas(doc, { onPublish } = {}) {
     el(doc, "div", { class: "gyste-caretas-head" }, [el(doc, "h2", { id: "gyste-caretas-t", text: "🎭 Caretas GYSTE" }), el(doc, "button", { type: "button", class: "secondary", "aria-label": "Cerrar", text: "✕", onclick: close })]),
     el(doc, "p", { class: "muted", text: "Para tus fotos y las de tu familia. Respeta a los demás: no deformes la cara de otra persona sin su permiso." }),
     el(doc, "label", { class: "gyste-caretas-pick", for: "gyste-caretas-file" }, ["📷 Elegir foto", pick]),
-    canvas, tools, shelf(STICKERS.filter(s => !s.joke)), jokes, actions, status);
+    canvas, tools, faceBox, shelf(STICKERS.filter(s => !s.joke)), jokes, actions, status);
   dialog.addEventListener("close", () => { closed = true; dialog.remove(); });
   doc.body.append(dialog);
   try { dialog.showModal(); } catch { dialog.setAttribute("open", ""); }
