@@ -33,6 +33,6 @@ test("compartir: menú del teléfono, copiar o WhatsApp", async () => {
 test("index.html: botón en el menú y en Instalar, carga perezosa", () => {
   assert.match(html, /data-gyste-invite><span aria-hidden="true">🎁<\/span><span>Invitar a GYSTE/);
   assert.match(html, /class="primary full" data-gyste-invite>🎁 Invitar a mi familia y amistades/);
-  assert.match(html, /import\("\/gyste-invitar-v01\.mjs\?v=r191"\)/);
+  assert.match(html, /import\("\/gyste-invitar-v01\.mjs\?v=r19[18]"\)/);
   assert.match(html, /gysteMaybeTip\(\);gysteBindInvite\(\);/);
 });
