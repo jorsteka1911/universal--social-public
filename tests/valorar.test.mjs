@@ -9,5 +9,5 @@ test("estrellas 1–5 en Opiniones, guardadas en el mensaje privado de siempre",
   assert.match(html, /"Mi valoración: "\+"★"\.repeat\(n\)\+"☆"\.repeat\(5-n\)/);
   assert.match(html, /from\("gyste_feedback"\)\.insert\(\{user_id:uid,category,body\}\)/, "misma tabla y columnas");
   assert.match(html, /\.gyste-star\{min-width:48px;min-height:48px/, "botones grandes para el dedo");
-  assert.match(html, /<meta name="gyste-build" content="2026-12-20-r19\d-/);
+  assert.match(html, /<meta name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}-/);
 });

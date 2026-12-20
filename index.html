@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-20-r198-negocio-compartir">
+<meta name="gyste-build" content="2026-12-20-r200-reel-claro">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1226,7 +1226,7 @@ async function gysteMakePostal(summary,ok,lite){
 let gysteReelEditorBusy=false;
 async function gysteOpenReelEditor(preset=null){
  if(gysteReelEditorBusy||!me?.id)return;gysteReelEditorBusy=true;const uid=me.id;
- try{const m=await import("/gyste-editor-reel-v01.mjs?v=r160");if(me?.id!==uid)return;
+ try{const m=await import("/gyste-editor-reel-v01.mjs?v=r200");if(me?.id!==uid)return;
   m.openReelEditor({saver:gysteDataSaver(),preset,onDone:async(file,caption)=>{if(me?.id!==uid)return;await goReelCompose(file,caption);}});}
  catch{say("No se pudo abrir el editor de reels. Comprueba tu conexión.",true);}
  finally{gysteReelEditorBusy=false;}

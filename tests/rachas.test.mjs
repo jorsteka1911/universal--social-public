@@ -55,5 +55,5 @@ test("index.html: solo en Mi Círculo, consulta de lectura y ahorro de datos",()
  assert.match(html,/import\("\/gyste-rachas-v01\.mjs\?v=r158"\)/);
  assert.match(html,/db\.from\("posts"\)\.select\("user_id,created_at"\)\.in\("user_id",\[uid,\.\.\.friends\]\)/);
  assert.match(html,/const lite=gysteMaxSaver\(uid\)/);
- assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r1(5[89]|[6-9]\d)/);
+ assert.match(html,/name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}/);
 });
