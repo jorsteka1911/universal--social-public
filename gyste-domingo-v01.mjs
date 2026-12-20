@@ -39,7 +39,7 @@ const plural=(n,one,many)=>n+" "+(n===1?one:many);
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function btn(cls,text,fn,label){const b=el("button",cls,text);b.type="button";if(label)b.setAttribute("aria-label",label);b.onclick=fn;return b;}
 // avatar(person) debe devolver HTML ya escapado. name(person) devuelve texto plano.
-export function renderDomingo(host,{summary:s,profiles,avatar,onOpen,onChat,onPost,onDismiss,onDisable,favoriteText=null}){
+export function renderDomingo(host,{summary:s,profiles,avatar,onOpen,onChat,onPost,onDismiss,onDisable,favoriteText=null,onPostal=null}){
  host.replaceChildren();
  const name=id=>{const p=profiles.get(id);return p?.display_name||p?.username||"Alguien de tu círculo";};
  const head=el("div","gyste-domingo-head");head.append(el("span","gyste-domingo-sun","☀️"),el("h2",null,"Tu domingo en GYSTE"));head.firstChild.setAttribute("aria-hidden","true");
@@ -59,6 +59,7 @@ export function renderDomingo(host,{summary:s,profiles,avatar,onOpen,onChat,onPo
  const mine=el("div","gyste-domingo-mine");mine.append(el("h3",null,"🌱 Tu semana"));
  mine.append(el("p",null,s.mine.posts?`Compartiste ${s.incomplete?"al menos ":""}${plural(s.mine.posts,"momento","momentos")} y recibiste ${s.incomplete?"al menos ":""}${plural(s.mine.hearts,"reacción","reacciones")}.`:"Esta semana no has compartido nada. Tu gente te echa de menos."));
  if(!s.mine.posts)mine.append(btn("primary","✍️ Cuéntales cómo estás",()=>onPost()));
+ if(onPostal){const pb=btn("secondary gyste-domingo-postal","🖼️ Crear mi postal de la semana",async()=>{if(pb.disabled)return;pb.disabled=true;pb.textContent="Creando tu postal…";try{await onPostal();}finally{pb.disabled=false;pb.textContent="🖼️ Crear mi postal de la semana";}});mine.append(pb);}
  host.append(mine);
  const quiet=s.quiet.filter(id=>profiles.has(id));
  if(quiet.length){const q=el("div","gyste-domingo-quiet");q.append(el("h3",null,"🫶 No han aparecido esta semana"),el("p","muted","Un mensaje corto puede alegrarles el día."));
