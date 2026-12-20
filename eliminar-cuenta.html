@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1929">
+<title>Eliminar o desactivar tu cuenta de Gyste</title>
+<meta name="description" content="Solicita la eliminación de tu cuenta de Gyste y de sus datos, o desactívala temporalmente.">
+<style>body{margin:0;background:#091827;color:#f3f6f9;font:16px/1.6 system-ui,sans-serif}main{max-width:680px;margin:auto;padding:20px}h1,h2{line-height:1.25}h2{font-size:1.2rem;margin-top:1.6rem}a{color:#72e4d2}.box{background:#122d49;padding:16px;border:1px solid #385570;border-radius:12px;margin:12px 0}label{display:block;margin:10px 0 4px}input[type=email],input[type=password],input[type=text]{width:100%;box-sizing:border-box;min-height:48px;font-size:16px;padding:10px;border-radius:10px;border:1px solid #385570;background:#0d2236;color:#fff}button{min-height:48px;width:100%;font-size:16px;border-radius:12px;border:0;margin:8px 0;padding:10px;cursor:pointer}.danger{background:#c43d3d;color:#fff}.soft{background:#2a4d6b;color:#fff}.ok{background:#3fd2b8;color:#05202b;font-weight:700}.check{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.check input{width:24px;height:24px;flex:0 0 auto}li{margin-bottom:.4rem}[hidden]{display:none!important}#msg{min-height:1.5em}</style>
+<script src="/vendor/supabase-js-2.120.1.js"></script></head>
+<body><main>
+<p><a href="/">← Volver a Gyste</a></p>
+<h1>Eliminar o desactivar tu cuenta de Gyste</h1>
+<p>Esta página es de <strong>Gyste</strong> (proyecto JORSTEKA). Sirve para pedir la eliminación de tu cuenta y de sus datos, aunque no tengas la aplicación instalada.</p>
+
+<section class="box"><h2>Qué ocurre si eliges «Eliminar mi cuenta»</h2>
+<ul>
+<li><strong>En el momento:</strong> tu perfil, publicaciones, reels, historias y comentarios dejan de verse para los demás y se cierra tu sesión en todos los dispositivos.</li>
+<li><strong>Tienes 28 días para arrepentirte:</strong> si vuelves a entrar en este plazo, puedes recuperar la cuenta tal como estaba.</li>
+<li><strong>Pasados 28 días se borra de forma definitiva:</strong> tu cuenta, perfil y foto; tus publicaciones, reels, historias y comentarios; tus reacciones, seguimientos y guardados; tus conversaciones y llamadas (también desaparecen para la otra persona); tus fotos, vídeos y audios guardados en Gyste; tu negocio y sus productos; tus avisos y preferencias.</li>
+<li><strong>Lo que se va con tus publicaciones:</strong> los comentarios y reacciones que otras personas dejaron en ellas.</li>
+<li><strong>Lo que se conserva sin tu nombre:</strong> los grupos que creaste (quedan sin dueño), las republicaciones que otras personas hicieron (dejan de enlazar a la tuya) y los avisos que otras personas recibieron por algo que hiciste (aparecerás como «Usuario eliminado»).</li>
+<li><strong>Durante los 28 días:</strong> tus fotos y vídeos dejan de mostrarse en Gyste, pero quien ya hubiera guardado el enlace directo de una foto pública podría seguir abriéndola hasta el borrado definitivo.</li>
+<li>Se guarda un registro mínimo sin datos personales (una huella cifrada y la fecha) para demostrar que la eliminación se hizo.</li>
+</ul>
+<p class="muted"><em>Beta:</em> la solicitud, la ocultación y la recuperación ya funcionan. El borrado definitivo automático se está terminando de verificar; cuando se active, se aplicará a las solicitudes cuyo plazo haya terminado.</p>
+<p>Si solo quieres descansar, elige <strong>«Desactivar temporalmente»</strong>: nadie verá tu perfil ni tus publicaciones hasta que vuelvas a entrar y la reactives. No se borra nada.</p></section>
+
+<section class="box" id="login"><h2>1. Confirma que eres tú</h2>
+<p>Escribe el correo y la contraseña de tu cuenta de Gyste. Por seguridad, nadie puede pedir la eliminación de otra cuenta.</p>
+<form id="login-form"><label for="email">Correo</label><input id="email" type="email" autocomplete="username" required>
+<label for="password">Contraseña</label><input id="password" type="password" autocomplete="current-password" required>
+<button class="soft" type="submit">Entrar para continuar</button></form>
+<details id="email-way"><summary>No tengo o no recuerdo la contraseña</summary>
+<p>Te enviamos un enlace a tu correo. Ábrelo en este mismo móvil y volverás aquí ya identificado. Si el correo trae un código de 6 cifras, escríbelo abajo.</p>
+<form id="link-form"><label for="link-email">Correo de tu cuenta</label><input id="link-email" type="email" autocomplete="username" required>
+<button class="soft" type="submit">Enviarme el enlace</button></form>
+<form id="code-form" hidden><label for="code">Código del correo</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10">
+<button class="soft" type="submit">Comprobar código</button></form>
+<p class="muted">Si el enlace te abre Gyste en lugar de esta página, vuelve a abrir gyste2025.vercel.app/eliminar-cuenta.html y entra con tu contraseña nueva desde «¿Olvidaste tu contraseña?».</p></details></section>
+
+<section class="box" id="status" hidden><h2>2. Estado de tu cuenta</h2><p id="status-text"></p>
+<button class="ok" id="recover" hidden>Recuperar mi cuenta</button></section>
+
+<section class="box" id="actions" hidden><h2>3. Elige qué quieres hacer</h2>
+<div class="check"><input type="checkbox" id="understand"><label for="understand" style="margin:0">He leído qué se borra, qué se conserva y que pasados 28 días no se puede deshacer.</label></div>
+<label for="word">Escribe <strong>ELIMINAR</strong> para eliminar, o <strong>DESACTIVAR</strong> para desactivar temporalmente</label>
+<input id="word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+<button class="soft" id="deactivate">Desactivar temporalmente</button>
+<button class="danger" id="delete">Eliminar mi cuenta</button></section>
+
+<p id="msg" role="status" aria-live="polite"></p>
+<p><a href="/privacidad.html">Información de privacidad</a> · <a href="/condiciones.html">Condiciones</a></p>
+</main>
+<script>
+(()=>{
+const db=supabase.createClient("https://fmmsfyenevlordrupzdw.supabase.co","sb_publishable_FYw0EYzzVvxnBtVQwwxCAg_zQR13mS2",{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:true,flowType:"implicit"}});
+const $=id=>document.getElementById(id),msg=t=>{$("msg").textContent=t;};
+const dateEs=v=>new Date(v).toLocaleDateString("es-ES",{day:"numeric",month:"long",year:"numeric"});
+let busy=false;
+async function refresh(){
+ const {data,error}=await db.rpc("gyste_account_status");
+ if(error||!data){msg("No se pudo consultar tu cuenta. Comprueba Internet y vuelve a intentarlo.");return;}
+ $("status").hidden=false;$("actions").hidden=data.status!=="active";$("recover").hidden=data.status!=="pending";
+ $("status-text").textContent=data.status==="active"?"Tu cuenta está activa."
+  :data.mode==="deactivate"?"Tu cuenta está desactivada. Nadie ve tu perfil ni tus publicaciones."
+  :data.status==="processing"?"La eliminación definitiva ya ha empezado y no se puede detener."
+  :"Tu cuenta se eliminará definitivamente el "+dateEs(data.purge_after)+". Hasta entonces puedes recuperarla.";
+}
+$("login-form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;msg("Comprobando…");
+ try{const {error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});
+  $("password").value="";
+  if(error){msg("Correo o contraseña incorrectos.");return;}
+  $("login").hidden=true;msg("");await refresh();}
+ finally{busy=false;}
+};
+$("link-form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;msg("Enviando…");
+ try{const email=$("link-email").value.trim();
+  const {error}=await db.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+"/eliminar-cuenta.html"}});
+  // Mismo mensaje exista o no la cuenta, para no revelar quién está registrado.
+  msg(error&&/rate|limit|seconds/i.test(error.message)?"Espera unos minutos antes de pedir otro correo.":"Si ese correo tiene una cuenta en Gyste, te hemos enviado un enlace. Revisa también «spam».");
+  $("code-form").hidden=false;}
+ finally{busy=false;}
+};
+$("code-form").onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;msg("Comprobando…");
+ try{const {error}=await db.auth.verifyOtp({email:$("link-email").value.trim(),token:$("code").value.replace(/\D/g,""),type:"email"});
+  $("code").value="";
+  if(error){msg("Código incorrecto o caducado.");return;}
+  $("login").hidden=true;msg("");await refresh();}
+ finally{busy=false;}
+};
+(async()=>{try{const {data}=await db.auth.getSession();if(data?.session){history.replaceState(null,"",location.pathname);$("login").hidden=true;await refresh();}}catch{}})();
+async function request(mode){
+ if(busy)return;
+ const word=$("word").value.trim().toUpperCase(),want=mode==="delete"?"ELIMINAR":"DESACTIVAR";
+ if(!$("understand").checked){msg("Marca la casilla para confirmar que lo has leído.");return;}
+ if(word!==want){msg("Escribe "+want+" exactamente para confirmar.");return;}
+ if(!confirm(mode==="delete"?"Última confirmación: ¿eliminar tu cuenta de Gyste? Tendrás 28 días para recuperarla.":"¿Desactivar tu cuenta de Gyste? Podrás reactivarla cuando quieras."))return;
+ busy=true;msg("Guardando…");
+ try{
+  const {error}=await db.rpc("gyste_request_account_deletion",{p_mode:mode,p_confirm:want,p_source:"web"});
+  if(error){msg(/fundador/.test(error.message)?"Esta cuenta está protegida y no se puede eliminar desde aquí.":/contraseña/.test(error.message)?"Por seguridad, vuelve a identificarte (han pasado más de 10 minutos).":"No se pudo completar. No se ha cambiado nada.");return;}
+  await refresh();
+  await db.auth.signOut({scope:"global"});
+  msg(mode==="delete"?"Hecho. Se ha cerrado tu sesión en todos los dispositivos.":"Hecho. Tu cuenta está desactivada y se ha cerrado tu sesión.");
+  $("actions").hidden=true;$("recover").hidden=true;
+ }finally{busy=false;}
+}
+$("delete").onclick=()=>request("delete");$("deactivate").onclick=()=>request("deactivate");
+$("recover").onclick=async()=>{if(busy)return;busy=true;msg("Recuperando…");try{const {data,error}=await db.rpc("gyste_cancel_account_deletion");msg(error||data!==true?"No se pudo recuperar. Si la eliminación ya empezó, no se puede detener.":"¡Tu cuenta está recuperada! Ya puedes volver a Gyste.");await refresh();}finally{busy=false;}};
+})();
+</script></body></html>

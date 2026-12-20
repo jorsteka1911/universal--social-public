@@ -29,6 +29,14 @@ def check(b,root,width):
  key='gyste-tu-algoritmo-v1:'+UID
  taste=lambda:page.evaluate('JSON.parse(localStorage.getItem("%s")||"null")'%key)
  card=lambda i:page.locator('#feed article.post:has([data-comments="%s"])'%i)
+ def open_menu(i,item):
+  # El feed puede volver a dibujarse justo después de cargar (móvil lento): si el menú se cerró, se reabre.
+  for _ in range(4):
+   card(i).locator('.post-menu summary').click()
+   it=card(i).locator(item)
+   try:it.wait_for(state='visible',timeout=4000);return it
+   except Exception:pass
+  raise AssertionError('menu did not open: '+i)
  tabs.first.locator('[data-filter=all]').click()
  card('txt-1').wait_for(timeout=10000)
  # 1 · own posts have no interest buttons; other people's do
@@ -36,11 +44,10 @@ def check(b,root,width):
  if own.count():assert own.locator('[data-interest]').count()==0,"no «Me interesa» on my own post"
  assert card('txt-1').locator('[data-interest="0"]').count()==1
  # 2 · No me interesa → hidden + Deshacer
- card('txt-1').locator('.post-menu summary').click()
- m=card('txt-1').locator('.post-menu-items');m.wait_for()
+ open_menu('txt-1','[data-interest="0"]')
  if shots and width==390:page.screenshot(path=f"{shots}/r169-menu-{width}.png")
  assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"menu open: no sideways scroll"
- card('txt-1').locator('[data-interest="0"]').click()
+ open_menu('txt-1','[data-interest="0"]').click()
  note=page.locator('.gyste-hidden-note');note.wait_for(timeout=5000)
  assert card('txt-1').is_hidden()
  page.wait_for_function('(JSON.parse(localStorage.getItem("%s")||"{}").no||{}).posts?.["txt-1"]>0'%key,timeout=5000)
@@ -50,13 +57,13 @@ def check(b,root,width):
  page.wait_for_function('!(JSON.parse(localStorage.getItem("%s")||"{}").no||{}).posts?.["txt-1"]'%key,timeout=5000)
  assert card('txt-1').is_visible() and page.locator('.gyste-hidden-note').count()==0
  # hide again and reload: stays hidden in Para ti
- card('txt-1').locator('.post-menu summary').click();card('txt-1').locator('[data-interest="0"]').click()
+ open_menu('txt-1','[data-interest="0"]').click()
  page.wait_for_function('(JSON.parse(localStorage.getItem("%s")||"{}").no||{}).posts?.["txt-1"]>0'%key,timeout=5000)
  page.reload();tabs.first.wait_for(timeout=10000);card('txt-0').wait_for(timeout=10000)
  ids=page.eval_on_selector_all('#feed article.post [data-comments]','els=>els.map(e=>e.dataset.comments)')
  assert 'txt-1' not in ids,("hidden post stays hidden",ids)
  # 3 · Me interesa on the other post of the same person brings them back up, with a clear reason
- card('txt-3').wait_for(timeout=10000);card('txt-3').locator('.post-menu summary').click();card('txt-3').locator('[data-interest="1"]').click()
+ card('txt-3').wait_for(timeout=10000);open_menu('txt-3','[data-interest="1"]').click()
  page.wait_for_function('(JSON.parse(localStorage.getItem("%s")||"{}").yes||{}).authors?.["%s"]>0'%(key,THIRD),timeout=5000)
  assert THIRD not in taste()['no']['authors'],"Me interesa cancels No me interesa for that person"
  page.reload();tabs.first.wait_for(timeout=10000);card('txt-3').wait_for(timeout=10000)
