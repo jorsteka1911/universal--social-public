@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-20-r185-domingo">
+<meta name="gyste-build" content="2026-12-20-r188-circulo-arriba">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -984,7 +984,7 @@ html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
 .gyste-reel-cta:active{transform:scale(.99)}
 .gyste-circle-empty h2{margin:0 0 6px}
 .gyste-circle-empty p{color:var(--muted)}
-.gyste-domingo{background:linear-gradient(165deg,rgba(244,162,89,.18),rgba(54,199,178,.10));border:1px solid var(--line)}.gyste-domingo-head{display:flex;align-items:center;gap:8px}.gyste-domingo-head h2{margin:0}.gyste-domingo-sun{font-size:30px;line-height:1}.gyste-domingo-big{font-size:17px;font-weight:700;margin:8px 0}.gyste-domingo-people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.gyste-domingo-person{display:grid;justify-items:center;gap:2px;text-align:center;min-width:0}.gyste-domingo-person b,.gyste-domingo-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.gyste-domingo-fav,.gyste-domingo-mine,.gyste-domingo-quiet{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.gyste-domingo h3{margin:0 0 4px;font-size:15px}.gyste-domingo-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 10px;margin-top:8px}.gyste-domingo-row button{grid-column:1/-1;min-height:44px}.gyste-domingo button{min-height:44px;max-width:100%}.gyste-domingo-close{width:100%;margin-top:12px}.gyste-domingo-off{width:100%;margin-top:6px;font-size:13px}#gyste-domingo-setting label{display:flex;gap:10px;align-items:center;min-height:44px}#gyste-domingo-setting input[type=checkbox]{width:22px;height:22px;flex:0 0 auto}.gyste-aldia{text-align:center;background:linear-gradient(160deg,rgba(54,199,178,.16),rgba(244,162,89,.14));border:1px solid var(--line)}.gyste-aldia h2{margin:4px 0 6px}.gyste-aldia-sun{font-size:40px;line-height:1}.gyste-aldia-actions{display:grid;gap:8px;margin-top:10px}.gyste-aldia-actions button{min-height:48px;width:100%}
+.gyste-domingo{background:linear-gradient(165deg,rgba(244,162,89,.18),rgba(54,199,178,.10));border:1px solid var(--line)}.gyste-domingo-head{display:flex;align-items:center;gap:8px}.gyste-domingo-head h2{margin:0}.gyste-domingo-sun{font-size:30px;line-height:1}.gyste-domingo-big{font-size:17px;font-weight:700;margin:8px 0}.gyste-domingo-people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.gyste-domingo-person{display:grid;justify-items:center;gap:2px;text-align:center;min-width:0}.gyste-domingo-person b,.gyste-domingo-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.gyste-domingo-fav,.gyste-domingo-mine,.gyste-domingo-quiet{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.gyste-domingo h3{margin:0 0 4px;font-size:15px}.gyste-domingo-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 10px;margin-top:8px}.gyste-domingo-row button{grid-column:1/-1;min-height:44px}.gyste-domingo button{min-height:44px;max-width:100%}.gyste-domingo-close{width:100%;margin-top:12px}.gyste-domingo-postal{width:100%;margin-top:8px}.gyste-postal-dialog{width:min(94vw,520px);max-height:92vh;overflow:auto;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:var(--txt);padding:14px}.gyste-postal-dialog::backdrop{background:rgba(0,0,0,.6)}.gyste-postal-dialog h2{margin:0 0 8px;font-size:19px}.gyste-postal-img{display:block;width:100%;height:auto;border-radius:14px;aspect-ratio:4/5;object-fit:contain;background:#081722}.gyste-postal-actions{display:grid;gap:8px;margin-top:10px}.gyste-postal-actions button{min-height:48px;width:100%}.gyste-domingo-off{width:100%;margin-top:6px;font-size:13px}#gyste-domingo-setting label{display:flex;gap:10px;align-items:center;min-height:44px}#gyste-domingo-setting input[type=checkbox]{width:22px;height:22px;flex:0 0 auto}.gyste-aldia{text-align:center;background:linear-gradient(160deg,rgba(54,199,178,.16),rgba(244,162,89,.14));border:1px solid var(--line)}.gyste-aldia h2{margin:4px 0 6px}.gyste-aldia-sun{font-size:40px;line-height:1}.gyste-aldia-actions{display:grid;gap:8px;margin-top:10px}.gyste-aldia-actions button{min-height:48px;width:100%}
 </style>
 <script>
 (()=>{const key="gyste.guardian.local.v1";const allowed=new Set(["runtime","promise","resource"]);function read(){try{const rows=JSON.parse(sessionStorage.getItem(key)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&allowed.has(r.kind)&&Number.isFinite(r.time)).slice(-50):[];}catch{return [];}}function record(kind){if(!allowed.has(kind))return;try{sessionStorage.setItem(key,JSON.stringify([...read(),{kind,time:Date.now()}].slice(-50)));}catch{}}
@@ -1169,7 +1169,7 @@ async function gysteLoadDomingo(valid){
  if(!host||!uid||!gysteCircle.size||!gysteDomingoOn(uid))return;
  const ok=()=>valid()&&serial===gysteDomingoSerial&&me?.id===uid&&host.isConnected;
  try{
-  const m=await import("/gyste-domingo-v01.mjs?v=r185");if(!ok())return;
+  const m=await import("/gyste-domingo-v01.mjs?v=r186");if(!ok())return;
   const now=new Date(),get=k=>{try{return localStorage.getItem(k);}catch{return null;}},put=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
   if(!m.isSundayWindow(now)||m.dismissed(get(m.storageKey(uid)),now))return;
   const bl=await db.from("gyste_blocks").select("blocked_id").eq("blocker_id",uid);if(!ok()||bl.error)return;
@@ -1189,10 +1189,25 @@ async function gysteLoadDomingo(valid){
   m.renderDomingo(host,{summary,profiles,favoriteText,avatar:p=>lite?esc(initials(p?.display_name)):avatarContent(p),
    onDismiss:()=>put(m.storageKey(uid),m.weekKey(new Date())),
    onDisable:()=>{put(m.offKey(uid),"1");say("Resumen semanal desactivado. Puedes volver a activarlo en Apariencia y datos.");},
+   onPostal:()=>gysteMakePostal(summary,ok,lite),
    onPost:()=>{if(ok())revealPostComposer(true);},
    onOpen:id=>{if(!ok()||!confirmNavigationDraft())return;sharedPostId=id;selectedSpaceId=null;homeFilter="all";tab="feed";renderTab();window.scrollTo({top:0,behavior:"auto"});},
    onChat:id=>{if(!ok()||!gysteCircle.has(id)||blocked.has(id)||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);}});
  }catch{}
+}
+// r186 · Postal de la semana: se crea en el teléfono al pulsar el botón, con fotos públicas PROPIAS (ninguna en
+// ahorro máximo de datos) y solo cifras del círculo. No escribe en la base de datos; compartir lo decide la persona.
+async function gysteMakePostal(summary,ok,lite){
+ const uid=me?.id;if(!uid||!ok())return;
+ try{
+  const m=await import("/gyste-postal-v01.mjs?v=r186");if(!ok())return;
+  const now=new Date();let urls=[];
+  if(!lite&&summary.mine.posts){const r=await db.from("posts").select("user_id,media_url,media_type,audience,likes,created_at").eq("user_id",uid).eq("audience","public").gt("created_at",new Date(now.getTime()-7*864e5).toISOString()).order("created_at",{ascending:false}).limit(40);if(!ok())return;if(!r.error)urls=m.pickPhotos(r.data||[],uid,now);}
+  const stats={posts:summary.mine.posts,hearts:summary.mine.hearts,people:summary.people};
+  const {blob,photos}=await m.makePostal({name:me?.display_name,stats,urls,now});if(!ok())return;
+  if(!blob){say("No se pudo crear la postal en este teléfono.",true);return;}
+  m.showPostal({blob,photos,now});
+ }catch{if(ok())say("No se pudo crear la postal. Comprueba tu conexión.",true);}
 }
 let gysteReelEditorBusy=false;
 async function gysteOpenReelEditor(preset=null){
@@ -4730,12 +4745,13 @@ const communityCards=Array.isArray(cards)?cards:[];
 const composerHTML=postComposerHTML(contentFirst,selectOptions);
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
 shell(`
+${!sharedPostId&&!activeSpace?filtersHTML():""}
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div><button type="button" id="quick-reel-editor" class="gyste-reel-cta">🎬 <b>Crear reel</b><span>Foto o texto → vídeo con subtítulos</span></button><button type="button" id="gyste-saver-quick" class="gyste-saver-pill" aria-haspopup="dialog">📶 Ahorro de datos: <b>${esc(gysteSaverName())}</b></button></section>`:""}${contentFirst&&page===0&&!sharedPostId?'<div id="gyste-ausente-slot"></div>':""}
 ${contentFirst?homeStoriesHTML():""}
 ${contentFirst?homeCircleHTML():""}
 ${general&&homeFilter==="following"?`<details class="panel gyste-world-shortcut" id="gyste-worlds-shortcut"><summary>Mundos <small>Explora tus intereses</small></summary><div id="gyste-worlds-inicio"></div></details>`:""}
 ${contentFirst?composerHTML:""}
-${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:filtersHTML()}
+${sharedPostId?`<div class="panel"><button class="secondary" data-tab="feed">← Ver todas las publicaciones</button></div>`:activeSpace?`<div class="panel"><div class="section-heading"><h2>${esc(title)}</h2><button class="text-link" data-tab="spaces">Explorar espacios</button></div><p class="muted">${esc(intro)}</p></div>`:""}
 ${!contentFirst?composerHTML:""}
 ${general&&homeFilter==="all"?`<details class="panel gyste-taste" id="gyste-taste"><summary>🧭 Tu algoritmo <span class="muted">· tú decides qué ves</span></summary><div id="gyste-taste-summary" aria-live="polite"></div><h3>Ajustes</h3><label>Un tema que te interesa<input id="gyste-feed-topic" class="field" maxlength="100" placeholder="Ej. música, cocina"></label><label>Equilibrio: temas / personas que sigues<input id="gyste-feed-weight" type="range" min="0" max="100" value="50" style="width:100%"></label><label><input type="checkbox" id="gyste-feed-discovery"> Descubrir publicaciones públicas con pocas reacciones</label><button type="button" class="secondary" id="gyste-feed-apply">Aplicar</button><button type="button" class="secondary" id="gyste-feed-clear">Borrar preferencias</button><button type="button" class="secondary" id="gyste-primeros-open">Elegir mis temas</button><button type="button" class="secondary" id="gyste-taste-reset">Empezar de cero</button><p class="muted">Solo en este teléfono: no se envía a ningún servidor. Reordena las publicaciones visibles de cada página. «Empezar de cero» borra lo aprendido (tiempo visto, señales y «Me interesa / No me interesa»).</p></details>`:""}
 ${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId?'<p class="muted gyste-circle-order">🕒 Mi Círculo: orden por fecha, lo más nuevo primero, sin algoritmo.</p>':""}${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&!gysteCircle.size?`<section class="panel gyste-circle-empty"><h2>🫂 Tu círculo está empezando</h2><p>Mi Círculo muestra a las personas que te siguen y a las que tú sigues. Todavía no tienes amigos mutuos: sigue a personas que conozcas y pídeles que te sigan.</p><button type="button" class="primary" data-tab="explore">Buscar personas</button></section>`:""}${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&gysteCircle.size&&page===0?`<section class="panel gyste-domingo" id="gyste-domingo-slot" aria-label="Resumen del domingo" hidden></section>`:""}${homeFilter==="circle"&&!sharedPostId&&!selectedSpaceId&&gysteCircle.size?`<section class="panel gyste-rachas" id="gyste-rachas-slot" aria-label="Rachas de tu círculo"><p class="muted" role="status">Cargando rachas…</p></section>`:""}<div class="section-heading" id="community-feed-heading"><h2>${esc(title)}</h2><span class="muted" style="font-size:12px">${(data||[]).length?(data||[]).length+" publicaciones de miembros en esta página":"Explora y comparte"}</span></div>

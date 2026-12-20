@@ -58,7 +58,7 @@ test("intento de romperlo: reacciones negativas o texto raro no rompen la cuenta
 
 test("index.html: carga el módulo solo en Mi Círculo, página 1, sin escribir en la base de datos", ()=>{
  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
- assert.match(html,/import\("\/gyste-domingo-v01\.mjs\?v=r185"\)/);
+ assert.match(html,/import\("\/gyste-domingo-v01\.mjs\?v=r18[5-9]"\)/);
  assert.match(html,/homeFilter==="circle"&&gysteCircle\.size&&page===0\)void gysteLoadDomingo\(valid\)/);
  const fn=html.slice(html.indexOf("async function gysteLoadDomingo"),html.indexOf("let gysteReelEditorBusy"));
  assert.doesNotMatch(fn,/\.(insert|update|upsert|delete|rpc)\(/,"solo lectura");

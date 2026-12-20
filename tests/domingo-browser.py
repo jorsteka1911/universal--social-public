@@ -40,6 +40,9 @@ def open_page(b,width,when,extra=''):
 def check(b,width):
  ctx,page,errs,tabs=open_page(b,width,datetime(2026,12,20,10,0))
  assert page.locator('#gyste-domingo-slot').count()==0,"no sale en Para ti"
+ # r188: «Mi Círculo» se ve nada más abrir Inicio (arriba del todo, sin bajar)
+ top=page.evaluate('document.querySelector(".home-tabs [data-filter=circle]").getBoundingClientRect().top')
+ assert 0<=top<200,f"Mi Círculo a {top}px"
  tabs.first.locator('[data-filter=circle]').click()
  card=page.locator('#gyste-domingo-slot:not([hidden])');card.wait_for(timeout=10000)
  txt=card.inner_text()
