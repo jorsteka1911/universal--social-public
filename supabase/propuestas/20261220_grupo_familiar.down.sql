@@ -1,28 +1,38 @@
--- r183 v2 · APAGADO seguro de «El Patio» (reversión sin borrar nada).
--- No borra tablas, filas, funciones ni políticas: solo QUITA LOS PERMISOS, así El Patio deja de funcionar
--- para todo el mundo y la app muestra «El Patio llega muy pronto». Los datos quedan intactos e inaccesibles.
--- Para volver a encenderlo basta con volver a dar los mismos permisos (ver el final del archivo).
--- Los seguimientos creados al unirse se conservan (son seguimientos normales que cada persona puede quitar).
--- Candado: solo actúa si están todos los objetos de r183.
+-- r183 v3 · APAGADO seguro de «El Patio» (reversión SIN BORRAR NADA).
+-- Quita TODOS los permisos de El Patio: funciones públicas y privadas, tablas. No borra tablas, filas, funciones
+-- ni políticas. La app detecta el permiso denegado y muestra «El Patio llega muy pronto». Los datos quedan intactos
+-- e inaccesibles. Las publicaciones familiares ya hechas siguen siendo visibles SOLO para su audiencia guardada
+-- (reglas de publicaciones existentes); no se exponen a nadie más.
+-- Candado: solo actúa si están todos los objetos de r183 v3.
 begin;
 do $$
 begin
   if to_regclass('public.gyste_family_groups') is null or to_regclass('public.gyste_family_members') is null
-     or (select count(*) from pg_proc where proname in ('gyste_family_create','gyste_family_preview','gyste_family_join',
-         'gyste_family_leave','gyste_family_new_code','gyste_family_remove','family_member_v1','family_code_v1')) <> 8 then
-    raise exception 'r183 apagado: no están todos los objetos de r183; no se toca nada';
+     or to_regclass('public.gyste_family_posts') is null or to_regclass('gyste_private.family_rate') is null
+     or (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where (n.nspname = 'public' and p.proname in ('gyste_family_create','gyste_family_preview','gyste_family_join',
+                 'gyste_family_set_follow','gyste_family_publish','gyste_family_leave','gyste_family_transfer',
+                 'gyste_family_new_code','gyste_family_invites_off','gyste_family_remove'))
+            or (n.nspname = 'gyste_private' and p.proname in ('family_guard_v1','family_rate_v1','family_member_v1',
+                 'family_code_v1','family_link_v1','family_audience_v1','family_handover_v1'))) <> 17 then
+    raise exception 'r183 apagado: no están todos los objetos de r183 v3; no se toca nada';
   end if;
 end $$;
-revoke select on public.gyste_family_groups, public.gyste_family_members from authenticated;
-revoke execute on function public.gyste_family_create(text, text, text) from authenticated;
+revoke select on public.gyste_family_groups, public.gyste_family_members, public.gyste_family_posts from authenticated;
+revoke execute on function public.gyste_family_create(text, text, text, boolean), public.gyste_family_join(text, boolean),
+  public.gyste_family_set_follow(uuid, boolean), public.gyste_family_publish(uuid, jsonb), public.gyste_family_leave(uuid),
+  public.gyste_family_transfer(uuid, uuid), public.gyste_family_new_code(uuid, int), public.gyste_family_invites_off(uuid),
+  public.gyste_family_remove(uuid, uuid) from authenticated;
 revoke execute on function public.gyste_family_preview(text) from anon, authenticated;
-revoke execute on function public.gyste_family_join(text) from authenticated;
-revoke execute on function public.gyste_family_leave(uuid) from authenticated;
-revoke execute on function public.gyste_family_new_code(uuid) from authenticated;
-revoke execute on function public.gyste_family_remove(uuid, uuid) from authenticated;
+revoke execute on function gyste_private.family_member_v1(uuid) from authenticated;
+do $$
+begin
+  if has_function_privilege('authenticated', 'public.gyste_family_join(text, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.gyste_family_preview(text)', 'execute')
+     or has_table_privilege('authenticated', 'public.gyste_family_members', 'select') then
+    raise exception 'r183 apagado: quedó algún permiso; no se aplica';
+  end if;
+end $$;
 commit;
--- Volver a encender (solo con autorización):
---   grant select on public.gyste_family_groups, public.gyste_family_members to authenticated;
---   grant execute on function public.gyste_family_create(text, text, text), public.gyste_family_join(text),
---     public.gyste_family_leave(uuid), public.gyste_family_new_code(uuid), public.gyste_family_remove(uuid, uuid) to authenticated;
---   grant execute on function public.gyste_family_preview(text) to anon, authenticated;
+-- Volver a encender (solo con autorización): ejecutar de nuevo el bloque 5 «Permisos» de 20261220_grupo_familiar.sql
+-- y el grant select de las tablas.

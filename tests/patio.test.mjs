@@ -48,6 +48,9 @@ test("mensajes claros para cada error del servidor", () => {
   assert.match(P.errorText({ message: "GYSTE_FAMILIA_LIMITE: puedes crear como máximo 3 grupos" }), /3 Patios/);
   assert.match(P.errorText({ message: "GYSTE_FAMILIA_LIMITE: ya estás en 10 grupos" }), /10 Patios/);
   assert.match(P.errorText({ code: "PGRST202", message: "Could not find the function" }), /muy pronto/);
+  assert.match(P.errorText({ code: "42501", message: "permission denied for function gyste_family_join" }), /muy pronto/, "[C10] apagado");
+  assert.match(P.errorText({ message: "GYSTE_CUENTA_NO_ACTIVA: x" }), /desactivada/, "[C1]");
+  assert.match(P.errorText({ message: "GYSTE_FAMILIA_DEMASIADOS: x" }), /demasiados/, "[C9]");
   assert.ok(P.missingBackend({ code: "42P01" }));
   assert.ok(!P.missingBackend({ code: "42501" }));
 });
@@ -68,14 +71,16 @@ test("index.html: ruta, menú, acceso rápido, invitación y versión", () => {
 test("el módulo no usa innerHTML con datos de personas", () => {
   assert.ok(!/innerHTML/.test(mod));
   assert.match(mod, /audience: "selected"/);
-  assert.match(mod, /gyste_publish_with_audience_v1/);
+  assert.match(mod, /gyste_family_publish/);
+  assert.match(sql, /gyste_publish_with_audience_v1\(p_post, v_members\)/);
 });
 
-test("SQL r183 v2: ninguna orden de borrar (ni DROP, ni TRUNCATE, ni DELETE)", () => {
+test("SQL r183 v3: ninguna orden de borrar (ni DROP, ni TRUNCATE, ni DELETE)", () => {
   assert.ok(!/\bdrop\b|\btruncate\b|\bdelete\s+from\b/i.test(sql));
   const down = readFileSync(new URL("../supabase/propuestas/20261220_grupo_familiar.down.sql", import.meta.url), "utf8");
   assert.ok(!/\bdrop\b|\btruncate\b|\bdelete\s+from\b/i.test(down), "el apagado tampoco borra nada");
-  assert.match(down, /revoke execute on function public\.gyste_family_create\(text, text, text\)/);
+  assert.match(down, /public\.gyste_family_create\(text, text, text, boolean\)/);
+  assert.match(down, /revoke execute on function gyste_private\.family_member_v1\(uuid\) from authenticated/);
   assert.match(sql, /left_at = now\(\), left_reason = 'removed'/);
   assert.match(sql, /set closed_at = now\(\)/);
 });
@@ -86,4 +91,16 @@ test("todas las familias cuentan: tipos de familia", () => {
   assert.equal(P.kindLabel("familia"), "");
   assert.equal(P.kindLabel("<script>"), "");
   assert.match(sql, /kind in \('familia', 'sangre', 'adoptiva', 'elegida'\)/);
+});
+
+test("v3: correcciones de la revisión presentes en el SQL", () => {
+  assert.ok(!/exception\s+when\s+others/i.test(sql), "[C7] sin capturas genéricas de errores");
+  assert.match(sql, /pg_advisory_xact_lock/, "[C6] candado por persona");
+  assert.match(sql, /for update/i, "[C6] bloqueo de la fila del Patio");
+  assert.match(sql, /family_guard_v1\(\)/, "[C1] protección r181");
+  assert.match(sql, /char_length\(alphabet\) <> 32/, "[C8] alfabeto comprobado");
+  assert.match(sql, /invite_expires_at/, "[C9] caducidad");
+  assert.match(sql, /family_rate_v1\('j:'/, "[C9] límite de intentos");
+  assert.match(sql, /owner_id uuid not null references auth\.users\(id\),/, "[C4] el dueño sin cascada");
+  assert.match(sql, /p_follow boolean default false/, "[C3] seguimientos no aceptados por defecto al unirse");
 });

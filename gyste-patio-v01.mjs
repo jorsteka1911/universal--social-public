@@ -54,16 +54,21 @@ export function inviteText(group, link) {
 }
 export function missingBackend(error) {
   const code = String(error?.code || ""), raw = String(error?.message || "");
-  return ["PGRST202", "PGRST205", "42883", "42P01"].includes(code) || /could not find the (function|table)|does not exist/i.test(raw);
+  // También «apagado» (reversión r183): sin permisos → se comporta como si El Patio no existiera todavía.
+  return ["PGRST202", "PGRST205", "42883", "42P01"].includes(code) || /could not find the (function|table)|does not exist|permission denied/i.test(raw);
 }
 export function errorText(error) {
   const raw = String(error?.message || error || "");
-  if (raw.includes("GYSTE_FAMILIA_NO_EXISTE")) return "Ese enlace ya no es válido. Pide a tu familia que te envíe el enlace nuevo.";
+  if (raw.includes("GYSTE_FAMILIA_NO_EXISTE")) return "Ese enlace ya no es válido o ha caducado. Pide a tu familia que te envíe el enlace nuevo.";
+  if (raw.includes("GYSTE_CUENTA_NO_ACTIVA")) return "Tu cuenta está desactivada o pendiente de eliminación. Recupérala para usar El Patio.";
+  if (raw.includes("GYSTE_FAMILIA_DEMASIADOS")) return "Has hecho demasiados intentos seguidos. Espera unos minutos.";
+  if (raw.includes("GYSTE_FAMILIA_SOLO")) return "Todavía no hay nadie más en el Patio para leerte.";
+  if (raw.includes("GYSTE_FAMILIA_NO_PERMITIDO")) return "Esa persona no puede recibir el Patio ahora.";
   if (raw.includes("GYSTE_FAMILIA_NO_DISPONIBLE")) return "No puedes unirte a este Patio.";
   if (raw.includes("GYSTE_FAMILIA_LLENA")) return "Este Patio ya tiene 30 personas, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_LIMITE")) return raw.includes("3 grupos") ? "Puedes crear como máximo 3 Patios." : "Ya estás en 10 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_NOMBRE")) return "Escribe un nombre de 1 a 40 letras.";
-  if (raw.includes("GYSTE_FAMILIA_DUENO")) return "Creaste este Patio: mientras haya más personas no puedes salir.";
+  if (raw.includes("GYSTE_FAMILIA_DUENO")) return "Primero traspasa el Patio a otra persona de la familia.";
   if (raw.includes("GYSTE_FAMILIA_SOLO_DUENO")) return "Solo quien creó el Patio puede hacer esto.";
   if (raw.includes("GYSTE_SIN_SESION")) return "Entra en tu cuenta para continuar.";
   if (missingBackend(error)) return "El Patio llega muy pronto a GYSTE.";
@@ -134,6 +139,8 @@ textarea.gp-field{min-height:96px;resize:vertical}
 .gp-party span{position:absolute;bottom:-40px;font-size:28px;animation:gp-up 2.4s ease-out forwards}
 @keyframes gp-up{to{transform:translateY(-110vh) rotate(25deg);opacity:0}}
 @media(prefers-reduced-motion:reduce){.gp-party{display:none}}
+.gp-check{display:flex;gap:10px;align-items:flex-start;line-height:1.4;margin:10px 0;cursor:pointer}
+.gp-check input{width:22px;height:22px;flex:0 0 22px;margin:2px 0 0}
 .gp-banner{margin:12px 0;border-radius:16px;padding:14px;background:linear-gradient(135deg,#f4a259,#e76f51);color:#fff;line-height:1.4}
 `;
 function ensureStyle(doc) {
@@ -197,13 +204,16 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
   const yes = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Unirme a la familia" });
   const no = el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Ahora no" });
   const n = Number(preview.members) || 1;
+  const follow = el(doc, "input", { type: "checkbox", id: "gp-join-follow" });
+  const followLabel = el(doc, "label", { class: "gp-check", for: "gp-join-follow" }, [follow,
+    el(doc, "span", { text: "Seguirnos mutuamente con quien de la familia también lo acepte (así aparecéis en Mi Círculo). Es opcional: puedes estar en El Patio sin seguir a nadie." })]);
   const dialog = el(doc, "dialog", { class: "gp-dialog", "aria-labelledby": "gp-join-title" }, [
     el(doc, "div", { class: "gp-hero" }, [el(doc, "span", { class: "gp-sun", "aria-hidden": "true", text: preview.emoji || "🏡" }),
       el(doc, "h2", { id: "gp-join-title", text: `${preview.owner} te invita a «${preview.name}»` }),
       el(doc, "p", { text: n === 1 ? "Ya hay 1 persona esperándote." : `Ya son ${n} personas esperándote.` })]),
     el(doc, "div", { class: "gp-in" }, [
-      el(doc, "p", { class: "gp-muted", text: "Al unirte, os seguiréis mutuamente con toda la familia y veréis lo que compartáis en El Patio. Puedes salir cuando quieras." }),
-      yes, no, status])]);
+      el(doc, "p", { class: "gp-muted", text: "Verás lo que la familia comparta en El Patio y ellos verán lo que tú compartas allí. Puedes salir cuando quieras." }),
+      followLabel, yes, no, status])]);
   doc.body.append(dialog);
   const close = () => { try { dialog.close(); } catch {} dialog.remove(); };
   no.onclick = () => { clearPending(storage); close(); };
@@ -211,7 +221,7 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
   yes.onclick = async () => {
     yes.disabled = no.disabled = true; status.className = "gp-status"; status.textContent = "Uniéndote…";
     try {
-      const { data, error } = await db.rpc("gyste_family_join", { p_code: code });
+      const { data, error } = await db.rpc("gyste_family_join", { p_code: code, p_follow: follow.checked });
       if (error) throw error;
       clearPending(storage); close(); celebrate(doc);
       if (data?.id) { try { storage?.setItem(SELECTED_KEY + "last", data.id); } catch {} }
@@ -243,7 +253,7 @@ export async function render({ db, me, host, active = () => true, openPost = () 
   const ids = (mine.data || []).map(r => r.group_id);
   let groups = [];
   if (ids.length) {
-    const g = await db.from("gyste_family_groups").select("id,owner_id,name,emoji,kind,invite_code,created_at").in("id", ids).order("created_at", { ascending: true });
+    const g = await db.from("gyste_family_groups").select("id,owner_id,name,emoji,kind,invite_code,invite_expires_at,invites_open,created_at").in("id", ids).order("created_at", { ascending: true });
     if (!live()) return;
     if (g.error) { root.replaceChildren(el(doc, "p", { class: "gp-status err", text: errorText(g.error) })); return; }
     groups = g.data || [];
@@ -290,13 +300,15 @@ function createCard(doc, { db, onCreated, first = false }) {
   const status = el(doc, "p", { class: "gp-status", role: "status" });
   const picks = EMOJIS.map(e => el(doc, "button", { type: "button", "aria-pressed": String(e === emoji), "aria-label": "Símbolo " + e, text: e }));
   picks.forEach(b => b.onclick = () => { emoji = b.textContent; picks.forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
+  const follow = el(doc, "input", { type: "checkbox", id: first ? "gp-create-follow" : null, checked: true });
+  const followLabel = el(doc, "label", { class: "gp-check" }, [follow, el(doc, "span", { text: "Seguirnos mutuamente con quien de la familia también lo acepte (opcional, lo puedes cambiar después)." })]);
   const go = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Crear nuestro Patio" });
   go.onclick = async () => {
     const value = name.value.trim();
     if (!value || value.length > 40) { status.className = "gp-status err"; status.textContent = "Escribe un nombre de 1 a 40 letras."; name.focus(); return; }
     go.disabled = true; status.className = "gp-status"; status.textContent = "Creando…";
     try {
-      const { data, error } = await db.rpc("gyste_family_create", { p_name: value, p_emoji: emoji, p_kind: kind });
+      const { data, error } = await db.rpc("gyste_family_create", { p_name: value, p_emoji: emoji, p_kind: kind, p_follow: follow.checked });
       if (error) throw error;
       celebrate(doc); onCreated(data?.id || null);
     } catch (e) { status.className = "gp-status err"; status.textContent = errorText(e); go.disabled = false; }
@@ -306,12 +318,12 @@ function createCard(doc, { db, onCreated, first = false }) {
     el(doc, "label", { for: first ? "gp-name" : null, class: "gp-muted", text: "¿Cómo se llama vuestra familia o grupo?" }), name,
     el(doc, "div", { class: "gp-muted", text: "¿Qué familia sois? Todas cuentan:" }), el(doc, "div", { class: "gp-chips gp-kinds", role: "group", "aria-label": "Tipo de familia" }, kinds),
     el(doc, "div", { class: "gp-muted", text: "Elige un símbolo:" }), el(doc, "div", { class: "gp-emojis", role: "group", "aria-label": "Símbolo del Patio" }, picks),
-    go, status]);
+    followLabel, go, status]);
 }
 
 async function groupView(doc, root, { db, me, group, live, openPost, openProfile, openChat, origin, rerender, storage }) {
   const uid = me.id, owner = group.owner_id === uid;
-  const members = await db.from("gyste_family_members").select("user_id,role,joined_at").eq("group_id", group.id).order("joined_at", { ascending: true });
+  const members = await db.from("gyste_family_members").select("user_id,role,joined_at,follow_family").eq("group_id", group.id).order("joined_at", { ascending: true });
   if (!live()) return;
   if (members.error) { root.append(el(doc, "p", { class: "gp-status err", text: errorText(members.error) })); return; }
   const memberIds = (members.data || []).map(m => m.user_id);
@@ -340,12 +352,22 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
   const say = m => { inviteStatus.textContent = m; };
   const wa = el(doc, "a", { class: "gp-btn gp-wa", href: "https://wa.me/?text=" + encodeURIComponent(text), target: "_blank", rel: "noopener noreferrer", text: "Enviar por WhatsApp" });
   wa.style.display = "grid"; wa.style.placeItems = "center"; wa.style.textDecoration = "none"; wa.style.boxSizing = "border-box";
-  root.append(el(doc, "section", { class: "gp-card" }, [
+  const expires = Date.parse(group.invite_expires_at || "");
+  const inviteOpen = group.invites_open !== false && !(Number.isFinite(expires) && expires <= Date.now());
+  const newLink = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Crear un enlace nuevo (30 días)", onclick: async ev => {
+    ev.currentTarget.disabled = true;
+    const { error } = await db.rpc("gyste_family_new_code", { p_group: group.id });
+    if (error) { ev.currentTarget.disabled = false; inviteStatus.className = "gp-status err"; say(errorText(error)); } else if (live()) rerender();
+  } });
+  root.append(el(doc, "section", { class: "gp-card" }, inviteOpen ? [
     el(doc, "h3", { text: memberIds.length < 2 ? "Invita a tu familia" : "Invita a alguien más" }),
-    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo abra podrá unirse." }),
+    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo abra podrá unirse." + (Number.isFinite(expires) ? " Válido hasta el " + new Date(expires).toLocaleDateString("es", { day: "numeric", month: "long" }) + "." : "") }),
     el(doc, "code", { class: "gp-link", text: link }),
     el(doc, "div", { class: "gp-row two" }, [wa, el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Compartir o copiar", onclick: () => share(doc, text, link, say) })]),
-    inviteStatus]));
+    inviteStatus] : [
+    el(doc, "h3", { text: "Invitaciones cerradas" }),
+    el(doc, "p", { class: "gp-muted", text: owner ? "Nadie nuevo puede entrar con el enlace anterior. Crea uno nuevo cuando quieras invitar." : "Ahora mismo no se puede invitar. Pídeselo a la persona responsable del Patio." }),
+    owner ? newLink : null, inviteStatus]));
 
   // Escribir solo para el Patio
   const others = memberIds.filter(id => id !== uid);
@@ -360,7 +382,7 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
     if (!id) { postStatus.className = "gp-status err"; postStatus.textContent = "Tu navegador es muy antiguo para esto."; send.disabled = false; return; }
     try {
       const row = { id, content, user_id: uid, audience: "selected", media_url: null, media_type: null, media_path: null };
-      const { error } = await db.rpc("gyste_publish_with_audience_v1", { p_post: row, p_members: others });
+      const { error } = await db.rpc("gyste_family_publish", { p_group: group.id, p_post: row });
       if (error) throw error;
       box.value = ""; postStatus.textContent = "Compartido solo con tu familia ❤️"; if (live()) setTimeout(() => live() && rerender(), 900);
     } catch (e) { postStatus.className = "gp-status err"; postStatus.textContent = errorText(e); send.disabled = false; }
@@ -400,7 +422,7 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
   const fail = e => { settingsStatus.className = "gp-status err"; settingsStatus.textContent = errorText(e); };
   const settings = el(doc, "details", { class: "gp-card" }, [el(doc, "summary", { text: "⚙️ Ajustes de este Patio" })]);
   if (owner) {
-    settings.append(el(doc, "p", { class: "gp-muted", text: "Si el enlace llegó a quien no debía, cámbialo: el anterior dejará de funcionar." }),
+    settings.append(el(doc, "p", { class: "gp-muted", text: "Si el enlace llegó a quien no debía, cámbialo: el anterior dejará de funcionar. El enlace nuevo dura 30 días." }),
       el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Cambiar el enlace", onclick: async ev => {
         if (!globalThis.confirm?.("¿Cambiar el enlace? El anterior dejará de funcionar.")) return;
         ev.currentTarget.disabled = true;
@@ -409,22 +431,51 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
       } }));
     for (const id of others) {
       settings.append(el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Quitar a " + nameOf(id), onclick: async ev => {
-        if (!globalThis.confirm?.(`¿Quitar a ${nameOf(id)} de este Patio? Seguiréis conectados como amigos; solo sale del Patio.`)) return;
+        if (!globalThis.confirm?.(`¿Quitar a ${nameOf(id)} de este Patio? Dejará de ver lo que compartís en El Patio y no podrá volver con el enlace.`)) return;
         ev.currentTarget.disabled = true;
         const { error } = await db.rpc("gyste_family_remove", { p_group: group.id, p_user: id });
         if (error) { ev.currentTarget.disabled = false; fail(error); } else if (live()) rerender();
       } }));
     }
   }
+  if (owner && group.invites_open !== false) {
+    settings.append(el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Apagar las invitaciones", onclick: async ev => {
+      ev.currentTarget.disabled = true;
+      const { error } = await db.rpc("gyste_family_invites_off", { p_group: group.id });
+      if (error) { ev.currentTarget.disabled = false; fail(error); } else if (live()) rerender();
+    } }));
+  }
+  if (owner && others.length) {
+    const heir = el(doc, "select", { class: "gp-field", "aria-label": "Nueva persona responsable del Patio" },
+      others.map(id => el(doc, "option", { value: id, text: nameOf(id) })));
+    settings.append(el(doc, "p", { class: "gp-muted", text: "Traspasar el Patio: otra persona pasa a ser la responsable y tú sigues dentro como familia." }), heir,
+      el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Traspasar el Patio", onclick: async ev => {
+        const name = nameOf(heir.value);
+        if (!globalThis.confirm?.(`¿Traspasar el Patio a ${name}? Tú dejarás de poder cambiar el enlace o quitar personas.`)) return;
+        ev.currentTarget.disabled = true;
+        const { error } = await db.rpc("gyste_family_transfer", { p_group: group.id, p_new_owner: heir.value });
+        if (error) { ev.currentTarget.disabled = false; fail(error); } else if (live()) rerender();
+      } }));
+  }
+  const mineRow = (members.data || []).find(m => m.user_id === uid);
+  const followMine = el(doc, "input", { type: "checkbox", id: "gp-follow-" + group.id, checked: !!mineRow?.follow_family });
+  followMine.onchange = async () => {
+    followMine.disabled = true;
+    const { error } = await db.rpc("gyste_family_set_follow", { p_group: group.id, p_on: followMine.checked });
+    followMine.disabled = false;
+    if (error) { followMine.checked = !followMine.checked; fail(error); }
+    else { settingsStatus.className = "gp-status"; settingsStatus.textContent = followMine.checked ? "Listo: os seguiréis con quien también lo acepte." : "Listo. Los seguimientos que ya tengas se mantienen; puedes quitarlos desde cada perfil."; }
+  };
+  settings.append(el(doc, "label", { class: "gp-check", for: "gp-follow-" + group.id }, [followMine, el(doc, "span", { text: "Seguirnos mutuamente con la familia que también lo acepte" })]));
   const canLeave = !owner || others.length === 0;
   settings.append(canLeave
     ? el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: owner ? "Cerrar este Patio" : "Salir de este Patio", onclick: async ev => {
-        if (!globalThis.confirm?.(owner ? "¿Cerrar este Patio? Solo estás tú dentro." : "¿Salir de este Patio? Seguirás conectado con tu familia como amigos.")) return;
+        if (!globalThis.confirm?.(owner ? "¿Cerrar este Patio? Solo estás tú dentro." : "¿Salir de este Patio? Los seguimientos que ya tengas se mantienen.")) return;
         ev.currentTarget.disabled = true;
         const { error } = await db.rpc("gyste_family_leave", { p_group: group.id });
         if (error) { ev.currentTarget.disabled = false; fail(error); } else { try { storage?.removeItem(SELECTED_KEY + uid); } catch {} if (live()) rerender(); }
       } })
-    : el(doc, "p", { class: "gp-muted", text: "Creaste este Patio: mientras haya más personas, no puedes salir." }),
+    : el(doc, "p", { class: "gp-muted", text: "Eres la persona responsable: para salir, primero traspasa el Patio." }),
     settingsStatus);
   root.append(settings);
 }
