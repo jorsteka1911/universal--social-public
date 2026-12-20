@@ -2,7 +2,7 @@
 
 > Estado: **BORRADOR, NO PUBLICADO.** Se convertirá en `eliminar-cuenta.html` cuando Jorge:
 > 1. autorice publicar la opción «Eliminar mi cuenta» para usuarios reales, y
-> 2. indique el **correo de contacto público** para estas solicitudes (falta: `[CORREO]`).
+> 2. ~~correo de contacto~~ ✅ gyste.soporte@gmail.com (creado por Jorge el 20/12/2026).
 > Antes de publicarla hay que probar el borrado completo con una cuenta ficticia (función `gyste-purge`, no desplegada).
 
 ---
@@ -14,7 +14,7 @@
 2. Ve a **Más → Ajustes → Eliminar mi cuenta** (ruta provisional: el botón todavía no existe en la app; se confirmará al publicarlo).
 3. Confirma. Tu perfil deja de verse para los demás en ese momento.
 
-**Sin la aplicación**: escribe a **[CORREO]** desde el correo con el que te registraste, con el asunto «Eliminar mi cuenta». Te responderemos para confirmar que eres tú.
+**Sin la aplicación**: escribe a **gyste.soporte@gmail.com** desde el correo con el que te registraste, con el asunto «Eliminar mi cuenta». Te responderemos para confirmar que eres tú.
 
 ## Qué pasa después
 - **Durante 28 días** tu cuenta queda oculta y puedes arrepentirte: entra en GYSTE y pulsa «Cancelar la eliminación».
@@ -33,4 +33,4 @@
 - La cuenta de quien fundó GYSTE no se puede eliminar con este procedimiento.
 
 ## Contacto
-Dudas sobre tus datos: **[CORREO]**. Política de privacidad: https://gyste2025.vercel.app/privacidad.html
+Dudas sobre tus datos: **gyste.soporte@gmail.com**. Política de privacidad: https://gyste2025.vercel.app/privacidad.html

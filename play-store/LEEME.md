@@ -14,8 +14,8 @@
 | Icono 512×512, gráfico 1024×500, capturas | ✅ en esta carpeta |
 | Textos de la ficha (nombre, descripción corta y larga) | ✅ `docs/campana-gyste.md` |
 | Manifiesto de la app (nombre, iconos, orientación, categorías) | ✅ `gyste.webmanifest` (r197) |
-| Enlace a la política de privacidad | ⚠️ `privacidad.html` existe, pero es la versión beta: faltan el responsable y el contacto de privacidad |
-| **Enlace web para pedir la eliminación de la cuenta** (Google lo exige a las apps con registro) | ❌ Pendiente. La Fase 2 ya está instalada en la base de datos, pero el botón «Eliminar mi cuenta» todavía no se ha publicado (necesita autorización) y falta un canal de contacto |
+| Enlace a la política de privacidad | ✅ `privacidad.html` con contacto gyste.soporte@gmail.com (falta la identificación legal completa antes del lanzamiento comercial) |
+| **Enlace web para pedir la eliminación de la cuenta** (Google lo exige a las apps con registro) | ❌ Pendiente. La Fase 2 ya está instalada en la base de datos, pero el botón «Eliminar mi cuenta» todavía no se ha publicado (necesita autorización) ; contacto ya disponible: gyste.soporte@gmail.com |
 | Formulario «Seguridad de los datos» en la consola de Google Play | ❌ Se rellena en la consola, después de pagar la cuenta |
 | Cuenta de desarrollador de Google Play (25 USD, pago único) | ⛔ NO autorizado. No se paga nada sin permiso de Jorge |
 | Paquete Android (.aab) con PWABuilder y archivo `/.well-known/assetlinks.json` | ❌ Se genera con PWABuilder después de crear la cuenta: el archivo necesita la huella de la clave de firma que da PWABuilder |
