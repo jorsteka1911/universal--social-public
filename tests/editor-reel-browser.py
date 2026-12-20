@@ -65,7 +65,7 @@ def check(b,root,width,full=True):
  page.wait_for_function('(()=>{const v=document.querySelector("dialog.gyste-reel-editor video");return v&&v.videoWidth>0})()',timeout=10000)
  dims=page.evaluate('(()=>{const v=document.querySelector("dialog.gyste-reel-editor video");return [v.videoWidth,v.videoHeight]})()')
  assert dims==[720,1280],dims
- assert '¡Listo!' in status.inner_text()
+ assert '¡Reel creado' in status.inner_text()
  if shots:page.screenshot(path=f"{shots}/editor-reel-result-{width}.png")
  # hand over to the existing Reels publisher: nothing is uploaded yet
  dlg.locator('[data-gre-use]').click()

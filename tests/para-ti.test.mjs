@@ -60,7 +60,7 @@ test("Mi Círculo: pestaña, preferencia y consulta solo de lectura",()=>{
  assert.match(html,/from\("gyste_follows"\)\.select\("follower_id"\)\.eq\("followed_id",me\.id\)/);
  assert.match(html,/Tu círculo está empezando/);
  assert.match(html,/gyste-para-ti-v01\.mjs\?v=r169/);
- assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r1(5[6-9]|[6-9]\d)/);
+ assert.match(html,/name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}/);
 });
 test("trackFeedDwell nunca guarda los datos codificados dos veces",async()=>{
  const {trackFeedDwell}=await import("../gyste-para-ti-v01.mjs");

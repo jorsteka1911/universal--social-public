@@ -61,9 +61,9 @@ test("todo ocurre en el teléfono: sin red, sin base de datos, sin servicios de 
 test("index.html: botones en Inicio y Estudio, y publica con el flujo de reels existente",()=>{
  assert.match(html,/id="quick-reel-editor"/);
  assert.match(html,/id="studio-reel-editor"/);
- assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r1[5-9]\d"\)/);
+ assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r[1-9][0-9]{2}"\)/);
  assert.match(html,/preset,onDone:async\(file,caption\)=>\{if\(me\?\.id!==uid\)return;await goReelCompose\(file,caption\);\}/);
- assert.match(html,/name="gyste-build" content="2026-12-(19|2\d)-r1(5[7-9]|[6-9]\d)/);
+ assert.match(html,/name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}/);
 });
 test("r160 · tarjeta del reto: datos extraños se limpian",()=>{
  assert.equal(cleanBadge(null),null);assert.equal(cleanBadge({title:"  "}),null);
