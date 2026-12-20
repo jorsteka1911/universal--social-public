@@ -1,5 +1,6 @@
 -- r182 · Escenario de pruebas (base aislada o producción dentro de un bloque que se deshace).
 -- Usa solo cuentas ficticias @gyste.invalid. Termina con RAISE EXCEPTION: todo se deshace.
+-- Producción 2026-12-20 tras aplicar: 34/34 como se esperaba (R1–R33 + R4b); 0 cuentas ficticias después.
 do $do$
 declare
   a uuid := gen_random_uuid(); b uuid := gen_random_uuid(); m uuid := gen_random_uuid(); x uuid := gen_random_uuid(); e uuid := gen_random_uuid();
@@ -7,7 +8,6 @@ declare
   adulto text := to_char(current_date - interval '30 years', 'YYYY-MM-DD');
   menor text := to_char(current_date - interval '17 years', 'YYYY-MM-DD');
   justo text := to_char(current_date - interval '18 years', 'YYYY-MM-DD');
-  procedure_ok boolean;
 begin
   -- R1 registro adulto con fecha
   begin
@@ -20,6 +20,8 @@ begin
   r := r || E'\nR3 fecha quitada de los datos de la cuenta/token (esperado false) → ' || v;
   select raw_user_meta_data->>'display_name' into v from auth.users where id = a;
   r := r || E'\nR4 nombre conservado (esperado A) → ' || coalesce(v,'null');
+  -- R4b solo en producción (la base aislada no tiene la tabla de perfiles con su disparador):
+  -- select count(*) into n from public.gyste_profiles where user_id = a; → esperado 1 (salió 1 el 2026-12-20)
   -- R5 menor rechazado
   begin
     insert into auth.users(id, email, aud, role, created_at, updated_at, raw_user_meta_data) values (m, 'r182-m@gyste.invalid', 'authenticated', 'authenticated', now(), now(), jsonb_build_object('birth_date',menor));
@@ -47,6 +49,7 @@ begin
   -- R11 inicio de sesión / recuperación: cambios normales de la cuenta no se ven afectados
   begin
     update auth.users set email = email where id in (a, b);
+    -- En producción además: update auth.users set last_sign_in_at = now(), recovery_token = '' where id in (a, b); → OK
     update auth.users set raw_user_meta_data = raw_user_meta_data || '{"x":1}' where id in (a, b);
     r := r || E'\nR11 cambios normales de la cuenta (inicio de sesión, recuperación, datos) → OK';
   exception when others then r := r || E'\nR11 cambios normales → FALLO (MAL): ' || sqlerrm; end;

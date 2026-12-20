@@ -22,6 +22,10 @@ Autorizado por el fundador el 2026-12-20, con 9 condiciones. Cómo se cumple cad
 - `privacidad.html` §17.
 - Pruebas: `tests/fecha-nacimiento.test.mjs`, `tests/fecha-nacimiento-browser.mjs` (360 y 390 px).
 
+## Estado
+- **Aplicado en Supabase** el 2026-12-20 (migración `20261220085126`). Definiciones idénticas a las probadas.
+  Datos existentes intactos (10 usuarios, misma huella). Prueba en producción con cuentas ficticias: 34/34; todo deshecho.
+
 ## Límites conocidos
 - Una versión antigua de la app (guardada en el teléfono) puede registrar una cuenta **sin** fecha. Se permite para no romper
   el registro; la app pedirá la fecha al entrar. Más adelante, con tu autorización, se puede exigir la fecha en el servidor.
