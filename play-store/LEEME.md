@@ -15,7 +15,7 @@
 | Textos de la ficha (nombre, descripción corta y larga) | ✅ `docs/campana-gyste.md` |
 | Manifiesto de la app (nombre, iconos, orientación, categorías) | ✅ `gyste.webmanifest` (r197) |
 | Enlace a la política de privacidad | ✅ `privacidad.html` con contacto gyste.soporte@gmail.com (falta la identificación legal completa antes del lanzamiento comercial) |
-| **Enlace web para pedir la eliminación de la cuenta** (Google lo exige a las apps con registro) | ❌ Pendiente. La Fase 2 ya está instalada en la base de datos, pero el botón «Eliminar mi cuenta» todavía no se ha publicado (necesita autorización) ; contacto ya disponible: gyste.soporte@gmail.com |
+| **Enlace web para pedir la eliminación de la cuenta** | ✅ https://gyste2025.vercel.app/eliminar-cuenta.html (r205) y botón en Mi perfil (r204) |
 | Formulario «Seguridad de los datos» en la consola de Google Play | ❌ Se rellena en la consola, después de pagar la cuenta |
 | Cuenta de desarrollador de Google Play (25 USD, pago único) | ⛔ NO autorizado. No se paga nada sin permiso de Jorge |
 | Paquete Android (.aab) con PWABuilder y archivo `/.well-known/assetlinks.json` | ❌ Se genera con PWABuilder después de crear la cuenta: el archivo necesita la huella de la clave de firma que da PWABuilder |
