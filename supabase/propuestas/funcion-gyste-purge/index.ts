@@ -1,4 +1,4 @@
-// GYSTE · Fase 2 · función de borde «gyste-purge». PROPUESTA: NO DESPLEGADA.
+// GYSTE · Fase 2 · función de borde «gyste-purge». Desplegada con autorización de Jorge (20/12/2026) para la prueba con cuenta ficticia.
 // Solo el FUNDADOR, con su sesión, puede usarla. Acciones:
 //   {action:"list"}                                  → cuántas eliminaciones han vencido (no borra nada)
 //   {action:"run", confirm:"BORRAR VENCIDAS"}         → para cada cuenta vencida (máx. 20 por vez):
