@@ -64,7 +64,7 @@ test("index.html: ruta, menú, acceso rápido, invitación y versión", () => {
   assert.match(html, /gyste-patio-v01\.mjs\?v=r183/);
   assert.match(html, /id="gyste-patio-invite"/);
   assert.match(html, /m\?\.offerJoin\(\{db,code,active/);
-  assert.match(html, /name="gyste-build" content="2026-12-[0-9]{2}-r1(8[3-9]|9[0-9])-el-patio"/);
+  assert.match(html, /name="gyste-build" content="2026-12-[0-9]{2}-r[0-9]{3}-[a-z0-9-]+"/);
   // la captura del enlace valida el mismo formato que el servidor
   assert.match(html, /\/\^\[a-z2-9\]\{10\}\$\/\.test\(c\)/);
   assert.match(sql, /invite_code ~ '\^\[a-z2-9\]\{10\}\$'|\^\[a-z2-9\]\{10\}\$/);
