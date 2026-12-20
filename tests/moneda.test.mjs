@@ -100,7 +100,7 @@ test("index.html: ajuste de moneda, equivalencias de promociones y versión r163
  assert.match(html,/void gysteBindMoneda\(uid\);/);
  assert.match(html,/data-offer-price="\$\{esc\(o\.price\)\}"/);
  assert.match(html,/import\("\/gyste-moneda-v01\.mjs\?v=20261219-catalog-price"\)/);
- assert.match(html,/name="gyste-build" content="2026-12-19-r1(6[3-9]|[7-9]\d)/);
+ assert.match(html,/name="gyste-build" content="2026-12-(?:19|20)-r1(6[3-9]|[7-9]\d)/);
 });
 
 test("precio guardado por GYSTE: separador español de miles conserva céntimos y moneda",()=>{
