@@ -67,3 +67,44 @@ test("index.html: carga el módulo solo en Mi Círculo, página 1, sin escribir 
  assert.doesNotMatch(mod,/innerHTML\s*=\s*[^a]/,"solo el avatar ya escapado va como HTML");
  assert.doesNotMatch(mod,/#1877F2/i);
 });
+
+test("corrección 1: cuenta las reacciones de TODAS las publicaciones con el contador «likes» (no solo 200)", ()=>{
+ const posts=Array.from({length:999},(_,i)=>({id:"p"+i,user_id:i%2?A:B,created_at:ago(1),likes:i===998?7:1}));
+ posts.push({id:"mio",user_id:ME,created_at:ago(1),likes:5});
+ const s=m.summarize(posts,null,ME,[A,B],now);
+ assert.equal(s.count,999);assert.equal(s.favorite.post.id,"p998");assert.equal(s.favorite.hearts,7);
+ assert.deepEqual(s.mine,{posts:1,hearts:5});
+ assert.equal("content" in s.favorite.post,false,"el resumen no guarda textos");
+});
+
+test("corrección 2: con datos incompletos dice «más de» y no señala a nadie como ausente", ()=>{
+ const posts=[{id:"a1",user_id:A,created_at:ago(1),likes:1}];
+ const s=m.summarize(posts,null,ME,[A,B,C],now,true);
+ assert.equal(s.incomplete,true);assert.deepEqual(s.quiet,[],"podría ser falso");
+ assert.equal(m.summarize(posts,null,ME,[A,B,C],now,false).quiet.length,2);
+ assert.equal(m.summarize([{id:"x",user_id:A,created_at:ago(1),likes:"abc"}],null,ME,[A],now).favorite,null,"un contador raro no rompe nada");
+});
+
+test("corrección 4: la caché dura 3 horas, solo esta semana, y se ignora si está estropeada", ()=>{
+ const s=m.summarize([{id:"a1",user_id:A,created_at:ago(1),likes:2}],null,ME,[A],now);
+ const raw=m.makeCache(s,"Congrí",now);
+ assert.equal(m.readCache(raw,new Date(now.getTime()+2*36e5)).favoriteText,"Congrí");
+ assert.equal(m.readCache(raw,new Date(now.getTime()+3*36e5+1)),null,"caducada");
+ assert.equal(m.readCache(raw,new Date(now.getTime()-60e3)),null,"reloj hacia atrás");
+ assert.equal(m.readCache("{roto",now),null);assert.equal(m.readCache(null,now),null);
+ assert.equal(m.readCache(raw,new Date(2026,11,27,10)),null,"otra semana");
+});
+
+test("index.html: una sola consulta de publicaciones sin texto, sin cifras si algo falla, y se puede apagar", ()=>{
+ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+ const fn=html.slice(html.indexOf("async function gysteLoadDomingo"),html.indexOf("let gysteReelEditorBusy"));
+ assert.match(fn,/select\("id,user_id,media_type,created_at,likes"\)/,"sin el texto de todas las publicaciones");
+ assert.doesNotMatch(fn,/from\("reactions"\)/,"no descarga reacciones una a una");
+ assert.match(fn,/if\(!ok\(\)\|\|bl\.error\)return;/,"si fallan los bloqueos, no se muestra");
+ assert.match(fn,/if\(!ok\(\)\|\|error\|\|!Array\.isArray\(data\)\)return;/,"si fallan las publicaciones, no se muestra");
+ assert.match(fn,/if\(pr\.error\)return;/,"si fallan los perfiles, no se muestra");
+ assert.match(fn,/data\.length>=m\.QUERY_LIMIT/,"marca los datos incompletos");
+ assert.match(fn,/blocked\.has\(id\)/);
+ assert.match(html,/id="gyste-domingo-toggle"/,"interruptor en Apariencia y datos");
+ assert.match(html,/!gysteDomingoOn\(uid\)\)return;/);
+});
