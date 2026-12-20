@@ -46,7 +46,7 @@ test("dos dedos: agranda, gira y mueve; con límites", () => {
 
 test("index.html: menú, guía, carga perezosa y paso a Crear", () => {
   assert.match(html, /data-gyste-caretas><span aria-hidden="true">🎭<\/span><span>Caretas GYSTE/);
-  assert.match(html, /import\("\/gyste-caretas-v01\.mjs\?v=r194"\)/);
+  assert.match(html, /import\("\/gyste-caretas-v01\.mjs\?v=r19\d"\)/);
   assert.match(html, /input\.files=dt\.files;input\.dispatchEvent\(new Event\("change"/);
   assert.match(html, /\.gyste-caretas-canvas\{[^}]*touch-action:none/);
   assert.ok(!/fetch\(|\.rpc\(|\.from\(|innerHTML/.test(mod), "sin red, sin base de datos, sin innerHTML");

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-20-r194-caretas">
+<meta name="gyste-build" content="2026-12-20-r195-caretas-cara">
 <link rel="manifest" href="/gyste.webmanifest">
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2115,7 +2115,7 @@ function gysteMaybeTip(){const uid=me?.id;if(!session||!uid)return;const id=gyst
 // r191 · Invitar a GYSTE: menú de compartir del teléfono; si no hay, copia el texto; si tampoco, abre WhatsApp.
 function gysteBindInvite(){document.querySelectorAll("[data-gyste-invite]").forEach(b=>b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{const m=await import("/gyste-invitar-v01.mjs?v=r191");const r=await m.shareInvite({nav:navigator,name:me?.display_name,open:u=>window.open(u,"_blank","noopener")});const t=m.statusText(r),st=b.closest("dialog")?document.getElementById("gyste-menu-update-status"):document.getElementById("gyste-invite-status");if(t&&st)st.textContent=t;}catch{}finally{b.disabled=false;}});}
 // r194 · Caretas GYSTE: editor dentro del teléfono; «Publicar en GYSTE» pasa la foto al creador de publicaciones.
-function gysteOpenCaretas(){const uid=me?.id;if(!uid)return;document.getElementById("quick-menu-dialog")?.close?.();import("/gyste-caretas-v01.mjs?v=r194").then(m=>{if(me?.id!==uid)return;m.openCaretas(document,{onPublish:async file=>{if(me?.id!==uid)return;await goCompose();const input=document.getElementById("media");if(!input)return;try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}catch{notice="Tu foto con caretas está lista: guárdala y adjúntala desde Crear.";}}});}).catch(()=>{});}
+function gysteOpenCaretas(){const uid=me?.id;if(!uid)return;document.getElementById("quick-menu-dialog")?.close?.();import("/gyste-caretas-v01.mjs?v=r195").then(m=>{if(me?.id!==uid)return;m.openCaretas(document,{onPublish:async file=>{if(me?.id!==uid)return;await goCompose();const input=document.getElementById("media");if(!input)return;try{const dt=new DataTransfer();dt.items.add(file);input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));}catch{notice="Tu foto con caretas está lista: guárdala y adjúntala desde Crear.";}}});}).catch(()=>{});}
 function gysteBindCaretas(){document.querySelectorAll("[data-gyste-caretas]").forEach(b=>b.onclick=()=>gysteOpenCaretas());}
 function gysteGuideGo(go){if(!go)return;if(go.caretas)return gysteOpenCaretas();if(go.filter==="circle"){if(!confirmNavigationDraft())return;saveHomeFeedPreference(me?.id===session?.user?.id?me?.id:null,"circle");resetFeedPage();sharedPostId=null;selectedSpaceId=null;homeFilter="circle";tab="feed";renderTab();window.scrollTo({top:0,behavior:"auto"});return;}if(go.tab)goTab(go.tab);}
 function gysteLoadGuide(){const uid=me?.id,open=gysteGuideOpen;gysteGuideOpen=null;import("/gyste-guia-v01.mjs?v=r194").then(m=>{const host=document.getElementById("gyste-guide-slot");if(!host||tab!=="help"||me?.id!==uid)return;m.renderGuide(host,{storage:localStorage,uid,open,onGo:go=>gysteGuideGo(go)});}).catch(()=>{const host=document.getElementById("gyste-guide-slot");if(host)host.innerHTML='<p class="muted">No se pudo abrir la guía ahora. Comprueba tu conexión e inténtalo de nuevo.</p>';});}
