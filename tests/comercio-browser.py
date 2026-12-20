@@ -200,12 +200,32 @@ def check(b,width):
  boxc.locator('.gyste-product').first.wait_for(timeout=5000)
  txt=N(boxc.inner_text());assert 'Mermelada de guayaba' in txt and 'retirado secreto' not in txt,txt
  assert '≈ 3,12 $' in txt and '3,00 € (precio del negocio)' in txt,txt
+ # 6b · r198 share a business: link to its card, nothing written
+ page.evaluate('window.__shared=[];Object.defineProperty(navigator,"share",{configurable:true,value:async d=>{window.__shared.push(d);}})')
+ sb=page.locator(f'[data-business-share="{BZ_SEC}"]');sb.click();page.wait_for_function('window.__shared.length===1',timeout=5000)
+ d=page.evaluate('window.__shared[0]')
+ assert d['url']=='https://gyste2025.vercel.app/?negocio='+BZ_SEC and 'Dulces Seguido' in d['text'] and 'La Habana' in d['text'],d
+ assert sb.bounding_box()['height']>=40
+ # [romper] without share menu or clipboard → WhatsApp link, once, even with a double tap
+ page.evaluate('Object.defineProperty(navigator,"share",{configurable:true,value:undefined});Object.defineProperty(navigator,"clipboard",{configurable:true,value:undefined});window.__opened=[];window.open=u=>{window.__opened.push(u);return null;}')
+ sb.dblclick();page.wait_for_function('window.__opened.length>=1',timeout=5000);page.wait_for_timeout(400)
+ op=[u for u in page.evaluate('window.__opened') if str(u).startswith('https:')];assert len(op)==1 and op[0].startswith('https://wa.me/?text=') and BZ_SEC in op[0],op
  # 7 · nothing else written, no errors, no sideways scroll
  tables={x[0] for x in page.evaluate('qa.writes')}
  assert tables<= {'gyste_products','gyste_post_tags'},tables
  assert not any(x[1]=='delete' for x in page.evaluate('qa.writes'))
  assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"no sideways scroll"
  assert not popups,popups
+ assert not errs,errs
+ # 8 · r198 deep link ?negocio= opens Negocios on that card; [romper] unknown or malformed id
+ page.goto('https://comercio-fixture.test/?negocio='+BZ_SEC)
+ page.locator(f'[data-business-id="{BZ_SEC}"].business-card-focus').wait_for(timeout=10000)
+ assert 'negocio=' not in page.url,page.url
+ page.goto('https://comercio-fixture.test/?negocio=99999999-9999-4999-8999-999999999999')
+ page.locator('text=Esa ficha no está publicada').first.wait_for(timeout=10000)
+ page.goto('https://comercio-fixture.test/?negocio=%3Cscript%3E')
+ page.locator('.home-tabs').first.wait_for(timeout=10000)
+ assert page.locator('.business-card-focus').count()==0 and 'negocio=' not in page.url
  assert not errs,errs
  ctx.close();print(f"{width}px PASS")
 with sync_playwright() as p:
