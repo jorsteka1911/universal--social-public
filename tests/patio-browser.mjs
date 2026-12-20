@@ -27,7 +27,8 @@ const FAKE = () => {
   return { from: q, rpc: async (fn, a) => { st.calls.push(fn);
     if (fn === "gyste_family_create") { const name = String(a.p_name || "").trim(); if (!name || name.length > 40) return { error: { message: "GYSTE_FAMILIA_NOMBRE" } };
       if (st.groups.filter(g => g.owner_id === ME).length >= 3) return { error: { message: "GYSTE_FAMILIA_LIMITE: puedes crear como máximo 3 grupos" } };
-      const g = { id: "g" + st.groups.length, owner_id: ME, name, emoji: a.p_emoji, invite_code: code(), created_at: new Date().toISOString() };
+      if (!["familia", "sangre", "adoptiva", "elegida"].includes(a.p_kind)) return { error: { message: "GYSTE_FAMILIA_TIPO" } };
+      const g = { id: "g" + st.groups.length, owner_id: ME, name, emoji: a.p_emoji, kind: a.p_kind, invite_code: code(), created_at: new Date().toISOString() };
       st.groups.push(g); st.members.push({ group_id: g.id, user_id: ME, role: "owner", joined_at: g.created_at }); return { data: { id: g.id, code: g.invite_code }, error: null }; }
     if (fn === "gyste_family_new_code") { const g = st.groups.find(x => x.id === a.p_group); g.invite_code = code(); return { data: { code: g.invite_code }, error: null }; }
     if (fn === "gyste_publish_with_audience_v1") { st.lastPost = a; return { data: null, error: null }; }
@@ -57,10 +58,12 @@ for (const w of [360, 390]) {
   await page.fill("#gp-name", "   "); await page.click("text=Crear nuestro Patio");
   ok(await page.getByText("Escribe un nombre de 1 a 40 letras").isVisible(), w + "px: [romper] nombre vacío rechazado");
   ok(!(await page.evaluate(() => __st.calls.includes("gyste_family_create"))), w + "px: [romper] no se llama al servidor con nombre vacío");
-  await page.fill("#gp-name", "Los Pérez de aquí y de allá"); await page.click("button[aria-label='Símbolo 🌳']"); await page.click("text=Crear nuestro Patio");
+  await page.fill("#gp-name", "Los Pérez de aquí y de allá"); await page.click("button[aria-label='Símbolo 🌳']"); await page.click("button:has-text('🤲 Adoptiva')"); await page.click("text=Crear nuestro Patio");
   await page.waitForSelector("text=Invita a tu familia");
   ok(await page.getByText("Los Pérez de aquí y de allá").first().isVisible(), w + "px: Patio creado y mostrado");
   ok(await page.evaluate(() => __st.groups[0].emoji) === "🌳", w + "px: símbolo elegido guardado");
+  ok(await page.evaluate(() => __st.groups[0].kind) === "adoptiva", w + "px: tipo de familia (adoptiva) guardado");
+  ok(await page.getByText("🤲 Adoptiva · Solo tú, de momento").isVisible(), w + "px: el tipo de familia se muestra");
   const link = await page.locator(".gp-link").textContent();
   ok(/^https:\/\/gyste2025\.vercel\.app\/\?familia=[a-z2-9]{10}$/.test(link), w + "px: enlace de invitación correcto");
   const wa = await page.locator("a.gp-wa").getAttribute("href");

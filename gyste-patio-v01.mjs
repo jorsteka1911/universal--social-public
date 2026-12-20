@@ -8,6 +8,14 @@ export const SELECTED_KEY = "gyste-patio-elegido-v1:";
 export const CODE_RE = /^[a-z2-9]{10}$/;
 export const EMOJIS = ["🏡", "🌳", "❤️", "🌻", "🍲", "🎉", "🌍", "⭐"];
 export const DEFAULT_NAME = "Nuestra familia";
+// Toda familia cuenta: la de sangre, la adoptiva y la que elegimos.
+export const KINDS = [
+  ["familia", "🏡", "Familia"],
+  ["sangre", "🌳", "De sangre"],
+  ["adoptiva", "🤲", "Adoptiva"],
+  ["elegida", "⭐", "La que elegimos"],
+];
+export function kindLabel(kind) { const k = KINDS.find(x => x[0] === kind); return k && k[0] !== "familia" ? k[1] + " " + k[2] : ""; }
 const MAX_TEXT = 2000;
 
 export function normalizeCode(value) {
@@ -98,6 +106,7 @@ textarea.gp-field{min-height:96px;resize:vertical}
 .gp-row{display:grid;gap:8px}
 @media(min-width:420px){.gp-row.two{grid-template-columns:1fr 1fr}}
 .gp-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.gp-kinds{flex-wrap:wrap;overflow:visible;margin:8px 0}
 .gp-chips button{flex:0 0 auto;min-height:44px;border-radius:999px;padding:8px 14px;border:1px solid var(--line);background:var(--panel);color:var(--txt);font-weight:600}
 .gp-chips button[aria-pressed="true"]{background:#e76f51;border-color:#e76f51;color:#fff}
 .gp-head{display:flex;gap:12px;align-items:center}
@@ -234,7 +243,7 @@ export async function render({ db, me, host, active = () => true, openPost = () 
   const ids = (mine.data || []).map(r => r.group_id);
   let groups = [];
   if (ids.length) {
-    const g = await db.from("gyste_family_groups").select("id,owner_id,name,emoji,invite_code,created_at").in("id", ids).order("created_at", { ascending: true });
+    const g = await db.from("gyste_family_groups").select("id,owner_id,name,emoji,kind,invite_code,created_at").in("id", ids).order("created_at", { ascending: true });
     if (!live()) return;
     if (g.error) { root.replaceChildren(el(doc, "p", { class: "gp-status err", text: errorText(g.error) })); return; }
     groups = g.data || [];
@@ -266,7 +275,7 @@ function hero(doc) {
   return el(doc, "section", { class: "gp-hero" }, [
     el(doc, "span", { class: "gp-sun", "aria-hidden": "true", text: "🏡" }),
     el(doc, "h2", { text: "El Patio de tu familia" }),
-    el(doc, "p", { text: "Un rincón privado para tu gente, viva donde viva: en tu ciudad o al otro lado del mundo." }),
+    el(doc, "p", { text: "Un rincón privado para tu gente, viva donde viva: la familia de sangre, la adoptiva o la que elegimos. Todas cuentan." }),
     el(doc, "ol", { class: "gp-steps" }, [
       el(doc, "li", {}, [el(doc, "b", { text: "1" }), el(doc, "span", { text: "Ponle nombre a tu Patio." })]),
       el(doc, "li", {}, [el(doc, "b", { text: "2" }), el(doc, "span", { text: "Envía un solo enlace por WhatsApp, SMS o correo." })]),
@@ -274,7 +283,9 @@ function hero(doc) {
 }
 
 function createCard(doc, { db, onCreated, first = false }) {
-  let emoji = EMOJIS[0];
+  let emoji = EMOJIS[0], kind = "familia";
+  const kinds = KINDS.map(([k, e, label]) => el(doc, "button", { type: "button", "aria-pressed": String(k === kind), text: e + " " + label }));
+  kinds.forEach((b, i) => b.onclick = () => { kind = KINDS[i][0]; kinds.forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
   const name = el(doc, "input", { class: "gp-field", id: first ? "gp-name" : null, maxlength: "40", value: DEFAULT_NAME, autocomplete: "off", "aria-label": "Nombre del Patio" });
   const status = el(doc, "p", { class: "gp-status", role: "status" });
   const picks = EMOJIS.map(e => el(doc, "button", { type: "button", "aria-pressed": String(e === emoji), "aria-label": "Símbolo " + e, text: e }));
@@ -285,7 +296,7 @@ function createCard(doc, { db, onCreated, first = false }) {
     if (!value || value.length > 40) { status.className = "gp-status err"; status.textContent = "Escribe un nombre de 1 a 40 letras."; name.focus(); return; }
     go.disabled = true; status.className = "gp-status"; status.textContent = "Creando…";
     try {
-      const { data, error } = await db.rpc("gyste_family_create", { p_name: value, p_emoji: emoji });
+      const { data, error } = await db.rpc("gyste_family_create", { p_name: value, p_emoji: emoji, p_kind: kind });
       if (error) throw error;
       celebrate(doc); onCreated(data?.id || null);
     } catch (e) { status.className = "gp-status err"; status.textContent = errorText(e); go.disabled = false; }
@@ -293,6 +304,7 @@ function createCard(doc, { db, onCreated, first = false }) {
   return el(doc, "section", { class: "gp-card" }, [
     el(doc, "h3", { text: first ? "Empieza aquí" : "Nuevo Patio" }),
     el(doc, "label", { for: first ? "gp-name" : null, class: "gp-muted", text: "¿Cómo se llama vuestra familia o grupo?" }), name,
+    el(doc, "div", { class: "gp-muted", text: "¿Qué familia sois? Todas cuentan:" }), el(doc, "div", { class: "gp-chips gp-kinds", role: "group", "aria-label": "Tipo de familia" }, kinds),
     el(doc, "div", { class: "gp-muted", text: "Elige un símbolo:" }), el(doc, "div", { class: "gp-emojis", role: "group", "aria-label": "Símbolo del Patio" }, picks),
     go, status]);
 }
@@ -319,7 +331,7 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
   }));
   root.append(el(doc, "section", { class: "gp-card" }, [
     el(doc, "div", { class: "gp-head" }, [el(doc, "span", { class: "gp-big", "aria-hidden": "true", text: group.emoji || "🏡" }),
-      el(doc, "div", {}, [el(doc, "h2", { text: group.name }), el(doc, "div", { class: "gp-meta", text: memberIds.length === 1 ? "Solo tú, de momento" : `${memberIds.length} personas en el Patio` })])]),
+      el(doc, "div", {}, [el(doc, "h2", { text: group.name }), el(doc, "div", { class: "gp-meta", text: [kindLabel(group.kind), memberIds.length === 1 ? "Solo tú, de momento" : `${memberIds.length} personas en el Patio`].filter(Boolean).join(" · ") })])]),
     faces]));
 
   // Invitar

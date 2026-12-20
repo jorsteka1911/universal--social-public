@@ -76,7 +76,18 @@ begin
   execute 'select public.gyste_family_leave($1)::text' using g into v; r := r || E'\nP24 B sale del grupo → ' || v;
   execute 'select count(*) from public.gyste_family_members' into n; r := r || E'\nP25 B ya no ve miembros (esperado 0) → ' || n;
   execute 'reset role';
-  select count(*) into n from public.gyste_family_members where group_id = g; r := r || E'\nP26 quedan en el grupo (esperado 2) → ' || n;
+  select count(*) into n from public.gyste_family_members where group_id = g; r := r || E'\nP26 filas conservadas en el grupo (nunca se borran, esperado 4) → ' || n;
+  select count(*) into n from public.gyste_family_members where group_id = g and left_at is null; r := r || E'\nP26b miembros activos (esperado 2) → ' || n;
+  select left_reason into v from public.gyste_family_members where group_id = g and user_id = bl; r := r || E'\nP26c la persona quitada queda marcada (esperado removed) → ' || v;
+  perform set_config('request.jwt.claims', json_build_object('sub',bl,'role','authenticated')::text, true); execute 'set local role authenticated';
+  begin execute 'select public.gyste_family_join($1)' using code2; r := r || E'\nP26d quitada vuelve con el código nuevo → OK (MAL)';
+  exception when others then r := r || E'\nP26d persona quitada intenta volver con el código nuevo → RECHAZADO'; end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_join($1)::text' using code2 into v; r := r || E'\nP26e B, que salió por sí misma, vuelve → ' || v;
+  execute 'select count(*) from public.gyste_family_members' into n; r := r || E'\nP26f B vuelve a ver los miembros activos (esperado 3) → ' || n;
+  execute 'select public.gyste_family_leave($1)::text' using g into v;
+  execute 'reset role';
   -- Publicación solo para la familia con el sistema existente (solo si existe: producción)
   if to_regprocedure('public.gyste_publish_with_audience_v1(jsonb,uuid[])') is null then
     r := r || E'\nP27–P29 se prueban solo en producción (la copia aislada no tiene esa función)';
@@ -100,6 +111,23 @@ begin
   begin execute 'select public.gyste_family_create(''   '')'; r := r || E'\nP31 nombre vacío → OK (MAL)';
   exception when others then r := r || E'\nP31 nombre vacío → RECHAZADO'; end;
   execute 'reset role';
+  -- Cerrar un Patio en el que solo queda quien lo creó: se marca cerrado, no se borra
+  perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select (public.gyste_family_create(''Familia que elegimos'', ''⭐'', ''elegida''))->>''code''' into code;
+  execute 'select kind from public.gyste_family_groups where invite_code = $1' using code into v; r := r || E'\nP31a tipo de familia guardado (esperado elegida) → ' || v;
+  select id into g from public.gyste_family_groups where invite_code = code;
+  execute 'select public.gyste_family_leave($1)::text' using g into v; r := r || E'\nP31b la dueña sola cierra su Patio → ' || v;
+  execute 'select count(*) from public.gyste_family_groups where id = $1' using g into n; r := r || E'\nP31c ya no lo ve (esperado 0) → ' || n;
+  execute 'select coalesce(public.gyste_family_preview($1)::text,''null'')' using code into v; r := r || E'\nP31d su enlace ya no invita (esperado null) → ' || v;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select id::text from public.gyste_family_groups where name = ''Uno''' into v;
+  execute 'select public.gyste_family_leave($1::uuid)::text' using v into v;
+  execute 'select (public.gyste_family_create(''Cuatro tras cerrar''))->>''code'' is not null' into v; r := r || E'\nP31e X, tras cerrar uno, puede crear otro (los cerrados no cuentan) → ' || v;
+  begin execute 'select public.gyste_family_create(''Cinco'', ''🏡'', ''inventado'')'; r := r || E'\nP31g tipo inventado → OK (MAL)';
+  exception when others then r := r || E'\nP31g tipo de familia inventado → RECHAZADO'; end;
+  execute 'reset role';
+  select count(*) into n from public.gyste_family_groups where id = g and closed_at is not null; r := r || E'\nP31f el Patio cerrado se conserva marcado (esperado 1) → ' || n;
   -- Borrado definitivo de la cuenta (Fase 2) se lleva sus filas
   delete from auth.users where id = c;
   select count(*) into n from public.gyste_family_members where user_id = c; r := r || E'\nP32 al borrar la cuenta ficticia C, sale del grupo (esperado 0) → ' || n;

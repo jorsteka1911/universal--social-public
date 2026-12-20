@@ -71,7 +71,19 @@ test("el módulo no usa innerHTML con datos de personas", () => {
   assert.match(mod, /gyste_publish_with_audience_v1/);
 });
 
-test("SQL r183 aditivo: sin DROP/TRUNCATE/DELETE sin WHERE", () => {
-  assert.ok(!/\bdrop\b|\btruncate\b/i.test(sql));
-  for (const m of sql.matchAll(/\bdelete from [^;]+;/gi)) assert.match(m[0], /\bwhere\b/i, m[0]);
+test("SQL r183 v2: ninguna orden de borrar (ni DROP, ni TRUNCATE, ni DELETE)", () => {
+  assert.ok(!/\bdrop\b|\btruncate\b|\bdelete\s+from\b/i.test(sql));
+  const down = readFileSync(new URL("../supabase/propuestas/20261220_grupo_familiar.down.sql", import.meta.url), "utf8");
+  assert.ok(!/\bdrop\b|\btruncate\b|\bdelete\s+from\b/i.test(down), "el apagado tampoco borra nada");
+  assert.match(down, /revoke execute on function public\.gyste_family_create\(text, text, text\)/);
+  assert.match(sql, /left_at = now\(\), left_reason = 'removed'/);
+  assert.match(sql, /set closed_at = now\(\)/);
+});
+
+test("todas las familias cuentan: tipos de familia", () => {
+  assert.deepEqual(P.KINDS.map(k => k[0]), ["familia", "sangre", "adoptiva", "elegida"]);
+  assert.equal(P.kindLabel("elegida"), "⭐ La que elegimos");
+  assert.equal(P.kindLabel("familia"), "");
+  assert.equal(P.kindLabel("<script>"), "");
+  assert.match(sql, /kind in \('familia', 'sangre', 'adoptiva', 'elegida'\)/);
 });
