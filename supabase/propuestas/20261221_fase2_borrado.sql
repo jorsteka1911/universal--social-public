@@ -1,4 +1,4 @@
--- Fase 2 v1 · Borrado definitivo de cuentas (28 días después de pedirlo). PROPUESTA: NO APLICADA.
+-- Fase 2 v1.1 · Borrado definitivo de cuentas (28 días después de pedirlo). PROPUESTA: NO APLICADA.
 -- Necesita: revisión de ChatGPT + autorización específica de Jorge. No se ejecuta sola: solo la llama la función de borde
 -- «gyste-purge» (service_role) cuando el fundador pulsa «Procesar eliminaciones vencidas».
 --
@@ -157,10 +157,11 @@ returns jsonb language sql volatile security definer set search_path = '' as $$ 
 create function public.gyste_purge_is_founder_v1(p_uid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$ select gyste_private.is_founder_v1(p_uid); $$;
 revoke all on function public.gyste_purge_due_v1(), public.gyste_purge_account_v1(uuid, uuid), public.gyste_purge_is_founder_v1(uuid) from public, anon, authenticated;
-grant execute on function public.gyste_purge_due_v1(), public.gyste_purge_account_v1(uuid, uuid), public.gyste_purge_is_founder_v1(uuid) to service_role;
+-- Instalado SIN permiso de ejecución (condición de ChatGPT). El permiso se da con 20261221_fase2_activar.sql.
+revoke all on function public.gyste_purge_due_v1(), public.gyste_purge_account_v1(uuid, uuid), public.gyste_purge_is_founder_v1(uuid) from service_role;
 
 revoke all on function gyste_private.purge_due_v1(), gyste_private.purge_account_v1(uuid, uuid) from public, anon, authenticated;
-grant execute on function gyste_private.purge_due_v1(), gyste_private.purge_account_v1(uuid, uuid) to service_role;
+revoke all on function gyste_private.purge_due_v1(), gyste_private.purge_account_v1(uuid, uuid) from service_role;
 
 do $$
 begin
@@ -171,6 +172,8 @@ begin
      or has_function_privilege('anon', 'public.gyste_purge_account_v1(uuid, uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.gyste_purge_due_v1()', 'execute')
      or has_function_privilege('authenticated', 'public.gyste_purge_is_founder_v1(uuid)', 'execute')
+     or has_function_privilege('service_role', 'public.gyste_purge_account_v1(uuid, uuid)', 'execute')
+     or has_function_privilege('service_role', 'gyste_private.purge_account_v1(uuid, uuid)', 'execute')
      or has_table_privilege('authenticated', 'gyste_private.account_purge_log', 'select') then
     raise exception 'fase2: permisos demasiado amplios';
   end if;
