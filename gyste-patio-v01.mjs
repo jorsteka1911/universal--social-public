@@ -66,6 +66,7 @@ export function errorText(error) {
   if (raw.includes("GYSTE_FAMILIA_NO_PERMITIDO")) return "Esa persona no puede recibir el Patio ahora.";
   if (raw.includes("GYSTE_FAMILIA_NO_DISPONIBLE")) return "No puedes unirte a este Patio.";
   if (raw.includes("GYSTE_FAMILIA_LLENA")) return "Este Patio ya tiene 30 personas, que es el máximo.";
+  if (raw.includes("GYSTE_FAMILIA_LIMITE") && raw.includes("esa persona")) return "Esa persona ya tiene 3 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_LIMITE")) return raw.includes("3 grupos") ? "Puedes crear como máximo 3 Patios." : "Ya estás en 10 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_NOMBRE")) return "Escribe un nombre de 1 a 40 letras.";
   if (raw.includes("GYSTE_FAMILIA_DUENO")) return "Primero traspasa el Patio a otra persona de la familia.";
@@ -223,6 +224,8 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
     try {
       const { data, error } = await db.rpc("gyste_family_join", { p_code: code, p_follow: follow.checked });
       if (error) throw error;
+      // v4: los fallos esperados llegan como respuesta {ok:false, error} (así el intento queda contado).
+      if (data && data.ok === false) throw new Error(String(data.error || "GYSTE_FAMILIA_ERROR"));
       clearPending(storage); close(); celebrate(doc);
       if (data?.id) { try { storage?.setItem(SELECTED_KEY + "last", data.id); } catch {} }
       onJoined(data?.id || null);
@@ -300,7 +303,7 @@ function createCard(doc, { db, onCreated, first = false }) {
   const status = el(doc, "p", { class: "gp-status", role: "status" });
   const picks = EMOJIS.map(e => el(doc, "button", { type: "button", "aria-pressed": String(e === emoji), "aria-label": "Símbolo " + e, text: e }));
   picks.forEach(b => b.onclick = () => { emoji = b.textContent; picks.forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
-  const follow = el(doc, "input", { type: "checkbox", id: first ? "gp-create-follow" : null, checked: true });
+  const follow = el(doc, "input", { type: "checkbox", id: first ? "gp-create-follow" : null });   // v4: desactivado por defecto
   const followLabel = el(doc, "label", { class: "gp-check" }, [follow, el(doc, "span", { text: "Seguirnos mutuamente con quien de la familia también lo acepte (opcional, lo puedes cambiar después)." })]);
   const go = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Crear nuestro Patio" });
   go.onclick = async () => {

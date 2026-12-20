@@ -148,3 +148,20 @@ aplicar dos veces: bloqueado por el candado («ya existe algún objeto con estos
 - **Rama de Supabase**: es un servicio de pago → no se crea (regla: sin gastos). Entorno de pruebas = base aislada.
 - **Copia de seguridad**: antes de aplicar se guarda la huella de **contenido** (md5 de todas las filas ordenadas) de `gyste_follows`, `gyste_post_audience` y `posts`, y se compara después: solo pueden cambiar por acciones de El Patio.
 - **Storage / Vault / cron**: no aplican a El Patio (no toca archivos ni programa tareas). Se exigirán en la Fase 2.
+
+## v4 — correcciones de la revisión de ChatGPT sobre v3 (commit 7c5d006)
+
+| Punto pedido | Qué cambia en el SQL | Prueba |
+|---|---|---|
+| A. Intentos fallidos contados aunque falle | `gyste_family_join` ya no lanza errores en los fallos esperados: devuelve `{ok:false, error:'GYSTE_FAMILIA_…'}` y la transacción se confirma con el intento anotado | Escenario V4A1–V4A3; concurrencia `[v4-A]`: 22 fallos en 22 transacciones → contador 22; el intento 23, incluso con un código bueno → DEMASIADOS |
+| B. Publicar y cambiar audiencia frente a entradas, salidas y expulsiones simultáneas | `gyste_family_publish` y `gyste_family_set_follow` cierran la fila del Patio (`FOR UPDATE`) antes de mirar quién está, igual que unirse, salir, expulsar y traspasar | Concurrencia `[v4-B]`: 6 rondas de publicar + unirse (+ expulsar, + salir) a la vez → 0 personas activas fuera de la audiencia y 0 personas que ya no están dentro |
+| C. Propietario en Patios cerrados o sin sucesor | `owner_id` admite vacío con `ON DELETE SET NULL`, y la comprobación `owner_open_chk` exige propietario en todo Patio ABIERTO. `family_handover_v1` cierra los Patios sin sucesor | Escenario C4f (abierto → bloqueado), V4C1–V4C6 (cerrado → la cuenta ficticia se puede eliminar, el Patio se conserva sin referencia; traspaso automático sin sucesor → cerrado) |
+| D. Seguimientos mutuos desactivados por defecto | `gyste_family_create(… p_follow default false)`; la casilla de crear sale sin marcar | Escenario V4D; pruebas unitarias v4 |
+| E. Traspaso respeta límites | `gyste_family_transfer` toma el candado de quien recibe (orden persona → Patio, igual que unirse) y comprueba sus 3 Patios propios abiertos | Escenario V4E2–V4E3; concurrencia `[v4-E]`: traspaso + 2 creaciones a la vez → nunca más de 3 |
+| F. Pruebas | `tests/db/r183-patio-escenario.sql` (V4…), `tests/db/r183-concurrencia.sh` (`[v4-…]`), `tests/patio.test.mjs` (v4) | Todas pasan en la base aislada local PostgreSQL 16 |
+
+Límite conocido (honesto): si una función falla por un error **inesperado** (no uno de los previstos), la transacción
+entera se deshace y ese intento no queda contado; PostgreSQL no tiene transacciones autónomas sin extensiones
+adicionales. Los fallos previstos (enlace no válido, caducado o apagado; expulsado; bloqueo; lleno; límite) sí cuentan.
+
+Estado: **NO aplicado en producción.** Fase 2 apagada. Sin gastos.

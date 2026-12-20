@@ -39,7 +39,7 @@ const FAKE = () => {
     if (fn === "gyste_family_set_follow") { st.members.find(m => m.user_id === ME).follow_family = a.p_on; return { data: { ok: true, linked: 0 }, error: null }; }
     if (fn === "gyste_family_preview") { if (a.p_code === "zzzzzzzzzz") return { data: null, error: null };
       return { data: { name: "Los Pérez", emoji: "🌳", owner: "Ana", members: 4, joined: false }, error: null }; }
-    if (fn === "gyste_family_join") { st.lastJoin = a; if (a.p_code === "llenollen2") return { error: { message: "GYSTE_FAMILIA_LLENA" } }; return { data: { id: "gX", already: false, linked: 3 }, error: null }; }
+    if (fn === "gyste_family_join") { st.lastJoin = a; if (a.p_code === "llenollen2") return { data: { ok: false, error: "GYSTE_FAMILIA_LLENA" }, error: null }; /* v4: fallo como respuesta */ return { data: { id: "gX", already: false, linked: 3 }, error: null }; }
     if (fn === "gyste_family_leave") return { data: { ok: true }, error: null };
     return { error: { message: "desconocida" } }; } };
 };
@@ -68,7 +68,7 @@ for (const w of [360, 390]) {
   ok(await page.getByText("Los Pérez de aquí y de allá").first().isVisible(), w + "px: Patio creado y mostrado");
   ok(await page.evaluate(() => __st.groups[0].emoji) === "🌳", w + "px: símbolo elegido guardado");
   ok(await page.evaluate(() => __st.groups[0].kind) === "adoptiva", w + "px: tipo de familia (adoptiva) guardado");
-  ok(await page.evaluate(() => __st.lastCreate.p_follow) === true, w + "px: al crear, seguimientos mutuos aceptados (casilla visible y marcada)");
+  ok(await page.evaluate(() => __st.lastCreate.p_follow) === false, w + "px: [v4-D] al crear, seguimientos mutuos NO aceptados por defecto (casilla sin marcar)");
   ok(await page.getByText(/Válido hasta el/).isVisible(), w + "px: [C9] el enlace muestra su caducidad");
   ok(await page.getByText("🤲 Adoptiva · Solo tú, de momento").isVisible(), w + "px: el tipo de familia se muestra");
   const link = await page.locator(".gp-link").textContent();

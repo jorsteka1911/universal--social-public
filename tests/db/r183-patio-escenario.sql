@@ -1,4 +1,4 @@
--- r183 v3 · «El Patio»: escenario con cuentas FICTICIAS dentro de un bloque que se DESHACE (RAISE EXCEPTION final).
+-- r183 v4 · «El Patio»: escenario con cuentas FICTICIAS dentro de un bloque que se DESHACE (RAISE EXCEPTION final).
 -- Cada corrección de ChatGPT tiene su prueba negativa (marcada [C1]…[C10]). «RECHAZADO» = lo esperado.
 -- Se puede ejecutar en la base aislada (tras r183-preparar-base-aislada.sql) o en producción (todo se deshace).
 do $do$
@@ -76,8 +76,7 @@ begin
   -- [C2] Bloqueos entre TODOS los miembros
   insert into public.gyste_blocks(blocker_id, blocked_id) values (c, bl);   -- C (miembro, no dueña) bloquea a BL
   perform set_config('request.jwt.claims', json_build_object('sub',bl,'role','authenticated')::text, true); execute 'set local role authenticated';
-  begin execute 'select public.gyste_family_join($1, true)' using code; r := r || E'\nC2a bloqueado por un miembro se une → OK (MAL)';
-  exception when others then r := r || E'\nC2a [C2] persona bloqueada por un MIEMBRO (no la dueña) intenta unirse → RECHAZADO'; end;
+  execute 'select public.gyste_family_join($1, true)::text' using code into v; r := r || E'\nC2a [C2] persona bloqueada por un MIEMBRO (no la dueña) intenta unirse (esperado ok false NO_DISPONIBLE) → ' || v;
   execute 'reset role';
   -- E se une y DESPUÉS C la bloquea: ninguno de los dos ve al otro
   perform set_config('request.jwt.claims', json_build_object('sub',e,'role','authenticated')::text, true); execute 'set local role authenticated';
@@ -121,8 +120,7 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub',b,'role','authenticated')::text, true); execute 'set local role authenticated';
   execute 'select count(*) from public.posts where id = $1' using pid into n; r := r || E'\nC5e [C5] B expulsada ve la publicación familiar (esperado 0) → ' || n;
-  begin execute 'select public.gyste_family_join($1)' using code; r := r || E'\nC5f expulsada vuelve → OK (MAL)';
-  exception when others then r := r || E'\nC5f expulsada intenta volver → RECHAZADO'; end;
+  execute 'select public.gyste_family_join($1)::text' using code into v; r := r || E'\nC5f expulsada intenta volver (esperado ok false NO_DISPONIBLE) → ' || v;
   execute 'reset role';
   -- [C1] A desactiva su cuenta: no puede administrar ni leer con su token antiguo; su publicación deja de verse
   insert into public.gyste_account_deletion_requests(user_id, mode) values (c, 'deactivate');
@@ -153,7 +151,7 @@ begin
   execute 'reset role';
   -- Eliminar a la nueva dueña sin traspaso previo está impedido por la clave foránea (no se pierde el Patio de nadie)
   begin delete from auth.users where id = c; r := r || E'\nC4f borrar dueña sin traspaso → OK (MAL)';
-  exception when foreign_key_violation then r := r || E'\nC4f [C4] borrar la cuenta de la dueña sin traspaso → RECHAZADO (clave foránea)'; end;
+  exception when check_violation or foreign_key_violation then r := r || E'\nC4f [C4/v4-C] borrar la cuenta de la dueña de un Patio ABIERTO sin traspaso → RECHAZADO (' || sqlerrm || ')'; end;
   execute 'select gyste_private.family_handover_v1($1)::text' using c into v; r := r || E'\nC4g [C4] traspaso automático de la Fase 2 (esperado transferred 1, a E) → ' || v;
   select owner_id::text into v from public.gyste_family_groups where id = g; r := r || E'\nC4h nueva dueña es E → ' || (v = e::text)::text;
 
@@ -164,15 +162,12 @@ begin
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
   execute 'select coalesce(public.gyste_family_preview($1)::text,''null'')' using code2 into v; r := r || E'\nC9b [C9] invitación apagada no se ve (esperado null) → ' || v;
-  begin execute 'select public.gyste_family_join($1)' using code2; r := r || E'\nC9c unirse con invitación apagada → OK (MAL)';
-  exception when others then r := r || E'\nC9c [C9] unirse con invitaciones apagadas → RECHAZADO'; end;
+  execute 'select public.gyste_family_join($1)::text' using code2 into v; r := r || E'\nC9c [C9] unirse con invitaciones apagadas (esperado ok false NO_EXISTE) → ' || v;
   execute 'reset role';
   update public.gyste_family_groups set invites_open = true, invite_expires_at = now() - interval '1 minute' where id = g;  -- simula caducidad
   perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
-  begin execute 'select public.gyste_family_join($1)' using code2; r := r || E'\nC9d invitación caducada → OK (MAL)';
-  exception when others then r := r || E'\nC9d [C9] unirse con invitación caducada → RECHAZADO'; end;
-  begin execute 'select public.gyste_family_join($1)' using code; r := r || E'\nP22 código antiguo → OK (MAL)';
-  exception when others then r := r || E'\nP22 X con el código antiguo → RECHAZADO'; end;
+  execute 'select public.gyste_family_join($1)::text' using code2 into v; r := r || E'\nC9d [C9] unirse con invitación caducada (esperado ok false NO_EXISTE) → ' || v;
+  execute 'select public.gyste_family_join($1)::text' using code into v; r := r || E'\nP22 X con el código antiguo (esperado ok false NO_EXISTE) → ' || v;
   -- límite de consultas: 30 cada 10 minutos
   n := 0;
   begin
@@ -206,5 +201,54 @@ begin
   -- Borrado definitivo (Fase 2, apagada) de un miembro que NO es dueño: su fila se va con él
   delete from auth.users where id = b;
   select count(*) into n from public.gyste_family_members where user_id = b; r := r || E'\nP32 al borrar la cuenta ficticia B (no dueña), sale del grupo (esperado 0) → ' || n;
-  raise exception 'PRUEBA R183 v3 (todo se deshace):%', r;
+
+  -- ===== v4 (revisión de ChatGPT sobre v3) =====
+  -- [v4-A] Intentos fallidos contados: X hace intentos con códigos falsos; el contador sube y no se deshace.
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_join(''zzzzzzzzzz'')::text' into v; r := r || E'\nV4A1 [v4-A] código falso → ' || v;
+  execute 'reset role';
+  select hits into n from gyste_private.family_rate where key = 'j:' || x; r := r || E'\nV4A2 [v4-A] intentos anotados de X tras fallar (antes 3 fallos + este; esperado 4) → ' || n;
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  for i in 1..17 loop execute 'select public.gyste_family_join(''zzzzzzzzzz'')::text' into v; end loop;
+  r := r || E'\nV4A3 [v4-A] intento 21 de la hora → ' || v;
+  execute 'reset role';
+
+  -- [v4-D] Crear sin decir nada: seguimientos DESACTIVADOS
+  perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_create(''Patio de A dos'')' into j; g := (j->>'id')::uuid; code := j->>'code';
+  execute 'reset role';
+  select follow_family::text into v from public.gyste_family_members where group_id = g and user_id = a; r := r || E'\nV4D [v4-D] al crear sin indicarlo, ¿acepta seguimientos? (esperado false) → ' || v;
+
+  -- [v4-E] Traspasar a quien ya tiene 3 Patios propios: rechazado. (X tiene 3 abiertos: Dos, Tres, Cuatro tras cerrar)
+  update public.gyste_family_groups set invite_expires_at = now() + interval '1 day' where id = g;
+  delete from gyste_private.family_rate where key = 'j:' || x;   -- (solo en esta prueba que se deshace) X ya agotó sus intentos arriba
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_join($1)::text' using code into v; r := r || E'\nV4E1 X se une al Patio de A → ' || v;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('sub',a,'role','authenticated')::text, true); execute 'set local role authenticated';
+  begin execute 'select public.gyste_family_transfer($1,$2)' using g, x; r := r || E'\nV4E2 traspaso a quien tiene 3 → OK (MAL)';
+  exception when others then r := r || E'\nV4E2 [v4-E] traspasar a quien ya tiene 3 Patios → RECHAZADO (' || sqlerrm || ')'; end;
+  execute 'reset role';
+  select (owner_id = a)::text into v from public.gyste_family_groups where id = g; r := r || E'\nV4E3 A sigue siendo la dueña → ' || v;
+
+  -- [v4-C] Un Patio CERRADO no bloquea la eliminación de la cuenta de quien lo creó (Fase 2, apagada; aquí se deshace).
+  delete from public.gyste_account_deletion_requests where user_id = d;   -- (prueba que se deshace) D activa
+  perform set_config('request.jwt.claims', json_build_object('sub',d,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select (public.gyste_family_create(''Patio de D''))->>''id''' into v; g2 := v::uuid;
+  execute 'select public.gyste_family_leave($1)::text' using g2 into v; r := r || E'\nV4C1 D, sola, cierra su Patio → ' || v;
+  execute 'reset role';
+  begin delete from auth.users where id = d; r := r || E'\nV4C2 [v4-C] eliminar la cuenta de quien solo tiene un Patio CERRADO → PERMITIDO';
+  exception when others then r := r || E'\nV4C2 eliminar cuenta con Patio cerrado → BLOQUEADO (MAL: ' || sqlerrm || ')'; end;
+  select coalesce(owner_id::text, 'null') || ' cerrado=' || (closed_at is not null)::text into v from public.gyste_family_groups where id = g2;
+  r := r || E'\nV4C3 el Patio cerrado se conserva, sin referencia (esperado null cerrado=true) → ' || v;
+  begin update public.gyste_family_groups set owner_id = null where id = g; r := r || E'\nV4C4 Patio abierto sin dueña → OK (MAL)';
+  exception when check_violation then r := r || E'\nV4C4 [v4-C] dejar un Patio ABIERTO sin dueña → RECHAZADO (comprobación)'; end;
+  -- handover cierra el Patio sin sucesor (A tiene «Patio de A dos» con X; X se va; el traspaso automático lo cierra)
+  perform set_config('request.jwt.claims', json_build_object('sub',x,'role','authenticated')::text, true); execute 'set local role authenticated';
+  execute 'select public.gyste_family_leave($1)' using g;
+  execute 'reset role';
+  execute 'select gyste_private.family_handover_v1($1)::text' using a into v; r := r || E'\nV4C5 [v4-C] traspaso automático sin sucesor (esperado closed 1) → ' || v;
+  begin delete from auth.users where id = a; r := r || E'\nV4C6 [v4-C] tras el traspaso automático, la cuenta de A ya no queda bloqueada por sus Patios → PERMITIDO';
+  exception when others then r := r || E'\nV4C6 cuenta de A → BLOQUEADA (' || sqlerrm || ')'; end;
+  raise exception 'PRUEBA R183 v4 (todo se deshace):%', r;
 end $do$;

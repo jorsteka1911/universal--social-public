@@ -47,6 +47,8 @@ test("mensajes claros para cada error del servidor", () => {
   assert.match(P.errorText({ message: "GYSTE_FAMILIA_LLENA" }), /30/);
   assert.match(P.errorText({ message: "GYSTE_FAMILIA_LIMITE: puedes crear como máximo 3 grupos" }), /3 Patios/);
   assert.match(P.errorText({ message: "GYSTE_FAMILIA_LIMITE: ya estás en 10 grupos" }), /10 Patios/);
+  assert.match(P.errorText({ message: "GYSTE_FAMILIA_LIMITE: esa persona ya tiene 3 grupos" }), /Esa persona ya tiene 3 Patios/);
+  assert.match(P.errorText(new Error("GYSTE_FAMILIA_LIMITE")), /10 Patios/);
   assert.match(P.errorText({ code: "PGRST202", message: "Could not find the function" }), /muy pronto/);
   assert.match(P.errorText({ code: "42501", message: "permission denied for function gyste_family_join" }), /muy pronto/, "[C10] apagado");
   assert.match(P.errorText({ message: "GYSTE_CUENTA_NO_ACTIVA: x" }), /desactivada/, "[C1]");
@@ -101,6 +103,32 @@ test("v3: correcciones de la revisión presentes en el SQL", () => {
   assert.match(sql, /char_length\(alphabet\) <> 32/, "[C8] alfabeto comprobado");
   assert.match(sql, /invite_expires_at/, "[C9] caducidad");
   assert.match(sql, /family_rate_v1\('j:'/, "[C9] límite de intentos");
-  assert.match(sql, /owner_id uuid not null references auth\.users\(id\),/, "[C4] el dueño sin cascada");
+  assert.match(sql, /owner_id uuid references auth\.users\(id\) on delete set null/, "[C4/v4-C] dueño: se vacía solo en Patios cerrados");
+  assert.match(sql, /check \(closed_at is not null or owner_id is not null\)/, "[v4-C] un Patio abierto siempre tiene dueño");
   assert.match(sql, /p_follow boolean default false/, "[C3] seguimientos no aceptados por defecto al unirse");
+});
+
+test("v4: correcciones de la revisión de v3 presentes en el SQL", () => {
+  const fn = name => { const i = sql.indexOf("create function public." + name + "("); assert.ok(i > 0, name); return sql.slice(i, sql.indexOf("end $$;", i)); };
+  const join = fn("gyste_family_join");
+  const afterRate = join.slice(join.indexOf("family_rate_v1"));
+  assert.ok(!/raise exception/.test(afterRate), "[v4-A] unirse no lanza errores: el intento queda contado");
+  for (const e of ["NO_EXISTE", "NO_DISPONIBLE", "LLENA", "LIMITE", "DEMASIADOS"]) assert.match(join, new RegExp("'ok', false, 'error', 'GYSTE_FAMILIA_" + e + "'"), e);
+  for (const f of ["gyste_family_publish", "gyste_family_set_follow", "gyste_family_join", "gyste_family_leave", "gyste_family_remove", "gyste_family_transfer"]) {
+    assert.match(fn(f), /for update/, "[v4-B] " + f + " cierra la fila del Patio");
+  }
+  const pub = fn("gyste_family_publish");
+  assert.ok(pub.indexOf("for update") < pub.indexOf("array_agg"), "[v4-B] cierra antes de calcular la audiencia");
+  assert.match(sql, /p_kind text default 'familia', p_follow boolean default false\)/, "[v4-D] crear: seguimientos desactivados por defecto");
+  assert.ok(!/(p_follow|follow_family)[^,;)]*default true/.test(sql), "[v4-D] ningún consentimiento activado por defecto");
+  const tr = fn("gyste_family_transfer");
+  assert.match(tr, /'gyste_family_user:' \|\| p_new_owner/, "[v4-E] candado de quien recibe");
+  assert.match(tr, /owner_id = p_new_owner and closed_at is null\) >= 3/, "[v4-E] límite de 3 de quien recibe");
+  assert.ok(tr.indexOf("pg_advisory_xact_lock") < tr.indexOf("for update"), "[v4-E] mismo orden de candados que unirse (persona → Patio)");
+});
+
+test("v4: la pantalla — crear sin seguimientos marcados y fallos de unirse como respuesta", () => {
+  const src = readFileSync(new URL("../gyste-patio-v01.mjs", import.meta.url), "utf8");
+  assert.ok(!/gp-create-follow" : null, checked: true/.test(src), "crear: casilla sin marcar");
+  assert.match(src, /data && data\.ok === false/, "unirse: lee {ok:false}");
 });

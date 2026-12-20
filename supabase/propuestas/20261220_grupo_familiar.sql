@@ -1,4 +1,4 @@
--- r183 v3 · «El Patio»: grupo familiar con un solo enlace. Para cualquier familia del mundo.
+-- r183 v4 · «El Patio»: grupo familiar con un solo enlace. Para cualquier familia del mundo.
 -- Solo añade cosas nuevas. Ninguna orden que elimine tablas, las vacíe o borre filas.
 -- Salir, expulsar o cerrar solo MARCA filas (left_at, closed_at).
 --
@@ -20,6 +20,18 @@
 --  9. Invitaciones: caducan (30 días por defecto, 1–90), se pueden apagar, límite de consultas (30 cada 10 min por
 --     persona o por conexión) y de intentos de unirse (20 por hora); la invitación muestra solo el primer nombre.
 -- 10. Reversión = apagado: quita TODOS los permisos (funciones públicas y privadas, tablas). No borra nada.
+--
+-- Cambios de v4 (revisión de ChatGPT sobre v3, commit 7c5d006):
+--  A. Intentos fallidos SIEMPRE contados: gyste_family_join ya no lanza errores en los fallos esperados (enlace no
+--     válido, caducado o apagado; expulsado; bloqueo; lleno; límite; demasiados intentos). Devuelve
+--     {ok:false, error:'GYSTE_FAMILIA_…'} y la transacción se confirma con el intento anotado.
+--  B. Publicar en familia y aceptar seguimientos también cierran la fila del Patio (FOR UPDATE), igual que unirse,
+--     salir, expulsar y traspasar: la audiencia no puede cambiar a mitad de una publicación.
+--  C. Propietario: en un Patio abierto siempre hay propietario (comprobación owner_open_chk), así que la cuenta no
+--     puede eliminarse sin traspasar antes; en un Patio cerrado la referencia se vacía (ON DELETE SET NULL) y ya no
+--     bloquea la futura eliminación. family_handover_v1 cierra los Patios sin sucesor.
+--  D. Seguimientos mutuos DESACTIVADOS por defecto también al crear (p_follow default false), igual que al unirse.
+--  E. Traspasar respeta el límite de 3 Patios propios de quien recibe, con su candado de persona.
 begin;
 
 do $$
@@ -38,7 +50,9 @@ end $$;
 -- 1. Tablas (nuevas y vacías).
 create table public.gyste_family_groups (
   id uuid primary key default gen_random_uuid(),
-  owner_id uuid not null references auth.users(id),   -- sin cascada: hay que traspasar antes (family_handover_v1)
+  -- v4: en un Patio ABIERTO siempre hay propietario (comprobación de abajo), así que la cuenta no puede eliminarse sin
+  -- traspasar antes (family_handover_v1). En un Patio CERRADO la referencia se vacía y no bloquea la futura eliminación.
+  owner_id uuid references auth.users(id) on delete set null,
   name text not null check (char_length(btrim(name)) between 1 and 40),
   emoji text not null default '🏡' check (char_length(emoji) between 1 and 8),
   -- Toda familia cuenta: de sangre, adoptiva, la que elegimos, o simplemente «familia».
@@ -47,7 +61,8 @@ create table public.gyste_family_groups (
   invite_expires_at timestamptz not null default now() + interval '30 days',
   invites_open boolean not null default true,
   created_at timestamptz not null default now(),
-  closed_at timestamptz                                 -- se marca al cerrar; nunca se borra
+  closed_at timestamptz,                                -- se marca al cerrar; nunca se borra
+  constraint gyste_family_groups_owner_open_chk check (closed_at is not null or owner_id is not null)
 );
 create index gyste_family_groups_owner_idx on public.gyste_family_groups(owner_id);
 
@@ -194,7 +209,7 @@ end $$;
 
 -- 3. Funciones públicas.
 -- Crear un Patio.
-create function public.gyste_family_create(p_name text, p_emoji text default '🏡', p_kind text default 'familia', p_follow boolean default true)
+create function public.gyste_family_create(p_name text, p_emoji text default '🏡', p_kind text default 'familia', p_follow boolean default false)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := gyste_private.family_guard_v1();
@@ -270,35 +285,37 @@ declare
   v_prev public.gyste_family_members%rowtype;
   v_linked int := 0;
 begin
+  -- v4: el intento se cuenta SIEMPRE. Los fallos esperados no lanzan error (eso desharía el contador): devuelven
+  -- {ok:false, error:...} y la transacción termina bien, con el intento ya anotado.
   if not gyste_private.family_rate_v1('j:' || v_uid::text, 20, interval '1 hour') then
-    raise exception 'GYSTE_FAMILIA_DEMASIADOS: demasiados intentos, espera un rato' using errcode = '54000';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_DEMASIADOS');
   end if;
   perform pg_advisory_xact_lock(hashtextextended('gyste_family_user:' || v_uid::text, 0));
   select * into g from public.gyste_family_groups
    where invite_code = lower(btrim(coalesce(p_code, ''))) and closed_at is null
    for update;
   if not found or not g.invites_open or g.invite_expires_at <= now() then
-    raise exception 'GYSTE_FAMILIA_NO_EXISTE: el enlace no es válido, ha caducado o se ha cambiado' using errcode = 'P0002';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_NO_EXISTE');
   end if;
   select * into v_prev from public.gyste_family_members where group_id = g.id and user_id = v_uid;
   if found and v_prev.left_at is null then
-    return jsonb_build_object('id', g.id, 'already', true, 'linked', 0);
+    return jsonb_build_object('ok', true, 'id', g.id, 'already', true, 'linked', 0);
   end if;
   if found and v_prev.left_reason = 'removed' then
-    raise exception 'GYSTE_FAMILIA_NO_DISPONIBLE: no puedes unirte a este grupo' using errcode = '42501';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_NO_DISPONIBLE');
   end if;
   -- Bloqueos con CUALQUIER miembro activo (en los dos sentidos).
   if exists (select 1 from public.gyste_family_members fm join public.gyste_blocks b
        on (b.blocker_id = fm.user_id and b.blocked_id = v_uid) or (b.blocker_id = v_uid and b.blocked_id = fm.user_id)
      where fm.group_id = g.id and fm.left_at is null) then
-    raise exception 'GYSTE_FAMILIA_NO_DISPONIBLE: no puedes unirte a este grupo' using errcode = '42501';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_NO_DISPONIBLE');
   end if;
   if (select count(*) from public.gyste_family_members where group_id = g.id and left_at is null) >= 30 then
-    raise exception 'GYSTE_FAMILIA_LLENA: el grupo ya tiene 30 miembros' using errcode = '54000';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_LLENA');
   end if;
   if (select count(*) from public.gyste_family_members fx join public.gyste_family_groups gg on gg.id = fx.group_id
       where fx.user_id = v_uid and fx.left_at is null and gg.closed_at is null) >= 10 then
-    raise exception 'GYSTE_FAMILIA_LIMITE: ya estás en 10 grupos' using errcode = '54000';
+    return jsonb_build_object('ok', false, 'error', 'GYSTE_FAMILIA_LIMITE');
   end if;
   if v_prev.user_id is not null then
     update public.gyste_family_members
@@ -309,7 +326,7 @@ begin
   end if;
   if coalesce(p_follow, false) then v_linked := gyste_private.family_link_v1(g.id, v_uid); end if;
   perform gyste_private.family_audience_v1(g.id, v_uid, true);
-  return jsonb_build_object('id', g.id, 'already', false, 'linked', v_linked);
+  return jsonb_build_object('ok', true, 'id', g.id, 'already', false, 'linked', v_linked);
 end $$;
 
 -- Aceptar (o dejar de aceptar) los seguimientos mutuos con la familia. Al desactivar no se borra ningún seguimiento.
@@ -317,6 +334,8 @@ create function public.gyste_family_set_follow(p_group uuid, p_on boolean)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := gyste_private.family_guard_v1(); v_linked int := 0;
 begin
+  -- v4: misma cerradura que unirse, salir y expulsar: los cambios del Patio van de uno en uno.
+  perform 1 from public.gyste_family_groups where id = p_group and closed_at is null for update;
   if not gyste_private.family_member_v1(p_group) then raise exception 'GYSTE_FAMILIA_NO_MIEMBRO' using errcode = 'P0002'; end if;
   update public.gyste_family_members set follow_family = coalesce(p_on, false)
    where group_id = p_group and user_id = v_uid and left_at is null;
@@ -329,6 +348,9 @@ create function public.gyste_family_publish(p_group uuid, p_post jsonb)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := gyste_private.family_guard_v1(); v_members uuid[]; v_id uuid;
 begin
+  -- v4: se cierra la fila del Patio ANTES de mirar quién está, para que nadie entre, salga o sea expulsado entre
+  -- el cálculo de la audiencia y el registro de la publicación familiar.
+  perform 1 from public.gyste_family_groups where id = p_group and closed_at is null for update;
   if not gyste_private.family_member_v1(p_group) then raise exception 'GYSTE_FAMILIA_NO_MIEMBRO' using errcode = 'P0002'; end if;
   if coalesce(p_post->>'audience', '') <> 'selected' then raise exception 'GYSTE_FAMILIA_AUDIENCIA' using errcode = '22023'; end if;
   select array_agg(fm.user_id order by fm.joined_at) into v_members from public.gyste_family_members fm
@@ -367,12 +389,21 @@ create function public.gyste_family_transfer(p_group uuid, p_new_owner uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_uid uuid := gyste_private.family_guard_v1();
 begin
+  -- v4: primero la cerradura de la persona que recibe (el mismo orden que crear y unirse: persona y después Patio),
+  -- para que no pueda crear otro Patio a la vez y pasar del límite.
+  if p_new_owner is not null then
+    perform pg_advisory_xact_lock(hashtextextended('gyste_family_user:' || p_new_owner::text, 0));
+  end if;
   if not exists (select 1 from public.gyste_family_groups where id = p_group and owner_id = v_uid and closed_at is null for update) then
     raise exception 'GYSTE_FAMILIA_SOLO_DUENO' using errcode = '42501';
   end if;
   if p_new_owner is null or p_new_owner = v_uid or not gyste_private.account_visible_v1(p_new_owner) or not gyste_private.can_contact(p_new_owner)
      or not exists (select 1 from public.gyste_family_members where group_id = p_group and user_id = p_new_owner and left_at is null) then
     raise exception 'GYSTE_FAMILIA_NO_PERMITIDO' using errcode = '22023';
+  end if;
+  -- v4: quien recibe también respeta el límite de 3 Patios propios abiertos (ya es miembro: el de 10 no cambia).
+  if (select count(*) from public.gyste_family_groups where owner_id = p_new_owner and closed_at is null) >= 3 then
+    raise exception 'GYSTE_FAMILIA_LIMITE: esa persona ya tiene 3 grupos' using errcode = '54000';
   end if;
   update public.gyste_family_groups set owner_id = p_new_owner where id = p_group and owner_id = v_uid;
   update public.gyste_family_members set role = 'member' where group_id = p_group and user_id = v_uid;
