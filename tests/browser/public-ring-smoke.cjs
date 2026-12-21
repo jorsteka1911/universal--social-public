@@ -3,10 +3,12 @@ const assert=require("node:assert/strict");const fs=require("node:fs");const htt
  const local=process.env.CHROMIUM_BIN||process.env.GYSTE_CHROMIUM_EXE||(fs.existsSync("/opt/pw-browsers/chromium")?"/opt/pw-browsers/chromium":"");
  const portable=local?null:(await import("@sparticuz/chromium")).default;
  const browser=await chromium.launch(local?{executablePath:local,args:["--no-sandbox","--disable-dev-shm-usage","--autoplay-policy=no-user-gesture-required"],headless:true}:{executablePath:await portable.executablePath(),args:portable.args,headless:true});
+ const {PHONE_BELL_URL}=await import("../../gyste-call-bell-v01.mjs");
+ const files={"/prueba-timbre.html":"text/html","/gyste-call-bell-v01.mjs":"text/javascript",[PHONE_BELL_URL]:"audio/mpeg"};
  const server=http.createServer((req,res)=>{
-  const files={"/prueba-timbre.html":"text/html","/gyste-call-bell-v01.mjs":"text/javascript","/audio-gyste/timbre-telefonico.mp3":"audio/mpeg"};
-  if(!files[req.url]){res.writeHead(404);return res.end();}
-  res.writeHead(200,{"content-type":files[req.url]});res.end(fs.readFileSync(req.url.slice(1)));
+  const path=new URL(req.url,"http://127.0.0.1").pathname;
+  if(!Object.hasOwn(files,path)){res.writeHead(404);return res.end();}
+  res.writeHead(200,{"content-type":files[path]});res.end(fs.readFileSync(path.slice(1)));
  });
  try{
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -22,12 +24,19 @@ const assert=require("node:assert/strict");const fs=require("node:fs");const htt
      }
     };
    });
-   await page.goto("http://127.0.0.1:"+server.address().port+"/prueba-timbre.html");
+   const origin="http://127.0.0.1:"+server.address().port;
+   await page.goto(new URL("/prueba-timbre.html",origin).href);
    const start=page.getByRole("button",{name:"Probar timbre"}), stop=page.getByRole("button",{name:"Detener"});
    await page.getByText("Listo. Pulsa Probar timbre.",{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>window.toneStarts),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await start.tap();await page.waitForFunction(()=>window.toneStarts===1);
+   const [response]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname===PHONE_BELL_URL),
+    start.tap()
+   ]);
+   assert.equal(response.status(),200);
+   assert.match(response.headers()["content-type"]||"",/^audio\/mpeg\b/);
+   await page.waitForFunction(()=>window.toneStarts===1);
    await page.getByText("Prueba terminada.",{exact:false}).waitFor();
    assert.equal(await page.evaluate(()=>window.toneEnds),1);
    await start.tap();await page.waitForFunction(()=>window.toneStarts===2);
