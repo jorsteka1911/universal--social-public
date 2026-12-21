@@ -1,13 +1,13 @@
 # Campaña de lanzamiento de GYSTE (sin gasto)
 
 Todo está pensado para difundirlo **gratis**, desde el teléfono: estados de WhatsApp, grupos, Facebook, Instagram, TikTok y boca a boca.
-Enlace único: **https://gyste2025.vercel.app**
+Enlace único: **https://gyste-app.vercel.app**
 Desde la app: **Más secciones → 🎁 Invitar a GYSTE** (o **Instalar Gyste → Invitar a mi familia y amistades**).
 
 Reglas de la campaña:
 - Prometer solo lo que la app ya hace.
 - No usar logotipos, colores ni nombres de otras redes.
-- No decir que las llamadas funcionan siempre con Cuba: con datos móviles todavía pueden fallar (falta el servidor TURN).
+- No anunciar llamadas internacionales fiables ni timbre con la app cerrada: siguen sin verificarse en los teléfonos de destino.
 
 ## 1. Lema (elige uno)
 - **GYSTE · Tu gente, cerca.**
@@ -15,16 +15,16 @@ Reglas de la campaña:
 - **GYSTE · Sin algoritmo, con cariño.**
 
 ## 2. Mensaje corto (para enviar por WhatsApp o SMS)
-> Te invito a GYSTE 🫂, la red social para estar cerca de tu familia y tus amistades, estés donde estés. En «Mi Círculo» ves a tu gente por orden de fecha, sin algoritmo. Tiene mensajes, historias y ahorro de datos. Es gratis: https://gyste2025.vercel.app
+> Te invito a GYSTE 🫂, la red social para estar cerca de tu familia y tus amistades, estés donde estés. En «Mi Círculo» ves a tu gente por orden de fecha, sin algoritmo. Tiene mensajes, historias y ahorro de datos. Es gratis: https://gyste-app.vercel.app
 
 ## 3. Estados de WhatsApp (uno por día, 7 días)
-1. «Estoy creando GYSTE, una red social hecha con cariño desde Vigo para todo el mundo. ¿Te unes? 👉 gyste2025.vercel.app»
+1. «Estoy creando GYSTE, una red social hecha con cariño desde Vigo para todo el mundo. ¿Te unes? 👉 gyste-app.vercel.app»
 2. «En GYSTE, «🫂 Mi Círculo» te enseña lo de tu gente por orden de fecha. Sin algoritmo que decida por ti.»
 3. «¿Datos caros o conexión lenta? GYSTE tiene 📶 ahorro de datos.»
 4. «Los domingos, GYSTE te hace un resumen ☀️ de la semana de tu círculo, para no perderte a nadie.»
 5. «Crea tu 💌 postal de la semana con tus fotos y mándasela a quien quieras.»
 6. «Cuando has visto todo, GYSTE te dice 🌿 «Ya estás al día». Descansa, que no hace falta seguir deslizando.»
-7. «Ya somos más en GYSTE. Invita a tu familia: Más secciones → 🎁 Invitar a GYSTE.»
+7. «Conoce la beta de GYSTE. Invita a tu familia: Más secciones → 🎁 Invitar a GYSTE.»
 
 ## 4. Publicación para Facebook o Instagram
 > 🌴 **Nace GYSTE, una red social para estar cerca de los tuyos.**
@@ -32,21 +32,21 @@ Reglas de la campaña:
 > 🫂 Mi Círculo, sin algoritmo
 > ☀️ Resumen del domingo
 > 💌 Postal de la semana
-> ✉ Mensajes, historias y llamadas dentro de la app
+> ✉ Mensajes e historias
 > 📶 Ahorro de datos para conexiones lentas
 > 📘 Una guía que te explica cada función
-> Es gratis. Entra y ayúdanos a crecer: https://gyste2025.vercel.app
+> Es gratis. Entra y ayúdanos a crecer: https://gyste-app.vercel.app
 > #GYSTE #TuGenteCerca #JORSTEKA
 
 ## 5. Guion de vídeo corto (30 segundos, grabado con el teléfono)
 - **0–5 s:** primer plano de tu cara. «¿Cansado de redes que deciden qué ves?»
 - **5–12 s:** grabación de la pantalla de GYSTE con «Mi Círculo» abierto. «En GYSTE ves a tu gente por orden, sin algoritmo.»
 - **12–20 s:** muestra el resumen del domingo y la postal. «Cada domingo, tu semana en un minuto, y una postal para compartir.»
-- **20–26 s:** muestra el botón de ahorro de datos. «Funciona incluso con conexiones lentas.»
+- **20–26 s:** muestra el botón de ahorro de datos. «Puedes reducir la carga de vídeos activando el ahorro de datos.»
 - **26–30 s:** pantalla con el enlace. «Es gratis. GYSTE: tu gente, cerca.»
 - **Música:** una canción tuya, que es original; nunca música de otros sin licencia.
 
-## 6. Ficha para Play Store (preparada; publicarla requiere el pago de 25 $, que **no** está autorizado)
+## 6. Ficha para Play Store (preparada; no publicada; no se autoriza abrir ni pagar una cuenta nueva)
 - **Nombre:** GYSTE — Tu gente, cerca
 - **Descripción corta (máximo 80 caracteres):** Red social para tu familia y amistades: Mi Círculo sin algoritmo y ahorro de datos.
 - **Descripción larga:**
@@ -54,7 +54,7 @@ Reglas de la campaña:
   • 🫂 Mi Círculo: lo de tu gente, por orden de fecha y sin algoritmo.
   • ☀️ Resumen del domingo: tu semana y la de tu círculo en un minuto.
   • 💌 Postal de la semana para compartir tus mejores fotos.
-  • ✉ Mensajes, notas de voz, historias de 24 horas, y llamadas dentro de la app.
+  • ✉ Mensajes, notas de voz, historias de 24 horas.
   • 📶 Ahorro de datos para conexiones lentas o caras.
   • 🛡 Tú decides quién te escribe; puedes bloquear y denunciar.
   • 📘 Guía GYSTE: cada función explicada la primera vez.
@@ -68,5 +68,5 @@ Reglas de la campaña:
 4. **Semana 4:** pequeños negocios conocidos: que creen su perfil en Negocios y lo compartan.
 
 ## 8. Cómo empezar a ganar dinero (propuestas; nada se activa sin tu autorización)
-- **Ahora, sin gasto:** perfiles de negocio y «Promocionar mi negocio», que ya existen en la app. Puedes ofrecer el alta acompañada a negocios de Vigo, con un precio acordado en persona.
+- **Antes de cobrar:** confirmar que el plan del alojamiento permite uso comercial. La beta no activa pagos ni contrata servicios.
 - **Más adelante:** GYSTE Plus (suscripción voluntaria) y anuncios locales señalados como «Promocionado». Necesitan una pasarela de pago y tu autorización.

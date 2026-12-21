@@ -52,13 +52,13 @@ voz y vídeo, cambio wifi↔datos en mitad de la llamada, timbre con la app cerr
 
 Ruta recomendada para quien solo tiene un teléfono: **PWABuilder** (gratis, desde el navegador).
 1. Requisitos ya preparados en r164: iconos PNG 192/512 y maskable 512, manifiesto con `id`, `start_url`, `scope`, categoría social, service worker, política de privacidad en `/privacidad.html`.
-2. Abre `https://www.pwabuilder.com` → escribe `https://gyste2025.vercel.app` → «Package for stores» → Android → Google Play.
+2. Abre `https://www.pwabuilder.com` → escribe `https://gyste-app.vercel.app` si es un paquete nuevo (no cambiar un paquete ya instalado sin revisar dominio y firma) → «Package for stores» → Android → Google Play.
    Package ID sugerido: `app.vercel.gyste2025.twa` (o el que prefieras; no se puede cambiar después).
 3. PWABuilder genera un ZIP con el **AAB**, la **clave de firma** (guárdala en un lugar seguro, sin ella no se puede actualizar la app) y `assetlinks.json`.
 4. Envíame **solo** el contenido de `assetlinks.json` (es público, no es secreto) para publicarlo en `/.well-known/assetlinks.json`; así la app se abre sin barra de navegador.
 5. Google Play Console: cuenta de desarrollador **25 USD (pago único) → necesita tu autorización; no lo he activado**.
 6. Cuentas personales nuevas: prueba cerrada con **al menos 12 testers durante 14 días seguidos** antes de producción.
-7. Formularios obligatorios: seguridad de datos, clasificación de contenido, público objetivo (mayores de 18 en la beta), anuncios: no, política de privacidad: `https://gyste2025.vercel.app/privacidad.html`.
+7. Formularios obligatorios: seguridad de datos, clasificación de contenido, público objetivo (mayores de 18 en la beta), anuncios: no, política de privacidad: `https://gyste-app.vercel.app/privacidad.html`.
 8. Permisos que usa la web: notificaciones, micrófono y cámara (solo al llamar o publicar). No usa ubicación.
 
 ## 4. Requisitos para la beta

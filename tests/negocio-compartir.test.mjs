@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { businessUrl, businessText, shareBusiness, businessStatusText } from "../gyste-invitar-v01.mjs";
 const ID = "22222222-2222-4222-8222-222222222222";
 test("r198: enlace de la ficha solo con un identificador válido", () => {
-  assert.equal(businessUrl(ID), "https://gyste2025.vercel.app/?negocio=" + ID);
-  assert.equal(businessUrl("<script>"), "https://gyste2025.vercel.app/");
-  assert.equal(businessUrl(null), "https://gyste2025.vercel.app/");
+  assert.equal(businessUrl(ID), "https://gyste-app.vercel.app/?negocio=" + ID);
+  assert.equal(businessUrl("<script>"), "https://gyste-app.vercel.app/");
+  assert.equal(businessUrl(null), "https://gyste-app.vercel.app/");
 });
 test("r198: texto con nombre, actividad y ciudad", () => {
   const t = businessText({ name: "Dulces", city: "La Habana" }, "Comercio");
@@ -27,7 +27,7 @@ test("r198: compartir → portapapeles → WhatsApp", async () => {
 });
 test("r198: index.html usa el módulo nuevo y limpia ?negocio=", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.ok(html.includes("gyste-invitar-v01.mjs?v=r198"));
+  assert.ok(html.includes("gyste-invitar-v01.mjs?v=r207-beta"));
   assert.ok(!html.includes("gyste-invitar-v01.mjs?v=r191"));
   assert.match(html, /searchParams\.delete\("negocio"\)/);
   assert.match(html, /data-business-share=/);

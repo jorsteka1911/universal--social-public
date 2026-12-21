@@ -1,11 +1,11 @@
 // GYSTE · Invitar a GYSTE (r191). Comparte una invitación con el menú del teléfono (WhatsApp, SMS, correo…).
 // Sin base de datos y sin seguimiento: el enlace no lleva datos de quien invita.
-export const INVITE_URL = "https://gyste2025.vercel.app/";
+export const INVITE_URL = "https://gyste-app.vercel.app/";
 export function inviteText(name) {
   const first = String(name || "").trim().split(/\s+/)[0].slice(0, 30);
   return (first ? first + " te invita a GYSTE" : "Te invito a GYSTE") +
     ": la red social para estar cerca de tu familia y tus amistades, estés donde estés. " +
-    "🫂 Mi Círculo sin algoritmo, ✉ mensajes y llamadas dentro de la app, ⏳ historias y 📶 ahorro de datos. Es gratis:";
+    "🫂 Mi Círculo, ✉ mensajes, ⏳ historias y 📶 ahorro de datos. Beta gratis para mayores de 18 años:";
 }
 export function whatsappLink(text, url = INVITE_URL) { return "https://wa.me/?text=" + encodeURIComponent(text + " " + url); }
 // Devuelve "shared" | "cancelled" | "copied" | "whatsapp". nav: navigator (inyectable en las pruebas).
