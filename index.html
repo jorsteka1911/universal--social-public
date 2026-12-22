@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-22-r211-biblioteca">
+<meta name="gyste-build" content="2026-12-22-r212-invitado-cuadricula">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -944,6 +944,12 @@ html.gyste-can-translate .comment-translate{display:inline-block}
 .gyste-notes{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
 @media(min-width:900px){.gyste-discover{max-width:760px;margin:0 auto}}
 .gyste-notes-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.gyste-notes.gyste-notes-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.gyste-notes-grid .gyste-note{padding:0;border-radius:4px;gap:0}
+.gyste-notes-grid .gyste-note-media,.gyste-notes-grid .gyste-note.is-video .gyste-note-media,.gyste-notes-grid .gyste-note-short .gyste-note-media{aspect-ratio:1/1}
+.gyste-notes-grid .gyste-note-title,.gyste-notes-grid .gyste-note-meta{display:none}
+.gyste-notes-grid .gyste-note-play{width:24px;height:24px;font-size:11px;top:5px;right:5px}
+.gyste-discover-layout{display:flex;gap:6px;margin-top:6px}.gyste-discover-layout button[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
 .gyste-note{display:flex;flex-direction:column;gap:4px;width:100%;padding:0 0 8px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--txt);text-align:left;overflow:hidden;cursor:pointer}
 .gyste-note:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
 .gyste-note-media{position:relative;display:block;width:100%;aspect-ratio:4/5;background:linear-gradient(160deg,#10283a,#0b3b4a);overflow:hidden}
@@ -2207,6 +2213,7 @@ app.innerHTML=`
 <p><a href="/presentacion.html">Conoce Gyste · presentación del piloto</a></p><p class="muted" style="font-size:13px">GYSTE · Proyecto fundado por <strong>JORSTEKA</strong></p><p><a href="/proyectos.html" target="_blank" rel="noopener noreferrer">Conoce nuestras aplicaciones y proyectos ↗</a></p><p><a href="/negocios.html" target="_blank" rel="noopener noreferrer">Conoce Gyste para negocios ↗</a></p>
 <div id="notice" class="notice ${noticeError?"error":""}">${esc(notice)}</div>
 <div id="gyste-patio-invite"></div>
+<button type="button" class="secondary full" id="guest-look" style="margin:0 0 14px">👀 Mirar sin cuenta</button>
 <form id="login-form" novalidate>
 <label for="email">Correo electrónico</label><input id="email" class="field" type="email" name="email" autocomplete="username" placeholder="tu@email.com" required>
 <div id="login-credentials"><label for="password">Contraseña</label><input id="password" class="field" type="password" name="password" autocomplete="current-password" placeholder="Tu contraseña" required>
@@ -2245,6 +2252,7 @@ app.innerHTML=`
 document.getElementById("guest-install").onclick=e=>requestGuestInstall(e.currentTarget);
 refreshGuestInstall();
 document.getElementById("guest-copy-link").onclick=()=>copyGuestLink();
+document.getElementById("guest-look").onclick=()=>guestLookView();
 const details=document.getElementById("signup-details"),loginForm=document.getElementById("login-form"),signupForm=document.getElementById("signup-form"),birth=document.getElementById("signup-birth");
 const today=new Date();birth.max=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
 const forgot=document.getElementById("forgot"),resetPanel=document.getElementById("reset-panel"),loginCredentials=document.getElementById("login-credentials"),loginButton=document.getElementById("login"),resetButton=document.getElementById("send-reset");
@@ -2573,6 +2581,16 @@ await renderTab();
 void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(()=>{});
 }
 
+// r212 · Mirar sin cuenta: solo lectura de lo público; al pulsar «Crear mi cuenta» vuelve al formulario de registro.
+async function guestLookView(){
+ if(session)return;
+ app.innerHTML='<p class="panel muted" role="status" style="max-width:760px;margin:12px auto">Abriendo GYSTE sin cuenta…</p>';
+ let g,grid,lib;
+ try{[g,grid,lib]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r212"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r211").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
+ if(session)return;
+ window.scrollTo(0,0);
+ await g.mountGuest(app,{db,grid,library:lib,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
+}
 function authViewWithError(message){notice=message;noticeError=true;authView();}
 
 function readFollowing(uid){
@@ -4737,10 +4755,10 @@ restorePostNavigationDraft();
 const DISCOVER_PAGE=24;
 async function discoverView(epoch,viewKey){
  const uid=me?.id,valid=()=>epoch===feedViewEpoch&&tab==="feed"&&session&&me?.id===uid&&homeFilter==="discover"&&!sharedPostId&&!selectedSpaceId;
- shell(`<section class="panel gyste-discover-head"><h2>Descubrir</h2><p class="muted">Fotos y vídeos de la comunidad. Toca una nota para verla en grande; desliza para pasar a la siguiente.</p></section>${filtersHTML()}<section class="gyste-discover" aria-live="polite"><div id="gyste-discover-grid"><p class="panel muted" role="status">Cargando Descubrir…</p></div><button type="button" class="secondary full" id="gyste-discover-more" hidden>Ver más</button><p class="muted" id="gyste-discover-status" role="status"></p></section>`);
+ shell(`<section class="panel gyste-discover-head"><h2>Descubrir</h2><p class="muted">Fotos y vídeos de la comunidad. Toca una nota para verla en grande; desliza para pasar a la siguiente.</p><div class="gyste-discover-layout" role="group" aria-label="Forma de ver Descubrir"><button type="button" class="secondary" data-discover-layout="grid">▦ Cuadrícula</button><button type="button" class="secondary" data-discover-layout="cols">▥ Notas</button></div></section>${filtersHTML()}<section class="gyste-discover" aria-live="polite"><div id="gyste-discover-grid"><p class="panel muted" role="status">Cargando Descubrir…</p></div><button type="button" class="secondary full" id="gyste-discover-more" hidden>Ver más</button><p class="muted" id="gyste-discover-status" role="status"></p></section>`);
  const host=document.getElementById("gyste-discover-grid"),more=document.getElementById("gyste-discover-more"),status=document.getElementById("gyste-discover-status");
  let mod,shortsMod,rows=[],cards=[],page=0,hasNext=false,viewer=null,immersive=null;
- try{[mod,shortsMod]=await Promise.all([import("/gyste-descubrir-v01.mjs?v=r155"),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null)]);}catch{mod=null;}
+ try{[mod,shortsMod]=await Promise.all([import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null)]);}catch{mod=null;}
  if(!valid())return;
  if(typeof mod?.mountDiscoverGrid!=="function"){host.innerHTML='<p class="panel error">Descubrir no está disponible ahora. Vuelve a intentarlo más tarde.</p>';return;}
  const shortsViewer=()=>viewer||(viewer=shortsMod?.createShortViewer?.(document,{saver:()=>gysteDataSaver()})||null);
@@ -4760,7 +4778,8 @@ async function discoverView(epoch,viewKey){
   items.forEach((it,i)=>{mixed.push(it);if((i+1)%5===0&&s<shorts.length)mixed.push({kind:"short",short:shorts[s++]});});
   if(items.length<6)while(s<shorts.length&&mixed.length<8)mixed.push({kind:"short",short:shorts[s++]});
   if(!mixed.length){host.innerHTML='<p class="panel muted">Todavía no hay fotos ni vídeos públicos. ¡Publica el primero!</p>';return;}
-  mod.mountDiscoverGrid(host,{items:mixed,saver:gysteDataSaver(),onOpen:(i,trigger)=>immersive?.open(i,trigger),onShort:id=>shortsViewer()?.open(id)});
+  mod.mountDiscoverGrid(host,{items:mixed,saver:gysteDataSaver(),onOpen:(i,trigger)=>immersive?.open(i,trigger),onShort:id=>shortsViewer()?.open(id),layout:discoverLayout()});
+  document.querySelectorAll("[data-discover-layout]").forEach(b=>{b.setAttribute("aria-pressed",String(b.dataset.discoverLayout===discoverLayout()));b.onclick=()=>{try{localStorage.setItem("gyste-discover-layout",b.dataset.discoverLayout);}catch{}if(valid())draw();};});
   more.hidden=!hasNext;
   status.textContent=items.length?"":"Aún no hay fotos ni vídeos de miembros. Mientras tanto, mira estos vídeos cortos de GYSTE.";
  };
@@ -4774,6 +4793,8 @@ async function discoverView(epoch,viewKey){
  draw();
  more.onclick=async()=>{if(!valid()||more.disabled)return;more.disabled=true;status.textContent="Cargando más…";page++;try{if(await load()){draw();status.textContent="";}}catch{page--;if(valid())status.textContent="No se pudieron cargar más. Inténtalo de nuevo.";}finally{more.disabled=false;}};
 }
+// r212 · Cuadrícula de 3 columnas por defecto; cada persona puede volver a las notas y se recuerda en este dispositivo.
+function discoverLayout(){try{return localStorage.getItem("gyste-discover-layout")==="cols"?"cols":"grid";}catch{return "grid";}}
 function noteTitleSafe(text){const line=String(text||"").replace(/\s+/g," ").trim();return line.length>70?line.slice(0,69).trimEnd()+"…":line;}
 async function feedView(requestedPage=null){
 const epoch=++feedViewEpoch,filter=selectedSpaceId?"space":homeFilter,viewKey=JSON.stringify([me?.id,selectedSpaceId,homeFilter,sharedPostId]);
