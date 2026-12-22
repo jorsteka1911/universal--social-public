@@ -3,6 +3,7 @@
 -- queda anotada automáticamente, con una copia de la publicación en ese momento (la prueba) y una
 -- huella SHA-256 encadenada con la anotación anterior: si alguien cambiara o borrara una línea,
 -- la verificación lo detecta. Nadie puede editar ni borrar el registro (ni siquiera los moderadores).
+-- Sin ninguna sentencia DROP: todo es CREATE ... IF NOT EXISTS / OR REPLACE sobre objetos nuevos.
 -- Reversión: 20261222_r208_registro_pruebas.down.sql (quita los disparadores; conserva el registro).
 
 create table if not exists public.gyste_moderation_log (
@@ -21,9 +22,12 @@ create table if not exists public.gyste_moderation_log (
 alter table public.gyste_moderation_log enable row level security;
 revoke all on public.gyste_moderation_log from anon, authenticated;
 grant select on public.gyste_moderation_log to authenticated;
-drop policy if exists modlog_moderator_read on public.gyste_moderation_log;
-create policy modlog_moderator_read on public.gyste_moderation_log for select to authenticated
-  using ((select gyste_private.is_moderator()));
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='gyste_moderation_log' and policyname='modlog_moderator_read') then
+    create policy modlog_moderator_read on public.gyste_moderation_log for select to authenticated
+      using ((select gyste_private.is_moderator()));
+  end if;
+end $$;
 
 -- Huella de una línea (la misma fórmula la usa la verificación).
 create or replace function gyste_private.modlog_hash(p_prev text, p_at timestamptz, p_actor uuid, p_action text,
@@ -56,15 +60,14 @@ returns jsonb language sql stable security definer set search_path to ''
 as $$ select jsonb_build_object('post_id', p.id, 'author_id', p.user_id, 'content', p.content, 'media_type', p.media_type,
   'media_path', p.media_path, 'audience', p.audience, 'created_at', p.created_at)
   from public.posts p where p.id = p_post $$;
+revoke all on function gyste_private.modlog_post_snapshot(uuid) from public, anon, authenticated;
 
 -- El registro no se puede modificar ni borrar.
 create or replace function gyste_private.modlog_immutable() returns trigger language plpgsql set search_path to ''
 as $$ begin raise exception 'El registro de pruebas de GYSTE no se puede modificar ni borrar'; end $$;
-drop trigger if exists gyste_modlog_no_update on public.gyste_moderation_log;
-create trigger gyste_modlog_no_update before update or delete on public.gyste_moderation_log
+create or replace trigger gyste_modlog_no_update before update or delete on public.gyste_moderation_log
   for each row execute function gyste_private.modlog_immutable();
-drop trigger if exists gyste_modlog_no_truncate on public.gyste_moderation_log;
-create trigger gyste_modlog_no_truncate before truncate on public.gyste_moderation_log
+create or replace trigger gyste_modlog_no_truncate before truncate on public.gyste_moderation_log
   for each statement execute function gyste_private.modlog_immutable();
 
 -- Disparadores: denuncias.
@@ -81,8 +84,7 @@ as $$ begin
   end if;
   return null;
 end $$;
-drop trigger if exists gyste_modlog_reports on public.gyste_reports;
-create trigger gyste_modlog_reports after insert or update of status on public.gyste_reports
+create or replace trigger gyste_modlog_reports after insert or update of status on public.gyste_reports
   for each row execute function gyste_private.modlog_on_report();
 
 -- Disparadores: publicaciones ocultadas / restauradas.
@@ -98,8 +100,7 @@ as $$ begin
   end if;
   return null;
 end $$;
-drop trigger if exists gyste_modlog_hidden on public.gyste_hidden_posts;
-create trigger gyste_modlog_hidden after insert or delete on public.gyste_hidden_posts
+create or replace trigger gyste_modlog_hidden after insert or delete on public.gyste_hidden_posts
   for each row execute function gyste_private.modlog_on_hidden();
 
 -- Verificación (solo moderadores): recalcula toda la cadena.
