@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-22-r209-reels-columna">
+<meta name="gyste-build" content="2026-12-22-r210-ia-vistas">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -3511,7 +3511,7 @@ async function reelsView(){
  if(v){let touchStart=null;v.addEventListener("touchstart",e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});v.addEventListener("touchcancel",()=>{touchStart=null;});v.addEventListener("touchend",e=>{const t=e.changedTouches[0],start=touchStart;touchStart=null;if(!start||!t||!active()||v.closest("dialog")?.open)return;const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;draw();}},{passive:true});const full=document.getElementById("reel-full");full.onclick=async()=>{try{if(v.requestFullscreen)await v.requestFullscreen();else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();else status.textContent="Usa el control de pantalla completa del vídeo.";}catch{status.textContent="Usa el control de pantalla completa del vídeo.";}};bindReelPlayback(v,play,status,active);}
  bindPostActions();
  if(v)bindReelComments(stage,reelCommentView={},active);
- if(v)import("/gyste-reel-rail-v01.mjs?v=r209").then(m=>{if(!active())return;const au=postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null);m.mount(stage,{authorId:x.p.user_id,authorName:au?.display_name||au?.username||"",isMine:x.p.user_id===uid,follow,label:friendLabel,following});}).catch(()=>{});
+ if(v)import("/gyste-reel-rail-v01.mjs?v=r209").then(m=>{if(!active())return;const au=postAuthors[x.p.user_id]||(x.p.user_id===uid?me:null);m.mount(stage,{authorId:x.p.user_id,authorName:au?.display_name||au?.username||"",isMine:x.p.user_id===uid,follow,label:friendLabel,following});return import("/gyste-ia-vistas-v01.mjs?v=r210").then(ia=>{if(active())return ia.reel(stage,{db,postId:x.p.id,authorId:x.p.user_id,isMine:x.p.user_id===uid});});}).catch(()=>{});
  // Precarga ligera (r102): deja lista en mediaUrlCache la URL firmada del Reel siguiente y del anterior, para que al navegar no haya que esperar a firmarla en conexiones lentas. No descarga los vídeos; solo sin ahorro de datos prepara además los metadatos del siguiente en un <video> oculto, que el próximo draw() retira al limpiar el escenario.
  const warm=(y,media)=>{if(!y)return;const use=u=>{if(!u||!media||gysteDataSaver()||!active())return;const pv=document.createElement("video");pv.preload="metadata";pv.muted=true;pv.playsInline=true;pv.setAttribute("aria-hidden","true");pv.style.display="none";pv.src=u;stage.append(pv);};const ready=mediaItemUrl(y.m,y.p);if(ready){use(ready);return;}if(!y.m.path)return;const wb=bucketFor(y.p),wt=wb===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;db.storage.from(wb).createSignedUrl(y.m.path,wt).then(({data,error})=>{if(!error&&data?.signedUrl){mediaUrlCache.set(wb+":"+y.m.path,{url:data.signedUrl,expiresAt:Date.now()+wt*1000});use(mediaItemUrl(y.m,y.p));}}).catch(()=>{});};
  warm(entries[index+1],true);warm(entries[index-1],false);
@@ -4689,7 +4689,7 @@ return `<section class="panel composer" id="composer" ${contentFirst?"hidden":""
 <label>Publicar en<select id="postspace" class="field" ${spacesReady?"":"disabled"}>${selectOptions}</select></label>
 <label>Quién puede ver esta publicación<select id="audience" class="field"><option value="public" selected>Público · Todos</option><option value="friends">Amigos (seguimiento mutuo)</option><option value="except">Todos excepto…</option><option value="selected">Personas específicas</option><option value="only_me">Solo yo</option></select></label><div id="audience-picker" hidden><label>Buscar personas<input id="audience-search" class="field" placeholder="Nombre o usuario"></label><div id="audience-chosen"></div><div id="audience-results"></div></div><input id="media" class="gyste-native-picker" type="file" multiple hidden aria-label="Fotos y vídeos" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm"><p class="media-selection" id="media-selection" aria-live="polite">Hasta 10 archivos, 50 MB en total.</p><div id="post-preview" aria-label="Vista previa local de los archivos"></div><label>Optimización de fotos y vídeos<select id="post-optimize" class="field"><option value="auto">Automática según conexión</option><option value="original">Conservar original</option><option value="light">Ligero · ahorrar datos</option></select></label><p id="post-optimize-status" class="muted" role="status">Las fotos JPG se optimizan en el teléfono. Los vídeos cortos compatibles se pueden reducir en modo Ligero; el original se conserva si la prueba falla.</p>
 </div>
-<button id="compress-large-post" type="button" class="secondary full" hidden>Comprimir vídeo grande (hasta 200 MB)</button><button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
+<label class="gyste-ia-check" style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="post-ai"> 🤖 Hecho con IA <span class="muted">(se mostrará «Contenido de IA»)</span></label><button id="compress-large-post" type="button" class="secondary full" hidden>Comprimir vídeo grande (hasta 200 MB)</button><button id="publish" class="primary full">Compartir publicación</button><p id="post-publish-status" role="status" aria-live="polite" class="muted">Selecciona tus archivos y pulsa Compartir publicación.</p><button class="secondary full" id="open-creator-studio" type="button">✨ Estudio creativo</button>
 ${!spacesReady?'<p class="muted" style="font-size:12px">Los espacios se activarán cuando apliques el archivo SQL. Los estados personales siguen funcionando.</p>':""}
 </section>`;
 }
@@ -5193,6 +5193,7 @@ async function publish(options={}){
  const same=draft&&draft.signature===signature&&draft.files.length===files.length&&files.every((f,i)=>f===draft.files[i]);
  if(!same){draft={signature,files,postId:crypto.randomUUID(),prepared:null,uploaded:[],transfers:[],insertAttempted:false};pendingPostTransfers.set(mediaInput,draft);}
  const postId=draft.postId,uploaded=draft.uploaded;
+ if(document.getElementById("post-ai")?.checked)db.from("gyste_post_labels").insert({post_id:postId,owner_id:uid}).then(({error})=>{if(error&&error.code!=="23505")say("No se pudo guardar la etiqueta «Contenido de IA».",true);});
  let postCommitted=false,insertAttempted=draft.insertAttempted,preparationError=false,videoPreparationError=false,stage="preparación de archivos";
  try{
   if(!draft.prepared){
@@ -6951,6 +6952,7 @@ if(!db)db=window.supabase.createClient(URL_DB,KEY_DB,{
     storage:window.localStorage
   }
 });
+import("/gyste-ia-vistas-v01.mjs?v=r210").then(ia=>ia.watch(app,db)).catch(()=>{}); // r210: etiqueta «Contenido de IA» en las tarjetas
 if(!authListener){
 authListener=db.auth.onAuthStateChange((event,s)=>{
 if(gysteCallSlot&&gysteCallSlot.uid!==s?.user?.id)gysteCallCloseSlot();
