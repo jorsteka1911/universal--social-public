@@ -65,6 +65,7 @@ with sync_playwright() as pw:
    if 'supabase-js' in url:r.fulfill(body=stub,content_type='application/javascript')
    elif url.endswith('sample.webm'):r.fulfill(body=(root/'sample.webm').read_bytes(),content_type='video/webm')
    elif url=='https://reels-fixture.test/':r.fulfill(body=html.read_bytes(),content_type='text/html')
+   elif '/gyste-ia-vistas-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-ia-vistas-v01.mjs').read_bytes(),content_type='application/javascript')
    elif '/gyste-reel-rail-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-reel-rail-v01.mjs').read_bytes(),content_type='application/javascript')
    else:r.fulfill(body='',content_type='application/javascript')
   page.route('**/*',route)
