@@ -53,15 +53,15 @@ export function rotate(items,day=dayIndex()){const n=items.length;if(!n)return [
 function el(d,tag,text,cls){const n=d.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
 export function card(d,item,cat){const a=el(d,"article","","post");a.setAttribute("data-gyste-biblioteca","");a.append(el(d,"small",LABEL+" · "+cat,"gyste-bib-label"),el(d,"h3",item.title),el(d,"p",item.body,"bodytext"));
  if(item.href){const s=el(d,"a","Fuente: "+item.source);s.href=item.href;s.target="_blank";s.rel="noopener noreferrer";a.append(s);}else if(item.source)a.append(el(d,"small","Fuente: "+item.source,"muted"));return a;}
-export function mount(host,{day=dayIndex(),per=3}={}){
+export function mount(host,{day=dayIndex(),per=3,max=Infinity,onLocked=null}={}){
  if(!host?.isConnected)return false;const d=host.ownerDocument;
  if(!d.getElementById("gyste-bib-style")){const s=d.createElement("style");s.id="gyste-bib-style";s.textContent=STYLE;d.head.appendChild(s);}
  const keys=Object.keys(library);let cur=keys[day%keys.length],shown=per;
  const sec=el(d,"section","","panel gyste-biblioteca");sec.append(el(d,"h2","Mientras llegan los vídeos"),el(d,"p","Contenido real escrito con IA por el equipo GYSTE. Cada tarjeta indica su fuente.","muted"));
  const tabs=el(d,"div","","gyste-bib-tabs");tabs.setAttribute("role","group");tabs.setAttribute("aria-label","Temas");
  const list=el(d,"div");const more=el(d,"button","Ver más","secondary full");more.type="button";
- const draw=()=>{const items=rotate(library[cur].items,day);list.replaceChildren(...items.slice(0,shown).map(x=>card(d,x,library[cur].name)));more.hidden=shown>=items.length;tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.bib===cur)));};
+ const draw=()=>{const items=rotate(library[cur].items,day);const cap=Math.min(items.length,max),locked=cap<items.length&&shown>=cap;list.replaceChildren(...items.slice(0,Math.min(shown,cap)).map(x=>card(d,x,library[cur].name)));more.hidden=shown>=items.length&&!locked;more.textContent=locked?"🔒 Crea tu cuenta gratis para leer todas":"Ver más";more.dataset.locked=String(locked);tabs.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.bib===cur)));};
  for(const k of keys){const b=el(d,"button",library[k].name,"secondary");b.type="button";b.dataset.bib=k;b.onclick=()=>{cur=k;shown=per;draw();};tabs.append(b);}
- more.onclick=()=>{shown+=per;draw();};
+ more.onclick=()=>{if(more.dataset.locked==="true"){onLocked?.();return;}shown+=per;draw();};
  sec.append(tabs,list,more);host.replaceChildren(sec);draw();return true;
 }

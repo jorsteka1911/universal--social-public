@@ -12,7 +12,7 @@ with sync_playwright() as p:
     for w in (320,390,1280):
         pg=b.new_page(viewport={"width":w,"height":900});errs=[];pg.on("pageerror",lambda e:errs.append(str(e)))
         pg.goto(base+"/privacidad.html")
-        pg.evaluate("async()=>{const m=await import('/gyste-biblioteca-v01.mjs?v=r211');document.body.innerHTML='<main style=\"max-width:760px;margin:auto;padding:12px\"><div id=bib></div></main>';m.mount(document.getElementById('bib'),{day:0});}")
+        pg.evaluate("async()=>{const m=await import('/gyste-biblioteca-v01.mjs?v=r214');document.body.innerHTML='<main style=\"max-width:760px;margin:auto;padding:12px\"><div id=bib></div></main>';m.mount(document.getElementById('bib'),{day:0});}")
         assert pg.locator("[data-gyste-biblioteca]").count()==3
         assert pg.locator(".gyste-bib-label").first.inner_text().startswith("📝 Escrito con IA")
         pg.click("text=Ver más");assert pg.locator("[data-gyste-biblioteca]").count()==6
