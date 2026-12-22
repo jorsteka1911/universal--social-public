@@ -240,12 +240,12 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(!uuid(other)||other===uid)throw Error("Contacto inválido");
   if(channels.has(other))return channels.get(other);
   const ch=db.channel("gyste-call:v1:"+[uid,other].sort().join(":"),{config:{private:true,broadcast:{self:false,ack:true}}});
-  const state={ch,ready:false,wait:null,settle:null,closed:false};channels.set(other,state);
-  ch.on("broadcast",{event:"group-v2"},({payload})=>{serial=serial.then(()=>receive(other,payload)).catch(()=>{if(alive())say("No se pudo procesar una señal de llamada.");});});
+  const state={ch,ready:false,wait:null,settle:null,closed:false,reopening:null};channels.set(other,state);
+  ch.on("broadcast",{event:"group-v2"},({payload})=>{serial=serial.then(()=>channels.get(other)===state&&!state.closed&&!state.reopening?receive(other,payload):undefined).catch(()=>{if(alive())say("No se pudo procesar una señal de llamada.");});});
   // v01 (r98 and earlier) signals on the same topic with event "call":
   // it never hears "group-v2", so detect it and say why instead of
   // leaving the user in "Llamando…" until the 45 s timer.
-  ch.on("broadcast",{event:"call"},({payload})=>{serial=serial.then(()=>{if(!payload||payload.from!==other||payload.to!==uid)return;versionNotice();if(call&&call.phase!=="active"&&(other===peer||call.legs.has(other)||call.owner===other))finish(VERSION_MSG,true);}).catch(()=>{});});
+  ch.on("broadcast",{event:"call"},({payload})=>{serial=serial.then(()=>{if(channels.get(other)!==state||state.closed||state.reopening||!payload||payload.from!==other||payload.to!==uid)return;versionNotice();if(call&&call.phase!=="active"&&(other===peer||call.legs.has(other)||call.owner===other))finish(VERSION_MSG,true);}).catch(()=>{});});
   ch.subscribe(s=>{if(!alive()||channels.get(other)!==state)return;state.ready=s==="SUBSCRIBED";state.closed=s==="CLOSED";if(state.ready){state.settle?.(true);if(!call)say("Canal de llamadas disponible.");else {const l=call.legs.get(other);if(l&&["disconnected","failed"].includes(l.pc.connectionState))scheduleRecovery(call,l);}}else if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(s)){if(state.closed)state.settle?.(false);if(call?.legs.has(other)){const l=call.legs.get(other);if(!state.closed&&call.phase==="active"&&l.pc.connectionState==="connected"){
      say("Audio y vídeo conectados; recuperando señalización…");
     }else if(!state.closed&&call.phase==="active"&&["disconnected","failed"].includes(l.pc.connectionState)){
@@ -256,10 +256,24 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  }
  // Realtime retries a transient subscription error. Never reuse a rejected
  // startup promise after the channel has subscribed successfully.
- function waitReady(other){
+ async function waitReady(other,reopen=true){
+  if(!alive())throw Error("Pantalla cerrada");
   const st=channel(other);
-  if(st.ready)return Promise.resolve(st);
-  if(st.closed)return Promise.reject(Error("Canal no disponible"));
+  if(st.reopening){await st.reopening;return waitReady(other,false);}
+  if(st.ready)return st;
+  if(st.closed){
+   // A terminal CLOSED is not a transient join failure. Recreate once on
+   // demand, after the old topic is removed; the SDK removes by topic.
+   // No background retry loop or second subscription for the same peer.
+   if(!reopen)throw Error("Canal no disponible");
+   st.reopening=Promise.resolve().then(async()=>{
+    const result=await db.removeChannel(st.ch);
+    if(result!=="ok"||!alive()||channels.get(other)!==st)throw Error("Canal no disponible");
+    channels.delete(other);channel(other);
+   });
+   try{await st.reopening;}finally{st.reopening=null;}
+   return waitReady(other,false);
+  }
   if(!st.wait){
    st.wait=new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>st.settle?.(false),12000);
@@ -269,7 +283,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   return st.wait;
  }
  async function send(c,to,kind,data={}){
-  if(!alive())throw Error("Pantalla cerrada");const st=await waitReady(to);if(!alive()||!st.ready||(kind!=="end"&&call!==c))throw Error("Canal no disponible");
+  if(!alive())throw Error("Pantalla cerrada");const st=await waitReady(to,kind!=="end");if(!alive()||!st.ready||(kind!=="end"&&call!==c))throw Error("Canal no disponible");
   const res=await st.ch.send({type:"broadcast",event:"group-v2",payload:{id:c.id,from:uid,to,kind,...data,v:2,...((kind==="offer"||kind==="answer"||kind==="ice")?{sid:crypto.randomUUID()}:{})}});if(res!=="ok")throw Error("Señal no confirmada");
  }
  const tell=(c,to,kind,data)=>{void send(c,to,kind,data).catch(()=>{});};
@@ -798,7 +812,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  const networkInfo=navigator.connection;
  const onBlocksChanged=()=>{blockedAt=0;if(call)void checkBlockedLegs(call);};
  const armRing=()=>{unlockRing();if(ringContext)void preparePhoneBell(ringContext).catch(()=>{});};document.addEventListener("pointerdown",armRing,{capture:true});
- const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;resetPrivateReport();copyReport.remove();copyReportStatus.remove();copyReportText.remove();for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();recoverMic.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);window.removeEventListener("online",onNetwork);networkInfo?.removeEventListener?.("change",onNetwork);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values()){s.settle?.(false);void db.removeChannel(s.ch);}channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
+ const dispose=()=>{if(disposed)return;document.removeEventListener("pointerdown",armRing,true);stopRing();if(ringContext&&ringContext!==window.gysteCallAudioContext)void ringContext.close().catch(()=>{});clearInterval(invitePollTimer);finish("Llamada cerrada");disposed=true;resetPrivateReport();copyReport.remove();copyReportStatus.remove();copyReportText.remove();for(const el of players)for(const event of playbackEvents)el.removeEventListener(event,updateRemotePlayback);restore.remove();playbackHint.remove();recoverMic.remove();observer.disconnect();window.removeEventListener("pagehide",dispose);window.removeEventListener("online",onNetwork);networkInfo?.removeEventListener?.("change",onNetwork);document.removeEventListener("visibilitychange",onVisible);window.removeEventListener("gyste-blocks-changed",onBlocksChanged);for(const s of channels.values()){s.settle?.(false);if(!s.reopening)void db.removeChannel(s.ch);}channels.clear();if(inviteCh){void db.removeChannel(inviteCh);inviteCh=null;}};
  const observer=new MutationObserver(()=>{if(!alive())dispose();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener("pagehide",dispose,{once:true});window.addEventListener("online",onNetwork);networkInfo?.addEventListener?.("change",onNetwork);document.addEventListener("visibilitychange",onVisible);window.addEventListener("gyste-blocks-changed",onBlocksChanged);channel(peer);void refreshBlocked(true);listenInvites();invitePollTimer=setInterval(()=>void pollInvite(),4000);
  const pending=pendingInvites.get(peer);
  if(INVITE_NOTICES_ENABLED&&pending){pendingInvites.delete(peer);const pexp=pending.exp||0;if(pexp?inviteRemainingMs(pexp,serverNow())>0:Date.now()-pending.at<45000){const c=call=create(pending.id,peer,uid,pending.video,"incoming");c.exp=pexp||inviteDeadline(Date.now());say(pending.video?"Videollamada entrante":"Llamada de voz entrante");setTimer(c);}}
