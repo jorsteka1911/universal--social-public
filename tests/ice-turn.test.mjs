@@ -53,7 +53,7 @@ test("calls module uses currentIce and index busts its cache",async()=>{
  assert.match(call,/new RTCPeerConnection\(\{iceServers:currentIce\(\)\}\)/);
  assert.doesNotMatch(call,/iceServers:\[\{urls:"stun:stun\.l\.google\.com:19302"\}\]/);
  const html=await readFile(new URL("../index.html",import.meta.url),"utf8");
- assert.match(html,/gyste-calls-v02\.mjs\?v=r176/);
+ assert.match(html,/gyste-calls-v02\.mjs\?v=r176-closed/);
 });
 test("api/turn with own coturn returns 1 h HMAC credentials, preferred over Metered",async()=>{
  const crypto=await import("node:crypto");

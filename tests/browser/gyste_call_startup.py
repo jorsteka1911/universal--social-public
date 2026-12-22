@@ -12,7 +12,7 @@ from gyste_call_initial_signaling import Handler
 SCENARIO = r"""
 async ({path,loss,speed,mode='normal'}) => {
   let mediaAsked=0, invited=0, joined=0, starts=0, earlyStarts=0, ends=0;
-  let letAJoin=null;
+  let letAJoin=null,removed=0,aCreates=0,staleCallbacks=0,oldA=null;
   const getMedia=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia=async constraints=>{
     mediaAsked++;
@@ -43,11 +43,16 @@ async ({path,loss,speed,mode='normal'}) => {
   let selectedCall=null;
   function channel(id){
     const cb={};
+    if(id===a)aCreates++;
     listeners.set(id,cb);
     return {
       on(_event,{event},fn){cb[event]=fn;return this;},
       subscribe(fn){
-        if(id===a&&mode!=="normal"&&mode!=="denied"){
+        if(id===a&&mode.startsWith("closed")){
+          if(aCreates===1){oldA={fn,cb};queueMicrotask(()=>fn("CLOSED"));}
+          else if(mode==="closed-retry"&&aCreates===2)queueMicrotask(()=>fn("CLOSED"));
+          else queueMicrotask(()=>fn("SUBSCRIBED"));
+        }else if(id===a&&mode!=="normal"&&mode!=="denied"){
           joined++;letAJoin=()=>fn("SUBSCRIBED");
           if(mode==="rejoin")queueMicrotask(()=>fn("TIMED_OUT"));
         }else queueMicrotask(()=>fn("SUBSCRIBED"));
@@ -69,7 +74,11 @@ async ({path,loss,speed,mode='normal'}) => {
     };
   }
   function db(id){return {
-    channel(){return channel(id);},removeChannel(){},
+    channel(){return channel(id);},async removeChannel(){
+      if(id===a)removed++;
+      await new Promise(r=>setTimeout(r,20));
+      return mode==="closed-cleanup-error"&&id===a&&removed===1?"timed out":"ok";
+    },
     from(table){
       const params={};
       const q={
@@ -117,6 +126,11 @@ async ({path,loss,speed,mode='normal'}) => {
     const result={before,mediaAsked,invited,starts,earlyStarts,ends,joined,status:A.get("status").textContent,enabled:!A.get("audio").disabled};
     A.ctrl.dispose();B.ctrl.dispose();return result;
   }
+  if(mode==="closed-retry"||mode==="closed-cleanup-error"){
+    await new Promise(r=>setTimeout(r,150));
+    window.initialAttempt={status:A.get("status").textContent,enabled:!A.get("audio").disabled,uninvited:!starts&&!mediaAsked&&!invited};
+    A.get("audio").click();
+  }
   if(mode==="timeout"){
     await new Promise(r=>setTimeout(r,310));
     const status=A.get("status").textContent;
@@ -135,6 +149,10 @@ async ({path,loss,speed,mode='normal'}) => {
     const result={before,mediaAsked,invited,starts,earlyStarts,ends,joined,status:A.get("status").textContent,enabled:!A.get("audio").disabled};
     A.ctrl.dispose();B.ctrl.dispose();return result;
   }
+  if(mode.startsWith("closed")){
+    await new Promise(r=>setTimeout(r,100));
+    if(oldA){oldA.fn("CLOSED");if(selectedCall)oldA.cb["group-v2"]?.({payload:{id:selectedCall,from:b,to:a,kind:"end",v:2}});staleCallbacks++;}
+  }
   const started=Date.now();
   while(B.get("accept").hidden && Date.now()-started<1800)await new Promise(r=>setTimeout(r,25));
   B.get("accept").click();
@@ -146,7 +164,7 @@ async ({path,loss,speed,mode='normal'}) => {
     audio=await Promise.all(pcs.map(async p=>[...(await p.getStats()).values()].reduce((v,x)=>v+(x.type==="inbound-rtp"&&x.kind==="audio"?x.packetsReceived:0),0)));
     if(audio.every(x=>x>=4))break;
   }
-  const result={before,earlyStatus,joined,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
+  const result={before,earlyStatus,joined,removed,aCreates,staleCallbacks,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
   A.ctrl.dispose();B.ctrl.dispose();return result;
 }
 
@@ -175,7 +193,9 @@ def run(case, url, chromium):
         else:
             assert r["starts"] == r["invited"] == r["accepts"] == 1, (case, r)
             assert min(r["audio"], default=0) >= 4 and r["rawSame"] and r["remoteApplies"] == [1,1], (case, r)
-        if mode == "timeout":
+        if mode.startswith("closed"):
+            assert r["aCreates"] == (3 if mode=="closed-retry" else 2) and r["removed"] == r["aCreates"]-1+(mode=="closed-cleanup-error") and r["staleCallbacks"]==1, (case,r)
+        if mode in ("timeout","closed-retry","closed-cleanup-error"):
             initial = r["initialAttempt"]
             assert "No se pudo conectar" in initial["status"] and initial["uninvited"] and initial["enabled"], (case, r)
     elif mode in ("slow", "rejoin"):
@@ -195,7 +215,7 @@ def main():
                           not (args.root / args.baseline).is_file()):
         parser.error("Baseline must be a module in --root")
     candidate = "gyste-calls-v02.mjs"
-    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout"]]
+    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout", "closed", "closed-retry", "closed-cleanup-error"]]
     cases += [(candidate, "normal", l) for l in ["offer", "answer", "offer-ack", "answer-ack", "accept-ack"]]
     if args.baseline:
         cases += [(args.baseline, m, "none") for m in ["slow", "rejoin", "denied"]]
