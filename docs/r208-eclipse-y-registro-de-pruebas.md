@@ -31,5 +31,7 @@
 
 ## 5. Estado
 - Parte visual (Eclipse + sección del registro): se publica. Si la tabla aún no existe, el panel dice «El registro de pruebas todavía no está activado en el servidor» y todo lo demás funciona igual.
-- **SQL en producción: pendiente de la autorización de Jorge** (cambio en la base de datos).
+- **SQL aplicado en producción el 22/12/2026** con la autorización de Jorge («el registro de datos si es necesario hazlo»), migración `r208_registro_pruebas`. Antes de aplicarlo se quitaron las sentencias `DROP ... IF EXISTS` de idempotencia (ahora `CREATE OR REPLACE TRIGGER` y comprobación de la política) y se cerró `modlog_post_snapshot` a usuarios; re-probado en la base aislada: 15/15 OK.
+- Comprobado en producción tras aplicarlo: tabla con RLS y 0 filas; 4 disparadores creados; anónimos no leen; nadie puede insertar ni llamar a `modlog_append`; denuncias (0) y publicaciones (26) intactas. Asesor de seguridad: solo avisa de que `gyste_moderation_log_verify_v1` la pueden llamar usuarios con sesión, lo cual es intencionado (dentro comprueba que sea moderador).
+- Una prueba completa en producción dentro de una transacción que se deshacía fue **rechazada por el sistema de permisos** y no se ejecutó; la prueba real llegará con la primera denuncia de verdad.
 - Próximo: «contenido sensible» difuminado y grupos +18 con la fecha de nacimiento ya existente; acciones avisar/suspender 7 días con su anotación.
