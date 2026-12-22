@@ -14,7 +14,7 @@ test("r206: Inicio starts with the launch bar, then stories and the feed; people
  const feed=html.indexOf('<div id="feed">',stories),taste=html.indexOf('<details class="panel gyste-taste"');
  assert.ok(launch>0&&launch<stories&&stories<feed&&feed<circle&&feed<taste);
  assert.doesNotMatch(html,/publicaciones de miembros en esta página/);
- assert.match(html,/\$\{navButton\("messages","Mensajes","✉"\)\}/);assert.match(html,/\["messages","notifications"\]\.includes\(dest\)\?unreadBadge\(dest\)/); // r167: inbox with badge in the bottom bar, no duplicate in the launch bar
+ assert.match(html,/\$\{navButton\("messages","Eclipse","✉"\)\}/);assert.match(html,/\["messages","notifications"\]\.includes\(dest\)\?unreadBadge\(dest\)/); // r167: inbox with badge in the bottom bar, no duplicate in the launch bar
 });
 test("shorts rail sits right after the first member post and loads lazily",()=>{
  assert.match(html,/<div id="feed">\$\{communityCards\[0\]\|\|""\}\$\{contentFirst&&page===0\?'<div id="gyste-shorts-slot"><\/div>(?:<div id="gyste-retos-slot"><\/div>)?':""\}/);

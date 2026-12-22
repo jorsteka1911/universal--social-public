@@ -21,7 +21,7 @@ test("discovery blocks are grouped in «✨ Descubre más», remembered per sess
 });
 test("no duplicates: inbox only in the bottom bar; Reels link kept inside «Más herramientas»",()=>{
  assert.ok(!html.includes('class="home-action-messages"'));
- assert.match(html,/\$\{navButton\("messages","Mensajes","✉"\)\}/);
+ assert.match(html,/\$\{navButton\("messages","Eclipse","✉"\)\}/);
  assert.match(html,/<summary>Más herramientas y espacios<\/summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="reels">▶ Reels de la comunidad<\/button>/);
  for(const t of ["pages","spaces","stories","explore","feedback","studio","business","commercial","learn","history","series","challenges","saved","searchposts"])assert.ok(html.includes(`data-tab="${t}"`),"still reachable: "+t);
 });
