@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-22-r213-sigue-diez">
+<meta name="gyste-build" content="2026-12-22-r214-invitado-muestra">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2585,11 +2585,11 @@ void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(
 async function guestLookView(){
  if(session)return;
  app.innerHTML='<p class="panel muted" role="status" style="max-width:760px;margin:12px auto">Abriendo GYSTE sin cuenta…</p>';
- let g,grid,lib;
- try{[g,grid,lib]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r212"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r211").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
+ let g,grid,lib,cortos;
+ try{[g,grid,lib,cortos]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r214"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
  if(session)return;
  window.scrollTo(0,0);
- await g.mountGuest(app,{db,grid,library:lib,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
+ await g.mountGuest(app,{db,grid,library:lib,shorts:cortos,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
 }
 function authViewWithError(message){notice=message;noticeError=true;authView();}
 
@@ -4882,7 +4882,7 @@ bindPostComposer();
   if(!valid())return;
   if(gallerySlot?.isConnected)m.mountStarterGallery(gallerySlot);
   if(editorialSlot?.isConnected)m.mountStarterEditorial(editorialSlot);
-  const bib=document.getElementById("gyste-biblioteca");if(bib?.isConnected)void import("/gyste-biblioteca-v01.mjs?v=r211").then(b=>{if(valid()&&bib.isConnected)b.mount(bib);}).catch(()=>{});
+  const bib=document.getElementById("gyste-biblioteca");if(bib?.isConnected)void import("/gyste-biblioteca-v01.mjs?v=r214").then(b=>{if(valid()&&bib.isConnected)b.mount(bib);}).catch(()=>{});
   if(showcaseSlot?.isConnected)m.mountStarterShowcase(showcaseSlot,{goLearn:()=>goTab("learn")});
  }).catch(()=>{});
  const seedSlot=document.getElementById("gyste-inline-seed-slot"),seedDetails=document.getElementById("gyste-example-disclosure");
