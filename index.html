@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-22-r212-invitado-cuadricula">
+<meta name="gyste-build" content="2026-12-22-r213-sigue-diez">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4896,7 +4896,7 @@ bindPostComposer();
  const topicInput=document.getElementById("gyste-feed-topic"),weightInput=document.getElementById("gyste-feed-weight"),discoveryInput=document.getElementById("gyste-feed-discovery");
  if(topicInput&&weightInput&&discoveryInput){const uid=me.id;try{topicInput.value=localStorage.getItem("gyste-feed-topic:"+uid)||"";weightInput.value=localStorage.getItem("gyste-feed-weight:"+uid)||"50";discoveryInput.checked=localStorage.getItem("gyste-feed-discovery:"+uid)==="1";}catch{}document.getElementById("gyste-feed-apply").onclick=()=>{if(me?.id!==uid)return;try{localStorage.setItem("gyste-feed-topic:"+uid,topicInput.value);localStorage.setItem("gyste-feed-weight:"+uid,weightInput.value);localStorage.setItem("gyste-feed-discovery:"+uid,discoveryInput.checked?"1":"0");}catch{return say("No se pudieron guardar las preferencias.");}feedView(0);};document.getElementById("gyste-feed-clear").onclick=()=>{if(me?.id!==uid)return;try{localStorage.removeItem("gyste-feed-topic:"+uid);localStorage.removeItem("gyste-feed-weight:"+uid);localStorage.removeItem("gyste-feed-discovery:"+uid);}catch{return say("No se pudieron borrar las preferencias.");}feedView(0);};}
  bindPostActions();
- if(general&&page===0&&homeFilter==="all"&&!sharedPostId){void gysteMountPrimeros(valid);const po=document.getElementById("gyste-primeros-open");if(po)po.onclick=()=>{document.getElementById("gyste-taste").open=false;void gysteMountPrimeros(valid,true);};}
+ if(general&&page===0&&homeFilter==="all"&&!sharedPostId){void gysteMountPrimeros(valid);{const uid=me?.id;void import("/gyste-sigue-diez-v01.mjs?v=r213").then(m=>{const f=document.getElementById("feed");if(!valid()||me?.id!==uid||!f)return;const c=m.mount(f,{uid,count:following.size});const g=c?.querySelector("[data-tab]");if(g)g.onclick=()=>goTab("explore");}).catch(()=>{});}const po=document.getElementById("gyste-primeros-open");if(po)po.onclick=()=>{document.getElementById("gyste-taste").open=false;void gysteMountPrimeros(valid,true);};}
  if(general){gysteBindTaste();const tp=document.getElementById("gyste-taste");if(tp){tp.addEventListener("toggle",()=>{if(tp.open)gysteMountTaste();});const rs=document.getElementById("gyste-taste-reset");if(rs)rs.onclick=()=>{const uid=me?.id;if(!uid||!confirm("¿Borrar lo que Gyste ha aprendido de tus gustos en este teléfono? Tus publicaciones, guardados y seguidos no se tocan."))return;void gysteParaTi().then(m=>{if(!m||me?.id!==uid)return;try{localStorage.removeItem(m.tasteKey(uid));localStorage.removeItem(m.storageKey(uid));}catch{return say("No se pudo borrar.",true);}say("Listo: tu algoritmo empieza de cero.");feedView(0);});};}}
  if(general&&homeFilter==="circle"&&gysteCircle.size)void gysteLoadRachas(valid);
  if(general&&homeFilter==="circle"&&gysteCircle.size&&page===0)void gysteLoadDomingo(valid);
