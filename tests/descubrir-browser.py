@@ -34,6 +34,13 @@ def check(b,root,width,saver=None):
  tabs=page.locator('.home-tabs');tabs.first.wait_for(timeout=10000)
  tabs.first.locator('[data-filter=discover]').click()
  grid=page.locator('#gyste-discover-grid .gyste-notes');grid.wait_for(timeout=10000)
+ # r212: por defecto, cuadrícula de 3 columnas de cuadrados; «▥ Notas» vuelve a las dos columnas y se recuerda.
+ assert 'gyste-notes-grid' in grid.get_attribute('class'),"cuadrícula por defecto"
+ t=[grid.locator('.gyste-note').nth(i).bounding_box() for i in range(3)]
+ assert abs(t[0]['y']-t[2]['y'])<2 and t[0]['x']<t[1]['x']<t[2]['x'] and abs(t[0]['width']-t[0]['height'])<2,"3 columnas cuadradas"
+ assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),"cuadrícula sin desborde"
+ page.click('[data-discover-layout=cols]');page.locator('#gyste-discover-grid .gyste-notes-col').first.wait_for()
+ assert page.get_attribute('[data-discover-layout=cols]','aria-pressed')=='true'
  notes=grid.locator('.gyste-note[data-note-index]')
  assert notes.count()==5,"only posts with photo or video (text-only left out)"
  assert grid.locator('.gyste-note-short').count()==3,"GYSTE shorts fill a small grid"

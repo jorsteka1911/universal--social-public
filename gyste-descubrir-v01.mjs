@@ -41,9 +41,11 @@ function tile(d,item,{saver,onOpen,onShort}){
  b.onclick=()=>onOpen?.(item.index,b);
  return b;
 }
-export function mountDiscoverGrid(host,{items=[],saver=false,onOpen,onShort}={}){
+export function mountDiscoverGrid(host,{items=[],saver=false,onOpen,onShort,layout="cols"}={}){
  if(!host?.isConnected)return null;
  const d=host.ownerDocument,grid=el(d,"div","gyste-notes");grid.setAttribute("aria-label","Descubrir: publicaciones con foto o vídeo");
+ // r212 · Cuadrícula: tres columnas de cuadrados iguales, en orden, como un mosaico.
+ if(layout==="grid"){grid.classList.add("gyste-notes-grid");grid.append(...items.map(it=>tile(d,it,{saver,onOpen,onShort})));host.replaceChildren(grid);return grid;}
  const cols=splitColumns(items).map(list=>{const c=el(d,"div","gyste-notes-col");for(const it of list)c.append(tile(d,it,{saver,onOpen,onShort}));return c;});
  grid.append(...cols);host.replaceChildren(grid);return grid;
 }
