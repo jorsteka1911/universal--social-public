@@ -21,9 +21,11 @@ with sync_playwright() as p:
   pg.route("**/*",route);pg.goto("https://emp.test/");pg.wait_for_function("window.ready===1")
   assert "Nunca pagues" in pg.inner_text("#h")
   assert pg.locator(".gyste-job-official select").input_value()==("us" if w==320 else "es")
-  assert ("CareerOneStop" if w==320 else "SEPE") in pg.inner_text(".gyste-job-official div")
+  assert ("CareerOneStop" if w==320 else "SEPE") in pg.inner_text(".gyste-job-official")
+  pg.click(".gyste-job-official button:has-text('Ayudas')");assert ("USA.gov" if w==320 else "Ingreso Mínimo Vital") in pg.inner_text(".gyste-job-official")
   if shots:pg.screenshot(path=f"{shots}/r229-pais-{w}.png")
-  pg.select_option(".gyste-job-official select","cu");assert "TrabajarEnCuba" in pg.inner_text(".gyste-job-official div")
+  pg.select_option(".gyste-job-official select","pe");assert pg.locator(".gyste-job-official button").count()==3 and "Empleos Perú" in pg.inner_text(".gyste-job-official")
+  pg.select_option(".gyste-job-official select","cu");assert "TrabajarEnCuba" in pg.inner_text(".gyste-job-official")
   pg.click("button:has-text('Ofrezco trabajo')");i=pg.locator("form .field");i.nth(0).fill("Camarero");i.nth(1).fill("Huelva, España");i.nth(2).fill("9 € la hora, sábados");i.nth(3).fill("Llama al 612 345 678")
   pg.click("form button");assert "teléfono" in pg.inner_text("form [role=status]") and pg.evaluate("rows.length")==0
   i.nth(3).fill("Con contrato")
