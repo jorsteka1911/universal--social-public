@@ -113,3 +113,5 @@ export function music(ac,out,style,start,duration){
   for(let k=0;k<8;k++){if(!bright&&k%2&&b%2===0)continue;const m=c[mel[(k+b*3)%8]]+12,tt=t+k*beat/2;note(m,tt,.55,"triangle",.13,bus,.008);note(m,tt,.4,"sine",.07,echo,.008);}
   if(bright||b>0)for(let k=0;k<4;k++){if(bright||k%2===0)kick(t+k*beat);if(k%2)hit(t+k*beat,1500,.16,bright?.3:.12);hit(t+(k+.5)*beat,7000,.05,bright?.16:.07);}}
 }
+// r219 · Portada cuadrada de una página: el mismo paisaje, quieto, recortado por el horizonte.
+export function cover(canvas,name,t=2.1){const g=canvas.getContext("2d"),k=canvas.width/W;g.setTransform(k,0,0,k,0,-300*k);g.globalAlpha=1;(SCENES[name]||SCENES.mar)(g,t);g.setTransform(1,0,0,1,0,0);}

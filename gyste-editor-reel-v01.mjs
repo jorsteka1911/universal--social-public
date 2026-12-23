@@ -3,7 +3,7 @@
 // automáticos (sacados del texto que escribes), movimiento de cámara suave, plantillas
 // y música opcional creada dentro del teléfono (sin canciones de otras personas).
 // Todo ocurre en el teléfono: no se envía nada a servidores ni a servicios de pago.
-import {paint as paintCine,music as cineMusic} from "./gyste-cine-v01.mjs?v=r218";
+import {paint as paintCine,music as cineMusic} from "./gyste-cine-v01.mjs?v=r219";
 export const W=720,H=1280,MAX_CHARS=600,MIN_SEC=6,MAX_SEC=30,MAX_PHOTO_BYTES=25*1048576;
 export const TEMPLATES={
  calistenia:{label:"Calistenia",emoji:"💪",bg:["#0b2a3a","#0f5c5a"],accent:"#6ce6c4",ink:"#04131c",bpm:112,kick:true,root:110},

@@ -62,11 +62,11 @@ export async function load(fetchImpl=globalThis.fetch,now=Date.now()){
  return memory={at:now,items,updated:Date.parse(data.updated)||now};
 }
 export function resetMemory(){memory=null;}
-export function mount(host,{fetchImpl=globalThis.fetch,storage}={}){
+export function mount(host,{fetchImpl=globalThis.fetch,storage,topic:start0="todo",only=false}={}){
  const d=host.ownerDocument;if(storage===undefined)try{storage=globalThis.localStorage;}catch{}
  if(!d.getElementById("gyste-noticias-style")){const s=d.createElement("style");s.id="gyste-noticias-style";s.textContent=STYLE;d.head.appendChild(s);}
  const box=el(d,"section","panel gyste-noticias");box.setAttribute("aria-label","Noticias");
- const tabs=el(d,"div","gyste-news-tabs"),list=el(d,"div"),foot=el(d,"p","muted");let topic="todo",shown=SHOW,state=null,old=false;
+ const tabs=el(d,"div","gyste-news-tabs"),list=el(d,"div"),foot=el(d,"p","muted");let topic=TOPICS.some(([k])=>k===start0)?start0:"todo",shown=only?STEP:SHOW,state=null,old=false;
  list.setAttribute("aria-live","polite");foot.style.fontSize="12px";
  const more=el(d,"button","secondary full","Ver más noticias");more.type="button";more.hidden=true;more.onclick=()=>{shown+=STEP;draw();};
  const link=(cls,href)=>{const a=el(d,"a",cls);a.href=href;a.target="_blank";a.rel="noopener noreferrer";return a;};
@@ -87,5 +87,5 @@ export function mount(host,{fetchImpl=globalThis.fetch,storage}={}){
   try{state=await load(fetchImpl);old=false;save(storage,state);if(box.isConnected)draw();}
   catch(e){if(!box.isConnected)return;state=readSaved(storage);if(state){old=true;draw();return;}const b=el(d,"button","secondary","Reintentar");b.type="button";b.onclick=start;const w=el(d,"div","gyste-news-links");for(const [t,u] of HOME_LINKS){const a=link("",u);a.textContent=t+" ↗";w.append(a);}list.replaceChildren(el(d,"p","muted","No se pudieron cargar los titulares. Puedes leerlos en la página de cada fuente:"),w,b,el(d,"small","muted","Código: "+(e?.code||(e?.name==="TimeoutError"?"N-TIEMPO":"N-RED"))));}
  }
- box.append(el(d,"h2",null,"📰 Noticias"),tabs,list,more,foot);host.replaceChildren(box);draw();void start();return box;
+ tabs.hidden=only;if(only)tabs.style.display="none";box.append(el(d,"h2",null,only?TOPICS.find(([k])=>k===topic)[1]:"📰 Noticias"),tabs,list,more,foot);host.replaceChildren(box);draw();void start();return box;
 }

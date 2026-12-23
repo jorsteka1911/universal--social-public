@@ -35,24 +35,26 @@ async ({path,loss,speed,mode='normal'}) => {
   };
   const realInterval=window.setInterval.bind(window);
   // Only virtualize the cadence of the ready signal, not browser ICE or RTP.
-  window.setInterval=(cb,delay,...args)=>realInterval(cb,delay===2500?speed:delay,...args);
+  window.setInterval=(cb,delay,...args)=>realInterval(cb,delay===2500?speed:mode==="callee-closed"&&delay===4000?200:delay,...args);
   const a="00000000-0000-4000-8000-000000000001", b="00000000-0000-4000-8000-000000000002";
   const {mountGysteGroupCalls:mount}=await import("/"+path);
   const acc={a:0,b:0}, totals={offer:0,answer:0,accept:0,ready:0,ice:0}, sdp={offer:[],answer:[]};
   const store=new Map(), listeners=new Map();
-  let selectedCall=null;
+  let selectedCall=null,bCreates=0;
   function channel(id){
     const cb={};
-    if(id===a)aCreates++;
+    if(id===a)aCreates++;else bCreates++;
     listeners.set(id,cb);
     return {
       on(_event,{event},fn){cb[event]=fn;return this;},
       subscribe(fn){
-        if(id===a&&mode.startsWith("closed")){
+        if(id===b&&mode==="callee-closed"){
+          queueMicrotask(()=>fn(bCreates===1?"CLOSED":"SUBSCRIBED"));
+        }else if(id===a&&mode.startsWith("closed")){
           if(aCreates===1){oldA={fn,cb};queueMicrotask(()=>fn("CLOSED"));}
           else if(mode==="closed-retry"&&aCreates===2)queueMicrotask(()=>fn("CLOSED"));
           else queueMicrotask(()=>fn("SUBSCRIBED"));
-        }else if(id===a&&mode!=="normal"&&mode!=="denied"){
+        }else if(id===a&&mode!=="normal"&&mode!=="denied"&&mode!=="callee-closed"){
           joined++;letAJoin=()=>fn("SUBSCRIBED");
           if(mode==="rejoin")queueMicrotask(()=>fn("TIMED_OUT"));
         }else queueMicrotask(()=>fn("SUBSCRIBED"));
@@ -60,7 +62,7 @@ async ({path,loss,speed,mode='normal'}) => {
       },
       async send({event,payload}){
         const {kind,to}=payload;
-        if(kind==="invite")invited++;
+        if(kind==="invite"){invited++;if(mode==="callee-closed")return "ok";}
         if(kind==="end")ends++;
         if(kind in totals){
           totals[kind]++;
@@ -155,6 +157,7 @@ async ({path,loss,speed,mode='normal'}) => {
   }
   const started=Date.now();
   while(B.get("accept").hidden && Date.now()-started<1800)await new Promise(r=>setTimeout(r,25));
+  const calleeRecovered=!B.get("accept").hidden, calleeCreatesBeforeAccept=bCreates;
   B.get("accept").click();
   let audio=[0,0], status=[];
   for(let i=0;i<60;i++){
@@ -164,7 +167,7 @@ async ({path,loss,speed,mode='normal'}) => {
     audio=await Promise.all(pcs.map(async p=>[...(await p.getStats()).values()].reduce((v,x)=>v+(x.type==="inbound-rtp"&&x.kind==="audio"?x.packetsReceived:0),0)));
     if(audio.every(x=>x>=4))break;
   }
-  const result={before,earlyStatus,joined,removed,aCreates,staleCallbacks,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
+  const result={before,earlyStatus,joined,removed,aCreates,bCreates,calleeRecovered,calleeCreatesBeforeAccept,staleCallbacks,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
   A.ctrl.dispose();B.ctrl.dispose();return result;
 }
 
@@ -193,6 +196,8 @@ def run(case, url, chromium):
         else:
             assert r["starts"] == r["invited"] == r["accepts"] == 1, (case, r)
             assert min(r["audio"], default=0) >= 4 and r["rawSame"] and r["remoteApplies"] == [1,1], (case, r)
+        if mode=="callee-closed":
+            assert r["calleeRecovered"] and r["calleeCreatesBeforeAccept"]==1 and r["bCreates"]==2, (case,r)
         if mode.startswith("closed"):
             assert r["aCreates"] == (3 if mode=="closed-retry" else 2) and r["removed"] == r["aCreates"]-1+(mode=="closed-cleanup-error") and r["staleCallbacks"]==1, (case,r)
         if mode in ("timeout","closed-retry","closed-cleanup-error"):
@@ -215,7 +220,7 @@ def main():
                           not (args.root / args.baseline).is_file()):
         parser.error("Baseline must be a module in --root")
     candidate = "gyste-calls-v02.mjs"
-    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout", "closed", "closed-retry", "closed-cleanup-error"]]
+    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout", "closed", "closed-retry", "closed-cleanup-error", "callee-closed"]]
     cases += [(candidate, "normal", l) for l in ["offer", "answer", "offer-ack", "answer-ack", "accept-ack"]]
     if args.baseline:
         cases += [(args.baseline, m, "none") for m in ["slow", "rejoin", "denied"]]

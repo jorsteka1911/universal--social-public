@@ -35,7 +35,7 @@ export const STYLE=`.gyste-guest-view{max-width:760px;margin:0 auto;padding:8px}
 export function query(db,page=0){
  return db.from("posts").select("id,content,media_url,media_type,repost_of,created_at").eq("audience","public").or("media_type.like.image/*,media_type.like.video/*").order("created_at",{ascending:false}).order("id",{ascending:false}).range(page*GUEST_PAGE,page*GUEST_PAGE+GUEST_PAGE);
 }
-export async function mountGuest(app,{db,onJoin,onLogin,grid,library,shorts=null,news=null,storage=globalThis.localStorage,now=new Date()}){
+export async function mountGuest(app,{db,onJoin,onLogin,grid,library,shorts=null,news=null,pages=null,storage=globalThis.localStorage,now=new Date()}){
  const d=app.ownerDocument,access=guestAccess(storage,now),free=access.free;
  if(!d.getElementById("gyste-guest-style")){const s=d.createElement("style");s.id="gyste-guest-style";s.textContent=STYLE;d.head.appendChild(s);}
  const btn=(cls,text,fn)=>{const b=el(d,"button",cls,text);b.type="button";b.onclick=fn;return b;};
@@ -56,10 +56,13 @@ export async function mountGuest(app,{db,onJoin,onLogin,grid,library,shorts=null
  const bib=el(d,"div");bib.id="gyste-guest-biblioteca";
  const noticias=el(d,"div");noticias.id="gyste-guest-noticias";
  if(news?.mount)menu.append(btn("secondary","📰 Noticias",go("gyste-guest-noticias")));
+ const paginas=el(d,"div");paginas.id="gyste-guest-paginas";const pagina=el(d,"div");pagina.id="gyste-guest-pagina";
+ if(pages?.mountRail)menu.append(btn("secondary","✨ Páginas",go("gyste-guest-paginas")));
  menu.append(btn("secondary","💡 Dato del día",go("gyste-guest-dato")),btn("secondary","📸 Fotos y vídeos",go("gyste-guest-fotos")));
  if(shorts?.mountShortsRail)menu.append(btn("secondary","🎬 Vídeos GYSTE",go("gyste-guest-cortos")));
  if(library?.mount)menu.append(btn("secondary","💪 Calistenia",go("gyste-guest-biblioteca","calistenia")),btn("secondary","🌅 Calma",go("gyste-guest-biblioteca","calma")),btn("secondary","🔭 Curiosidades",go("gyste-guest-biblioteca","curiosidades")));
- wrap.append(bar,menu,noticias,dato,head,status,host,more,lock,cortos,bib);app.replaceChildren(wrap);
+ wrap.append(bar,menu,noticias,paginas,pagina,dato,head,status,host,more,lock,cortos,bib);app.replaceChildren(wrap);
+ if(pages?.mountRail)try{pages.mountRail(paginas,{storage,onFollow:()=>onJoin?.(),onOpen:id=>{void pages.mountPage(pagina,id,{onFollow:()=>onJoin?.()});pagina.scrollIntoView({behavior:"smooth",block:"start"});}});}catch{paginas.remove();}
  if(news?.mount)try{news.mount(noticias);}catch{noticias.remove();}
  // Dato del día: una curiosidad real distinta cada día.
  const cur=library?.library?.curiosidades?.items;

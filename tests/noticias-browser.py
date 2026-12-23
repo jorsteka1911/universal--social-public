@@ -19,11 +19,11 @@ with sync_playwright() as p:
         pg.route("**/api/noticias",lambda r:r.fulfill(status=200,content_type="application/json",body=json.dumps({"updated":now.isoformat(),"items":items})) if state["ok"] else r.fulfill(status=503,body="{}"))
         pg.route("**/*supabase*/**",lambda r:r.abort())
         pg.goto(base+"/index.html",wait_until="domcontentloaded")
-        pg.evaluate("async()=>{const m=await import('/gyste-noticias-v01.mjs?v=r217');document.body.innerHTML='<main style=\"max-width:760px;margin:auto;padding:12px\"><div id=n></div></main>';m.mount(document.getElementById('n'));}")
+        pg.evaluate("async()=>{const m=await import('/gyste-noticias-v01.mjs?v=r219');document.body.innerHTML='<main style=\"max-width:760px;margin:auto;padding:12px\"><div id=n></div></main>';m.mount(document.getElementById('n'));}")
         pg.wait_for_selector("text=Reintentar");assert "Código: N503" in pg.inner_text(".gyste-noticias") and pg.locator(".gyste-news-links a").count()==3;state["ok"]=True;pg.click("text=Reintentar");pg.wait_for_selector(".gyste-news-item")
         assert pg.locator(".gyste-news-item").count()==3
         if shots and w==390:pg.screenshot(path=shots+"/noticias-390.png")
-        state["ok"]=False;pg.evaluate("async()=>{const m=await import('/gyste-noticias-v01.mjs?v=r217');m.resetMemory();m.mount(document.getElementById('n'));}");pg.wait_for_selector("text=titulares guardados");assert pg.locator(".gyste-news-item").count()==3
+        state["ok"]=False;pg.evaluate("async()=>{const m=await import('/gyste-noticias-v01.mjs?v=r219');m.resetMemory();m.mount(document.getElementById('n'));}");pg.wait_for_selector("text=titulares guardados");assert pg.locator(".gyste-news-item").count()==3
         pg.click("text=Ver más noticias");assert pg.locator(".gyste-news-item").count()==11
         for t in ("caribe","ciencia","espacio"):
             pg.click(f"[data-news={t}]");assert pg.get_attribute(f"[data-news={t}]","aria-pressed")=="true" and pg.locator(".gyste-news-item").count()==3
@@ -37,7 +37,7 @@ with sync_playwright() as p:
     # Vista sin cuenta con una base simulada y vacía: las noticias salen también ahí.
     pg=b.new_page(viewport={"width":390,"height":860});pg.route("**/api/noticias",lambda r:r.fulfill(status=200,content_type="application/json",body=json.dumps({"updated":now.isoformat(),"items":items})))
     pg.route("**/*supabase*/**",lambda r:r.abort());pg.goto(base+"/index.html",wait_until="domcontentloaded")
-    pg.evaluate("""async()=>{const [g,news]=await Promise.all([import('/gyste-invitado-v01.mjs?v=r215'),import('/gyste-noticias-v01.mjs?v=r217')]);
+    pg.evaluate("""async()=>{const [g,news]=await Promise.all([import('/gyste-invitado-v01.mjs?v=r219'),import('/gyste-noticias-v01.mjs?v=r219')]);
       const q=new Proxy({},{get:(_,k)=>k==='then'?r=>r({data:[]}):()=>q});document.body.innerHTML='<div id=x></div>';await g.mountGuest(document.getElementById('x'),{db:{from:()=>q},grid:{mountDiscoverGrid(){}},library:null,news});}""")
     pg.wait_for_selector("#gyste-guest-noticias .gyste-news-item");assert pg.locator(".gyste-guest-menu >> text=📰 Noticias").count()==1;print("sin cuenta PASS")
     b.close()

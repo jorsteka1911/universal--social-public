@@ -10,7 +10,7 @@ test("la consulta pide solo publicaciones públicas y no escribe nada",()=>{
  assert.deepEqual(calls.find(c=>c[0]==="eq"),["eq","audience","public"]);assert.ok(!calls.some(c=>/insert|update|upsert|delete|rpc/.test(c[0])));
  assert.deepEqual(calls.find(c=>c[0]==="range"),["range",30,60]);
  assert.doesNotMatch(readFileSync(new URL("../gyste-invitado-v01.mjs",import.meta.url),"utf8"),/\.(insert|update|upsert|delete|rpc)\(/);});
-test("la pantalla de entrada ofrece mirar sin cuenta",()=>{assert.match(html,/id="guest-look"[^>]*>👀 Mirar sin cuenta</);assert.match(html,/import\("\/gyste-invitado-v01\.mjs\?v=r215"\)/);assert.match(html,/async function guestLookView\(\)\{\n if\(session\)return;/);});
+test("la pantalla de entrada ofrece mirar sin cuenta",()=>{assert.match(html,/id="guest-look"[^>]*>👀 Mirar sin cuenta</);assert.match(html,/import\("\/gyste-invitado-v01\.mjs\?v=r219"\)/);assert.match(html,/async function guestLookView\(\)\{\n if\(session\)return;/);});
 test("Descubrir usa cuadrícula de 3 columnas por defecto y recuerda la elección",()=>{assert.match(dsc,/layout==="grid"/);assert.match(html,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);assert.match(html,/localStorage\.getItem\("gyste-discover-layout"\)==="cols"\?"cols":"grid"/);assert.match(html,/data-discover-layout="grid">▦ Cuadrícula/);});
 
 const mem=()=>{const m=new Map();return{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v))};};
