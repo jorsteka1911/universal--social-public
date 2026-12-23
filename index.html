@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-23-r223-eclipse">
+<meta name="gyste-build" content="2026-12-23-r224-llamadas">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -189,6 +189,31 @@ main.wrap{padding-top:15px;padding-bottom:22px}
 .call-panel[data-videocall-live="1"][data-videocall-ui="off"]>:not(video){display:none!important}
 .call-panel[data-videocall-live="1"][data-videocall-ui="off"]::before{display:none}
 .call-panel[data-videocall-live="1"][data-videocall-ui="off"]::after{content:"Toca la pantalla para ver los botones";position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:11px;color:#fffc;background:#0007;padding:4px 10px;border-radius:12px;z-index:4;pointer-events:none;animation:gysteFadeHint 4s forwards}
+/* r224: herramientas a la derecha, filtros y ventana pequeña (gyste-call-tools-v01.mjs). */
+.call-panel[data-videocall-live="1"]>.call-tools{position:absolute;right:10px;top:calc(22px + min(34.7vw,160px) + env(safe-area-inset-top));display:flex;flex-direction:column;gap:10px;z-index:4}
+.call-panel[data-videocall-live="1"] .call-tools>button,.call-panel[data-videocall-live="1"]>[data-call-swapview]{position:relative;box-sizing:border-box;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;border:1px solid #ffffff40;background:#101820c7;color:#fff;font-size:0;overflow:hidden}
+.call-panel[data-videocall-live="1"] .call-tools>button::before,.call-panel[data-videocall-live="1"]>[data-call-swapview]::before{content:"";position:absolute;inset:11px;background:#fff;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.call-tools>[data-call-add]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='4'/%3E%3Cpath d='M2 20c0-4 3-6 7-6s7 2 7 6M19 7v6M16 10h6'/%3E%3C/svg%3E")}
+.call-tools>[data-call-flip]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10a8 8 0 0 1 14-3l2 2M20 4v5h-5M20 14a8 8 0 0 1-14 3l-2-2M4 20v-5h5'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E")}
+.call-tools>[data-call-look]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20 15 9M17 3v4M15 5h4M20 11v3M18.500 12.500h3M8 4v3M6.500 5.500h3'/%3E%3C/svg%3E")}
+.call-tools>[data-call-minimize],.call-panel[data-call-swap]>[data-call-swapview]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5'/%3E%3C/svg%3E")}
+.call-panel>[data-call-swapview],.call-panel[data-call-mini="1"] [data-call-minimize]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 10l6-6M15 4h5v5M10 14l-6 6M9 20H4v-5'/%3E%3C/svg%3E")}
+.call-panel[data-call-swap="1"]>[data-call-swapview]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4l-6 6M14 5v5h5M4 20l6-6M10 19v-5H5'/%3E%3C/svg%3E")}
+.call-panel[data-videocall-live="1"] [data-call-look][aria-expanded="true"]{background:#fff}.call-panel[data-videocall-live="1"] [data-call-look][aria-expanded="true"]::before{background:#101820}
+.call-panel[data-videocall-live="1"]>[data-call-swapview]{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:36px;height:36px;min-height:36px;z-index:5}.call-panel[data-videocall-live="1"]>[data-call-swapview]::before{inset:9px}
+.call-panel[data-videocall-live="1"]:has(>video[data-call-remote][hidden])>[data-call-swapview]{display:none}
+.call-panel[data-videocall-live="1"]>.call-looks:not([hidden]){order:-1;display:flex;gap:8px;overflow-x:auto;padding:6px 2px 10px;flex:0 0 auto}
+.call-panel[data-videocall-live="1"]>.call-looks>button{flex:0 0 auto;min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid #ffffff55;background:#101820c7;color:#fff;font-size:13px}
+.call-panel[data-videocall-live="1"]>.call-looks>button[aria-pressed="true"]{background:#fff;color:#101820}
+.call-panel[data-videocall-live="1"][data-call-swap="1"]>video[data-call-local]{inset:0;width:100%!important;max-width:none;height:100%;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none;z-index:0}
+.call-panel[data-videocall-live="1"][data-call-swap="1"]>video[data-call-remote]{inset:auto 10px auto auto;top:calc(10px + env(safe-area-inset-top));width:26vw!important;max-width:120px;height:auto!important;aspect-ratio:3/4;border-radius:14px;border:2px solid #ffffffb0;z-index:3}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]{inset:auto;left:calc(100vw - 144px);top:84px;width:132px;height:190px;padding:0;border:2px solid #ffffffb0!important;border-radius:18px!important;box-shadow:0 6px 22px #000a;touch-action:none;cursor:grab}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]>:not(video):not(.call-tools),.call-panel[data-videocall-live="1"][data-call-mini="1"] .call-tools>:not([data-call-minimize]),.call-panel[data-videocall-live="1"][data-call-mini="1"]>video[data-call-extra]{display:none!important}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]::before,.call-panel[data-videocall-live="1"][data-call-mini="1"]::after{display:none!important}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]>.call-tools{display:flex!important;top:6px;right:6px}
+.call-panel[data-videocall-live="1"][data-call-mini="1"] .call-tools>[data-call-minimize]{width:36px;height:36px;min-height:36px}.call-panel[data-videocall-live="1"][data-call-mini="1"] .call-tools>[data-call-minimize]::before{inset:9px}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]>video[data-call-remote]{inset:0;width:100%!important;max-width:none;height:100%!important;aspect-ratio:auto;border:0;border-radius:0;z-index:0}
+.call-panel[data-videocall-live="1"][data-call-mini="1"]:not(:has(>video[data-call-remote][hidden]))>video[data-call-local]{inset:auto auto 6px 6px;width:38px!important;height:auto;aspect-ratio:3/4;border:1px solid #fff;border-radius:8px;z-index:3}
 @keyframes gysteFadeHint{0%,70%{opacity:1}100%{opacity:0}}
 .post{box-shadow:0 5px 16px #0002}
 .posthead{align-items:center;color:var(--muted)}
@@ -1087,6 +1112,8 @@ function gysteCallPark(){
   const label=document.createElement("p");label.textContent="Llamada en curso · puedes seguir usando GYSTE";label.style.padding="8px";
   const toggle=document.createElement("button");toggle.type="button";toggle.className="secondary";toggle.textContent="Mostrar llamada";toggle.setAttribute("aria-expanded","false");slot.host.hidden=true;toggle.onclick=()=>{slot.host.hidden=!slot.host.hidden;toggle.textContent=slot.host.hidden?"Mostrar llamada":"Minimizar llamada";toggle.setAttribute("aria-expanded",String(!slot.host.hidden));};dock.append(label,toggle);document.body.append(dock);dock.append(slot.host);slot.dock=dock;
   for(const el of slot.host.querySelectorAll("video"))if(el.srcObject)void el.play().catch(()=>{});
+  // r224: si la llamada ya estaba en pequeño, sigue a la vista al cambiar de pantalla.
+  if(slot.host.dataset?.callMini==="1")toggle.click();
  }
 }
 function gysteCallReplacePlaceholder(panel){
@@ -6916,7 +6943,7 @@ async function messagesView(page=0){
   callPanel.addEventListener(event,e=>{if(event!=="gyste-call-end"||e?.detail?.incoming===true)gysteHandleLocalCallNotice(uid,e?.detail?.id);});
  }
  try{const rawStart=sessionStorage.getItem("gyste-call-start-v1");if(rawStart){sessionStorage.removeItem("gyste-call-start-v1");const startIntent=JSON.parse(rawStart);if(startIntent&&startIntent.peer===target){const startBtn=callPanel.querySelector(startIntent.video?"[data-call-video]":"[data-call-audio]");if(startBtn){let startTries=0;const startTimer=setInterval(()=>{startTries++;if(!valid()||!callPanel.isConnected||startTries>60){clearInterval(startTimer);return;}if(!startBtn.disabled){clearInterval(startTimer);startBtn.click();}},250);}}}}catch{}
- import("/gyste-calls-v02.mjs?v=r215-invite-fallback").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
+ import("/gyste-calls-v02.mjs?v=r224-herramientas").then(mod=>{if(!valid()||!callPanel.isConnected)return;try{
   if(gysteCallReplacePlaceholder(callPanel))return;
   gysteCallCloseSlot();
   const controller=mod.mountGysteGroupCalls(callOptions);if(!controller)return;

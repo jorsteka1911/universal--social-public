@@ -1,6 +1,7 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
 import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r176';
 import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
+import {mountCallTools,paintLook,cleanLook} from './gyste-call-tools-v01.mjs?v=r224';
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
 void loadIce();
@@ -60,6 +61,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  copyReportText.setAttribute("aria-label","Diagnóstico local para copiar manualmente");
  note.before(copyReport,copyReportStatus,copyReportText);
  if(copyReport.dataset)copyReport.dataset.callCopy=""; // r173: diseño de videollamada a pantalla completa
+ // r224: filtros, ventana pequeña y botones a la derecha. Si falla, la llamada sigue igual.
+ let tools=null;
+ try{tools=mountCallTools({host,local,add,flip,onLook:look=>{const c=call;if(c)for(const l of c.legs.values())tell(c,l.other,"look",{look});}});}catch{}
  let lastPrivateReport=null,privateReportExpiry=null,reportJob=null;
  function clearPrivateCopy(){
   reportJob=null;copyReport.disabled=false;copyReportStatus.hidden=copyReportText.hidden=true;
@@ -142,6 +146,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   el.srcObject=null;
   // New calls and newly assigned participant slots start at native defaults.
   try{el.muted=false;el.volume=1;}catch{}
+  paintLook(el,"normal");
  }
  const playbackEvents=["play","playing","pause","volumechange","emptied"];
  for(const el of players)for(const event of playbackEvents)el.addEventListener(event,updateRemotePlayback);
@@ -234,6 +239,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   copyReport.hidden=!c&&!lastPrivateReport;copyReport.textContent=c?"Copiar diagnóstico":"Copiar diagnóstico de la última llamada";diag.hidden=!c;if(!c){diagout.hidden=true;diagout.textContent="";}
   local.hidden=!c?.stream?.getVideoTracks().length;remote.hidden=!remote.srcObject;extra.hidden=!extra.srcObject;updateRemotePlayback();
   add.hidden=!(c?.owner===uid&&c?.phase==="active"&&c?.roster?.snapshot().members.length===2&&!c?.roster?.snapshot().pending&&!c?.guest&&!c.micLock.active()&&[...c.legs.values()].some(l=>l.pc.connectionState==="connected"));
+  tools?.sync({live:!!c?.video&&c.phase!=="incoming",camera:!!c?.stream?.getVideoTracks().length,remoteVisible:!remote.hidden});
   pick.hidden=add.hidden||!c?.picking;approve.hidden=deny.hidden=!c?.proposal;
  }
  function channel(other){
@@ -373,7 +379,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();playRemote(el);};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
   pc.onconnectionstatechange=()=>{if(call!==c||!c.legs.has(other))return;const state=pc.connectionState;
-   if(state==="connected"){clearInterval(l.retry);clearTimeout(l.reconnect);l.reconnect=null;clearTimeout(l.watchdog);l.watchdog=null;l.iceRestarts=0;c.phase="active";c.localTrace.mark("connected");clearTimeout(c.timer);void checkSmart(c);say("Conectado · "+(1+[...c.legs.values()].filter(x=>x.pc.connectionState==="connected").length)+" participantes");ui();}
+   if(state==="connected"){clearInterval(l.retry);clearTimeout(l.reconnect);l.reconnect=null;clearTimeout(l.watchdog);l.watchdog=null;l.iceRestarts=0;c.phase="active";c.localTrace.mark("connected");clearTimeout(c.timer);void checkSmart(c);say("Conectado · "+(1+[...c.legs.values()].filter(x=>x.pc.connectionState==="connected").length)+" participantes");ui();const look=tools?.look();if(look&&look!=="normal")tell(c,l.other,"look",{look});}
    else if(state==="disconnected"||state==="failed"){if(host.dataset)host.dataset.videocallUi="on";say(state==="disconnected"?"Conexión interrumpida. Reconectando…":"Conexión perdida. Reconectando…");scheduleRecovery(c,l);}
   };
   return l;
@@ -669,7 +675,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  approve.onclick=()=>{const c=call,g=c?.proposal;if(!g)return;if(isBlocked(g)){c.proposal=null;note.textContent="Has bloqueado a ese contacto.";tell(c,c.owner,"approve",{guest:g,allow:false});ui();return;}c.proposal=null;c.guest=g;note.textContent="Has autorizado la invitación. Esperando al contacto.";tell(c,c.owner,"approve",{guest:g,allow:true});ui();};
  deny.onclick=()=>{const c=call,g=c?.proposal;if(!g)return;c.proposal=null;note.textContent="";tell(c,c.owner,"approve",{guest:g,allow:false});ui();};
  async function receive(other,p){
-  if(!alive()||!p||p.from!==other||p.to!==uid||!uuid(p.id)||!["invite","accept","end","propose","approve","cancel-add","commit","left","ready","offer","answer","ice","restart"].includes(p.kind))return;
+  if(!alive()||!p||p.from!==other||p.to!==uid||!uuid(p.id)||!["invite","accept","end","propose","approve","cancel-add","commit","left","ready","offer","answer","ice","restart","look"].includes(p.kind))return;
   // Version marker: every signal sent since r101 carries v:2. A signal
   // without it comes from r100 or earlier (or from v01's "group-v2"
   // never existed: v01 uses event "call", handled in channel()). Do not
@@ -715,6 +721,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }
   if(p.kind==="left"&&other===c.owner&&uuid(p.member)&&p.member!==uid&&p.member!==c.owner){if(c.allowed.has(p.member))leaveLeg(p.member,"Un participante salió.");c.guest=null;c.committed=false;ui();return;}
   if(!c.allowed.has(other)||!c.stream||!["joining","active"].includes(c.phase))return;
+  if(p.kind==="look"){const seen=c.legs.get(other);if(seen)paintLook(seen.el,cleanLook(p.look));return;}
   // Error 004: before accepting a renegotiation signal (ICE restart,
   // offer or answer) from a leg, re-read my blocks (forced): if I
   // blocked this peer mid-call, cut the leg instead of renegotiating

@@ -49,16 +49,31 @@ with sync_playwright() as pw:
   assert local["w"]<=130 and local["x"]+local["w"]<=width and local["y"]>=0,("mi cámara pequeña en la esquina",local)
   end=box(page,"[data-call-end]");assert end and end["y"]+end["h"]<=800 and end["y"]>=800*0.75,("Colgar abajo",end)
   # r173: los botones principales en UNA fila abajo; estado y diagnóstico pequeños arriba.
-  ys={round(b["y"]) for b in page.evaluate('[...document.querySelectorAll("[data-call-end],[data-call-mute],[data-call-cam],[data-call-flip]")].filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {y:r.y}})')}
+  ys={round(b["y"]) for b in page.evaluate('[...document.querySelectorAll("[data-call-end],[data-call-mute],[data-call-cam]")].filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {y:r.y}})')}
   assert len(ys)<=2 and min(ys)>=800*0.75,("botones abajo, como máximo dos filas",ys)
   assert page.evaluate('[...document.querySelectorAll("#gyste-chat-calls button")].filter(e=>e.offsetParent).every(e=>{const r=e.getBoundingClientRect();return r.x>=0&&r.x+r.width<=innerWidth})'),"ningún botón cortado"
   st=box(page,"[data-call-status]");assert st["y"]<80 and st["h"]<70,("estado arriba",st)
   dg=box(page,"[data-call-diag]");assert dg and dg["y"]<140,("diagnóstico arriba",dg)
   assert st["y"]+st["h"]<=dg["y"],("el estado no tapa el diagnóstico",st,dg)
   lc=box(page,"[data-call-local]");assert st["x"]+st["w"]<=lc["x"],("el estado no tapa mi cámara",st,lc)
-  middle=page.evaluate('[...document.querySelectorAll("#gyste-chat-calls button")].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect()).filter(r=>r.y>160&&r.y+r.height<640).length')
+  middle=page.evaluate('[...document.querySelectorAll("#gyste-chat-calls button")].filter(e=>e.offsetParent&&!e.closest(".call-tools")).map(e=>e.getBoundingClientRect()).filter(r=>r.y>160&&r.y+r.height<640).length')
   assert middle==0,("ningún botón en el centro de la pantalla",middle)
   if shots:page.screenshot(path=f"{shots}/r172-en-llamada-{width}.png")
+  # r224: herramientas a la derecha, filtros, mi imagen en grande y ventana pequeña.
+  tl=page.locator(".call-tools > button:visible");assert tl.count()==3,tl.count()
+  for i in range(3):
+   b=tl.nth(i).bounding_box();assert b["x"]>width*0.75 and b["width"]>=44 and b["y"]>lc["y"]+lc["h"],b
+  page.locator("[data-call-look]").click();page.locator('[data-look="bn"]').click()
+  assert "grayscale" in page.evaluate('document.querySelector("[data-call-local]").style.filter')
+  if shots:page.screenshot(path=f"{shots}/r224-filtros-{width}.png")
+  page.locator("[data-call-look]").click();assert page.locator(".call-looks").is_hidden()
+  page.locator("[data-call-swapview]").click();assert box(page,"[data-call-local]")["w"]==width and box(page,"[data-call-remote]")["w"]<=130
+  page.locator("[data-call-swapview]").click();assert box(page,"[data-call-remote]")["w"]==width
+  page.locator("[data-call-minimize]").click();m=box(page,"#gyste-chat-calls");assert m["w"]<150 and m["h"]<200,m
+  if shots:page.screenshot(path=f"{shots}/r224-pequena-{width}.png")
+  page.mouse.move(m["x"]+60,m["y"]+100);page.mouse.down();page.mouse.move(60,500,steps=5);page.mouse.up()
+  d=box(page,"#gyste-chat-calls");assert d["x"]<20 and d["y"]>300 and d["w"]<150,("se arrastra sin agrandarse",d)
+  page.locator("[data-call-minimize]").click();assert box(page,"#gyste-chat-calls")["w"]==width and box(page,"#gyste-chat-calls")["h"]==800
   # Botones ocultos (tocar la imagen): solo se ve la imagen.
   page.evaluate('document.querySelector("#gyste-chat-calls").dataset.videocallUi="off"')
   assert box(page,"[data-call-end]")["w"]==0 and box(page,"[data-call-status]")["w"]==0
