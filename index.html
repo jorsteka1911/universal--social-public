@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-23-r219-paginas">
+<meta name="gyste-build" content="2026-12-23-r220-paginas-luz">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2586,7 +2586,7 @@ async function guestLookView(){
  if(session)return;
  app.innerHTML='<p class="panel muted" role="status" style="max-width:760px;margin:12px auto">Abriendo GYSTE sin cuenta…</p>';
  let g,grid,lib,cortos,news,pages;
- try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r219"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r219").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
+ try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r219"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r220").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
  if(session)return;
  window.scrollTo(0,0);
  await g.mountGuest(app,{db,grid,library:lib,shorts:cortos,news,pages,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
@@ -2803,6 +2803,11 @@ async function storiesView(){
  };
 }
 const GYSTE_PAGES=[
+["p-luz","🕯️","Luz interior","Espiritualidad sencilla para cada día.",null,"pages"],
+["p-cuantica","⚛️","Física cuántica fácil","Lo más raro del universo, explicado sin fórmulas.",null,"pages"],
+["p-holistica","🪷","Bienestar holístico","Cuerpo, mente y emociones: todo está conectado.",null,"pages"],
+["p-chakras","🧘","Chakras y energía","Los siete centros, sus colores y prácticas suaves.",null,"pages"],
+["p-suenos","🌙","El mundo de los sueños","Qué son, cómo recordarlos y qué nos mueven.",null,"pages"],
 ["p-lejos","✈️","Lejos de casa","Para los que viven lejos de su gente: ánimo, ideas y compañía.",null,"pages"],
 ["p-ovni","🛸","OVNI y cielo","Noticias del espacio y archivos oficiales, sin inventar nada.",null,"pages"],
 ["p-calistenia","💪","Calistenia en casa","Ejercicios con tu propio peso, sin gimnasio.",null,"pages"],
@@ -3141,7 +3146,7 @@ function pagesView(){
  field.oninput=()=>{pageSearch=field.value.slice(0,100);directory.innerHTML=pageDirectoryHTML(pageSearch);bindPageFollows();bindPageNavigation();};
 }
 function gysteTogglePage(id){const uid=me?.id;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return;const f=pageFollows();f.has(id)?f.delete(id):f.add(id);try{localStorage.setItem(pageKey(uid),JSON.stringify([...f]));}catch{say("No se pudo guardar el seguimiento.",true);}}
-function gysteMountPages(slot,id=null){if(!slot)return;const uid=me?.id,opts={isFollowing:x=>pageFollows().has(x),onFollow:gysteTogglePage,onOpen:x=>goTab("pages",x)};void import("/gyste-paginas-v01.mjs?v=r219").then(m=>{if(!slot.isConnected||me?.id!==uid)return;if(id)return m.mountPage(slot,id,opts);m.mountRail(slot,opts);}).catch(()=>{if(slot.isConnected&&id)slot.innerHTML='<p class="panel muted">No se pudo abrir la página. Comprueba tu conexión.</p>';});}
+function gysteMountPages(slot,id=null){if(!slot)return;const uid=me?.id,opts={isFollowing:x=>pageFollows().has(x),onFollow:gysteTogglePage,onOpen:x=>goTab("pages",x)};void import("/gyste-paginas-v01.mjs?v=r220").then(m=>{if(!slot.isConnected||me?.id!==uid)return;if(id)return m.mountPage(slot,id,opts);m.mountRail(slot,opts);}).catch(()=>{if(slot.isConnected&&id)slot.innerHTML='<p class="panel muted">No se pudo abrir la página. Comprueba tu conexión.</p>';});}
 function bindPageNavigation(){
  app.querySelectorAll("[data-open-page]").forEach(b=>b.onclick=()=>{
   const id=b.dataset.openPage;if(!me?.id||!GYSTE_PAGES.some(p=>p[0]===id))return;

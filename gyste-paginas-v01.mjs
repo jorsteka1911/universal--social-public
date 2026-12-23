@@ -1,6 +1,7 @@
 // GYSTE r219 · Páginas para seguir: tarjetas grandes que se pasan con el dedo y páginas con contenido de verdad.
 // Son páginas del equipo GYSTE. No se copian páginas, logotipos ni seguidores de otras redes, y no se inventan cifras.
 import {cover} from "./gyste-cine-v01.mjs?v=r219";
+import {luz} from "./gyste-paginas-luz-v01.mjs?v=r220";
 const el=(d,tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const casa=[
  {title:"La primera semana es la más larga",body:"Todo cansa el doble cuando es nuevo: el idioma de la calle, los papeles, el silencio de la casa. No es que lo estés haciendo mal. Es que estás empezando.",source:"Reflexión del equipo GYSTE"},
@@ -14,6 +15,11 @@ const habana=[
  {src:"/galeria-gyste/habana-plaza-albear-1903.webp",title:"La plaza de Albear, 1903",href:"https://www.loc.gov/pictures/item/90711079/",source:"Biblioteca del Congreso de EE. UU."},
  {src:"/galeria-gyste/prado-1900.webp",title:"El Paseo del Prado, hacia 1900",href:"https://commons.wikimedia.org/wiki/File:Habana_-_El_Prado_(1900).jpg",source:"Wikimedia Commons"}];
 export const PAGES=Object.freeze([
+ {id:"p-luz",icon:"🕯️",name:"Luz interior",desc:"Espiritualidad sencilla para cada día.",scene:"faroles",items:luz.luzinterior},
+ {id:"p-cuantica",icon:"⚛️",name:"Física cuántica fácil",desc:"Lo más raro del universo, explicado sin fórmulas.",scene:"estrellas",items:luz.cuantica},
+ {id:"p-holistica",icon:"🪷",name:"Bienestar holístico",desc:"Cuerpo, mente y emociones: todo está conectado.",scene:"montanas",items:luz.holistica},
+ {id:"p-chakras",icon:"🧘",name:"Chakras y energía",desc:"Los siete centros, sus colores y prácticas suaves.",scene:"mar",items:luz.chakras},
+ {id:"p-suenos",icon:"🌙",name:"El mundo de los sueños",desc:"Qué son, cómo recordarlos y qué nos mueven.",scene:"estrellas",items:luz.suenos},
  {id:"p-lejos",icon:"✈️",name:"Lejos de casa",desc:"Para los que viven lejos de su gente: ánimo, ideas y compañía.",scene:"camino",items:casa},
  {id:"p-ovni",icon:"🛸",name:"OVNI y cielo",desc:"Noticias del espacio y archivos oficiales, sin inventar nada.",scene:"estrellas",news:["espacio","ovni"]},
  {id:"p-calistenia",icon:"💪",name:"Calistenia en casa",desc:"Ejercicios con tu propio peso, sin gimnasio.",scene:"montanas",bib:"calistenia"},

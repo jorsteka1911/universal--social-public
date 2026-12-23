@@ -7,3 +7,6 @@ Pedido de Jorge con un vídeo del carrusel «Sigue páginas que te pueden gustar
 - Seguir se guarda en el navegador, como hasta ahora: todavía no envía avisos ni se sincroniza entre teléfonos.
 - Incluye la versión publicada hoy en main (PR 188, llamadas).
 - Pruebas: `node --test` 474/474, `tests/paginas-browser.py` (320/390/1280). **En rama, NO publicado.** Las páginas con noticias dependen de `/api/noticias`, pendiente de confirmar en un teléfono.
+
+## r220 · Páginas de espiritualidad, holística y física cuántica
+Pedido de Jorge («eso le gusta a la gente»). Cinco páginas más, con 30 textos originales: Luz interior, Física cuántica fácil, Bienestar holístico, Chakras y energía, El mundo de los sueños. Cada texto indica si es tradición, ciencia o reflexión; ninguna promete curar. Total: 13 páginas propias.

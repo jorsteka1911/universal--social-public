@@ -1,4 +1,4 @@
-# r219 · App real sin red: carrusel, seguir, ocultar, abrir las ocho páginas y volver. 320/390/1280.
+# r219 · App real sin red: carrusel, seguir, ocultar, abrir todas las páginas y volver. 320/390/1280.
 import os,json,threading,http.server,functools
 from datetime import datetime,timezone
 from playwright.sync_api import sync_playwright
@@ -15,17 +15,17 @@ with sync_playwright() as p:
         pg.route("**/*",lambda r:r.continue_() if "127.0.0.1" in r.request.url or r.request.url.startswith(("blob:","data:")) else r.abort());pg.route("**/api/noticias",lambda r:r.fulfill(status=200,content_type="application/json",body=N))
         pg.goto(f"http://127.0.0.1:{srv.server_port}/index.html",wait_until="domcontentloaded");pg.wait_for_timeout(1200)
         pg.evaluate("()=>{const q=new Proxy(function(){},{get:(_,k)=>k==='then'?r=>r({data:[],error:null}):q,apply:()=>q});db=q;me={id:'11111111-1111-4111-8111-111111111111',display_name:'Prueba'};session={user:{id:me.id}};tab='pages';activeEditorialPage=null;pagesView();bindPageFollows();bindPageNavigation()}")
-        pg.wait_for_selector(".gyste-page-tile");assert pg.locator(".gyste-page-tile").count()==8
+        pg.wait_for_selector(".gyste-page-tile");assert pg.locator(".gyste-page-tile").count()==13
         assert pg.evaluate("[...document.querySelectorAll('.gyste-page-cover canvas')].every(c=>{const d=c.getContext('2d').getImageData(180,180,1,1).data;return d[3]===255&&d[0]+d[1]+d[2]>0})")
         if shots:pg.locator(".gyste-paginas").screenshot(path=f"{shots}/paginas-{w}.png")
         pg.locator("[data-page=p-lejos] .gyste-page-follow").click();assert "Siguiendo" in pg.inner_text("[data-page=p-lejos] .gyste-page-follow") and pg.evaluate("pageFollows().has('p-lejos')")
-        pg.locator("[data-page=p-mundo] .gyste-page-hide").click();assert pg.locator(".gyste-page-tile").count()==7
+        pg.locator("[data-page=p-mundo] .gyste-page-hide").click();assert pg.locator(".gyste-page-tile").count()==12
         assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),w
-        for i in [x["id"] for x in pg.evaluate("import('/gyste-paginas-v01.mjs?v=r219').then(m=>m.PAGES.map(p=>({id:p.id})))")]:
+        for i in [x["id"] for x in pg.evaluate("import('/gyste-paginas-v01.mjs?v=r220').then(m=>m.PAGES.map(p=>({id:p.id})))")]:
             pg.evaluate("id=>{tab='pages';activeEditorialPage=id;pagesView()}",i);pg.wait_for_selector("#gyste-pagina-slot h2");pg.wait_for_timeout(350)
             assert pg.locator("#gyste-pagina-slot .gyste-news-item, #gyste-pagina-slot article, #gyste-pagina-slot figure, #gyste-pagina-slot .gyste-news-links a").count()>=1,i
             assert "No se pudo" not in pg.inner_text("#gyste-pagina-slot"),i;assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),(w,i)
-            if shots and w==390 and i in("p-lejos","p-habana","p-ovni"):pg.screenshot(path=f"{shots}/{i}.png")
+            if shots and w==390 and i in("p-luz","p-cuantica","p-holistica","p-chakras"):pg.screenshot(path=f"{shots}/{i}.png")
         assert not er,er;pg.close();print(w,"PASS")
     b.close()
 print("OK paginas-browser")
