@@ -6,13 +6,13 @@ const root=new URL("../",import.meta.url);
 const html=readFileSync(new URL("index.html",root),"utf8");
 const {shorts,shortTopics}=await import("../gyste-cortos-v01.mjs");
 
-test("r206: Inicio starts with the launch bar, then stories and the feed; people and «Tu algoritmo» after the feed",()=>{
+test("r225: Inicio starts with the launch bar, people to call, stories and the feed; «Tu algoritmo» after the feed",()=>{
  assert.doesNotMatch(html,/class="gyste-home-heading"/);
  const launch=html.indexOf('${contentFirst?`<section class="panel home-launch"');
  const stories=html.indexOf("${contentFirst?homeStoriesHTML()");
  const circle=html.indexOf("${contentFirst?homeCircleHTML()");
  const feed=html.indexOf('<div id="feed">',stories),taste=html.indexOf('<details class="panel gyste-taste"');
- assert.ok(launch>0&&launch<stories&&stories<feed&&feed<circle&&feed<taste);
+ assert.ok(launch>0&&launch<circle&&circle<stories&&stories<feed&&feed<taste);
  assert.doesNotMatch(html,/publicaciones de miembros en esta página/);
  assert.match(html,/\$\{navButton\("messages","Eclipse","✉"\)\}/);assert.match(html,/\["messages","notifications"\]\.includes\(dest\)\?unreadBadge\(dest\)/); // r167: inbox with badge in the bottom bar, no duplicate in the launch bar
 });
