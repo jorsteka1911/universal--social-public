@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {createSmartConnection,smartStats,smartStep,preferSmartOpus,smartShouldRecover} from '../gyste-smart-connection-v01.mjs';
+import {SMART_TIERS,createSmartConnection,smartStats,smartStep,preferSmartOpus,smartShouldRecover} from '../gyste-smart-connection-v01.mjs';
 import {planIceRecovery,planWatchdog} from '../gyste-call-reconnect-v01.mjs';
 
 const rows=(t,{band=440000,rtt=.10,jitter=.005,lost=0,recv=90,id='in',freezeCount=0}={})=>new Map([
@@ -26,7 +26,7 @@ test('selected pair, RTP delta and freeze counter, without candidate addresses',
  assert.equal(smartStats(new Map()).bandwidth,null);
 });
 
-test('controlled weak link, voice-only fallback, recovery and no changes to audio',async()=>{
+test('controlled weak link, minimum video fallback (never paused), recovery and no changes to audio',async()=>{
  const videoTrack={kind:'video',enabled:true,readyState:'live',stop(){throw Error('camera must not be stopped by policy');}};
  const audioTrack={kind:'audio',enabled:true,readyState:'live',stop(){throw Error('microphone must not be stopped');}};
  let report,p={encodings:[{active:true},{active:false}]},sets=0,t=0,loss=0,recv=0;
@@ -43,8 +43,8 @@ test('controlled weak link, voice-only fallback, recovery and no changes to audi
  assert.equal(await tick(60000,1.3,.09,18),2);
  assert.equal(await tick(60000,1.3,.09,18),2);
  assert.equal(await tick(60000,1.3,.09,18),3);
- assert.equal(c.videoPaused(),true);
- assert.equal(p.encodings[0].active,false);assert.equal(audioTrack.enabled,true);assert.equal(videoTrack.enabled,true);
+ assert.equal(c.videoPaused(),false);
+ assert.equal(p.encodings[0].active,true);assert.equal(p.encodings[0].maxFramerate,3);assert.equal(audioTrack.enabled,true);assert.equal(videoTrack.enabled,true);
  for(let i=0;i<5;i++)await tick(440000,.1,.005);
  assert.equal(c.tier(),2);assert.equal(p.encodings[0].active,true);assert.equal(p.encodings[1].active,false);
  for(let i=0;i<10;i++)await tick(440000,.1,.005);
@@ -121,4 +121,17 @@ test('fresh remote-inbound RTCP detects asymmetric audio loss while local inboun
  assert.equal(next.rtt,.6);
  assert.equal(smartStats(make(2,.17),next.counters).outgoingAudioLoss,null);
  let state={tier:0,bad:0,healthy:0};state=smartStep(state,next);state=smartStep(state,next);assert.equal(state.tier,2);
+});
+
+test('r226: Spain-Cuba delay recovers after a bad patch and video is never switched off',()=>{
+ let s={tier:0,bad:0,healthy:0},worst=0;
+ for(let i=0;i<40;i++){const bad=i>=8&&i<13;s=smartStep(s,bad?{rtt:.9,jitter:.09,audioLoss:.14,bandwidth:70000}:{rtt:.28,jitter:.03,audioLoss:.01,bandwidth:s.tier===3?70000:250000});worst=Math.max(worst,s.tier);assert.equal(SMART_TIERS[s.tier].active,true);}
+ assert.equal(worst,3);assert.ok(s.tier<=1);
+});
+test('r226: a still remote image is told apart from a silent link',()=>{
+ const make=(t,frames,recv)=>{const r=rows(t,{recv});r.get('video').framesDecoded=frames;return r;};
+ const a=smartStats(make(1,50,100)),b=smartStats(make(2501,50,200),a.counters);
+ assert.equal(a.videoStill,null);assert.equal(b.videoStill,true);assert.equal(b.audioFlowing,true);
+ const c=smartStats(make(5001,50,200),b.counters);assert.equal(c.audioFlowing,false);
+ assert.equal(smartStats(make(7501,60,300),c.counters).videoStill,false);
 });
