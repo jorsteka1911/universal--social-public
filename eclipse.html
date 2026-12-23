@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0a1929">
+<title>GYSTE Eclipse · Mensajes y llamadas</title><meta name="description" content="Escribe, manda fotos y notas de voz, y llama a tu gente. Gratis, con tu cuenta de GYSTE.">
+<meta property="og:title" content="GYSTE Eclipse · Mensajes y llamadas"><meta property="og:description" content="Escribe, manda fotos y notas de voz, y llama a tu gente. Gratis."><meta property="og:image" content="https://gyste-app.vercel.app/eclipse-icon-512.png">
+<link rel="manifest" href="/eclipse.webmanifest"><link rel="icon" href="/eclipse-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/eclipse-icon-192.png">
+<style>body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -10%,#3a2a5e,#0a1929 60%);color:#f3f6f9;font:17px/1.55 system-ui,sans-serif}main{max-width:460px;margin:auto;padding:36px 20px 48px}img{display:block;width:120px;height:120px;margin:0 auto 14px;border-radius:28px}h1{text-align:center;font-size:32px;line-height:1.15;margin:0 0 8px}.lead{text-align:center;margin:0 0 22px;color:#cfdbe4}.b{display:block;width:100%;box-sizing:border-box;padding:16px;margin:0 0 12px;border-radius:14px;border:1px solid #5de1c3;background:transparent;color:#a6f2df;font:700 17px system-ui;text-align:center;text-decoration:none;cursor:pointer}.p{background:#5de1c3;color:#063044}ul{list-style:none;padding:0;margin:24px 0}li{padding:9px 0;border-bottom:1px solid #ffffff1c}h2{font-size:19px;margin:26px 0 6px}small,.s{color:#b9c8d3;font-size:14px}a{color:#a6f2df}[hidden]{display:none!important}</style></head>
+<body><main><img src="/eclipse-icon.svg" alt="Icono de GYSTE Eclipse"><h1>GYSTE Eclipse</h1><p class="lead">Escribe y llama a tu gente, sin entrar en la red social.</p>
+<button class="b p" id="install" type="button" hidden>📲 Instalar Eclipse</button><a class="b p" id="open" href="/?app=eclipse">Abrir Eclipse</a>
+<p class="s" id="status" role="status"></p>
+<ul><li>💬 Mensajes, fotos, vídeos y notas de voz</li><li>📞 Llamadas de voz y videollamadas</li><li>🔔 Avisos en el teléfono si los activas</li><li>👤 La misma cuenta que GYSTE, gratis</li></ul>
+<section id="how"><h2>Si no sale «Instalar»</h2><p><b>Android:</b> abre esta página en Chrome, toca ⋮ y elige «Instalar aplicación» o «Añadir a pantalla de inicio».<br><b>iPhone:</b> ábrela en Safari, toca Compartir y «Añadir a pantalla de inicio».</p></section>
+<p class="s">En fase beta, para mayores de 18 años. Las llamadas pueden fallar en algunas redes. Los mensajes son privados entre quienes conversan, pero no tienen cifrado de extremo a extremo. <a href="/privacidad.html">Privacidad</a> · <a href="/">Red social GYSTE</a></p></main>
+<script>
+let ask=null;const b=document.getElementById("install"),o=document.getElementById("open"),st=document.getElementById("status");
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;b.hidden=false;o.classList.remove("p");});
+b.onclick=async()=>{if(!ask)return;const p=ask;ask=null;b.hidden=true;o.classList.add("p");try{await p.prompt();await p.userChoice;}catch{}};
+addEventListener("appinstalled",()=>{b.hidden=true;o.classList.add("p");st.textContent="Eclipse está instalada. Busca su icono en la pantalla de tu teléfono.";});
+</script></body></html>
