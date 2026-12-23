@@ -51,7 +51,7 @@ export const COUNTRIES={
  lk:{name:"🇱🇰 Sri Lanka",empleo:[["CareerOne · empleo y orientación (inglés)","https://careerone.gov.lk/"]],
   tramites:[["Portal nacional del Gobierno (inglés)","https://www.gov.lk/"]],
   cursos:[["Cursos de oficios · VTA (inglés)","https://www.vtasl.gov.lk/"],["Aprendizaje en empresas · NAITA (inglés)","https://www.naita.gov.lk/"]]},
- bd:{name:"🇧🇩 Bangladesh",empleo:[["Trabajo en el extranjero · OEP (inglés)","https://www.oep.gov.bd/"],["Smart Job · portal nacional","https://smartjob.portal.gov.bd/"]],
+ bd:{name:"🇧🇩 Bangladesh",empleo:[["Trabajo en el extranjero · OEP (inglés)","https://www.oep.gov.bd/"]],
   cursos:[["Portal nacional de formación (inglés)","https://www.skillsportal.gov.bd/"]]},
  otro:{name:"🌍 Otro país",empleo:[],empleoNote:"Todavía no tenemos comprobadas las páginas de tu país. Busca la web del Ministerio de Trabajo o del servicio público de empleo."},
 };
