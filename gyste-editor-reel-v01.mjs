@@ -3,6 +3,7 @@
 // automáticos (sacados del texto que escribes), movimiento de cámara suave, plantillas
 // y música opcional creada dentro del teléfono (sin canciones de otras personas).
 // Todo ocurre en el teléfono: no se envía nada a servidores ni a servicios de pago.
+import {paint as paintCine,music as cineMusic} from "./gyste-cine-v01.mjs?v=r218";
 export const W=720,H=1280,MAX_CHARS=600,MIN_SEC=6,MAX_SEC=30,MAX_PHOTO_BYTES=25*1048576;
 export const TEMPLATES={
  calistenia:{label:"Calistenia",emoji:"💪",bg:["#0b2a3a","#0f5c5a"],accent:"#6ce6c4",ink:"#04131c",bpm:112,kick:true,root:110},
@@ -106,6 +107,8 @@ function rounded(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,
 // Dibuja un fotograma del reel en el instante t (segundos).
 export function drawFrame(ctx,{img=null,focus={x:.5,y:.5,zoom:1},template="frase",plan,t=0,title="",badge=null}){
  const tp=TEMPLATES[template]||TEMPLATES.frase,dur=plan?.duration||MIN_SEC,p=clamp(t/dur,0,1);
+ // Sin foto: paisajes animados que cambian con cada frase (r218).
+ if(!img&&!badge&&plan?.chunks?.length&&ctx.canvas){ctx.save();paintCine(ctx.canvas,plan.chunks.map(c=>c.text),t,dur,{calistenia:"amber",negocio:"night",frase:"ocean",viaje:"sunset"}[template]||"ocean",null,"fade",undefined,plan.chunks.map((c,i)=>i?c.start:0));ctx.restore();return;}
  const g=ctx.createLinearGradient(0,0,W*0.4,H);g.addColorStop(0,tp.bg[0]);g.addColorStop(1,tp.bg[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
  if(img){
   const r=coverRect(img.width,img.height,{...focus,zoom:(focus.zoom||1)*(1+0.08*p)});
@@ -161,7 +164,7 @@ export async function recordReel({canvas,render,duration,music=false,template="f
  const mime=pickMime(MediaRecorder,music)||pickMime(MediaRecorder,false);
  const stream=canvas.captureStream(30);let ac=null,stopMusic=null;
  try{
-  if(music&&/opus|mp4a/.test(mime)&&typeof AudioContext==="function"){ac=new AudioContext();await ac.resume().catch(()=>{});const dest=ac.createMediaStreamDestination();stopMusic=scheduleMusic(ac,dest,template,duration);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}
+  if(music&&/opus|mp4a/.test(mime)&&typeof AudioContext==="function"){ac=new AudioContext();await ac.resume().catch(()=>{});const dest=ac.createMediaStreamDestination();{const vol=ac.createGain();vol.gain.value=.9;vol.connect(dest);cineMusic(ac,vol,TEMPLATES[template]?.kick?"bright":"calm",ac.currentTime+.05,duration);stopMusic=()=>vol.disconnect();};dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));}
   const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:saver?1200000:2500000,audioBitsPerSecond:96000});
   const chunks=[];rec.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
   const done=new Promise((res,rej)=>{rec.onstop=res;rec.onerror=e=>rej(e.error||Error("Fallo al grabar"));});
