@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-23-r226-llamadas">
+<meta name="gyste-build" content="2026-12-23-r227-actualizar">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1017,7 +1017,7 @@ html.gyste-immersive-open,html.gyste-immersive-open body{overflow:hidden}
 /* r159 · Actualizador */
 #gyste-update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));z-index:9500;width:min(520px,calc(100vw - 20px));display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-radius:16px;background:linear-gradient(120deg,#123a4d,#1d2f55);border:1px solid #6ce6c4;color:#eaf6f8;box-shadow:0 8px 28px #000a}
 #gyste-update-banner span{flex:1 1 180px;font-weight:700}#gyste-update-banner small{font-weight:500;opacity:.8}
-#gyste-update-banner button{min-height:44px}
+#gyste-update-banner button{min-height:44px}#gyste-update-banner [data-gyste-update-now]{flex:1 0 100%;min-height:54px;font-size:17px;font-weight:800}
 .gyste-menu-version{display:grid;gap:6px;margin:0 0 10px}.gyste-menu-version p{margin:0}
 /* r158 · Rachas de círculo */
 .gyste-rachas-rail{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;scrollbar-width:none}
@@ -1973,7 +1973,7 @@ const GYSTE_BUILD_RE=/^\d{4}-\d{2}-\d{2}-r\d+(-[a-z0-9-]+)?$/;
 function gysteBuildNumber(b){const m=/^\d{4}-\d{2}-\d{2}-r(\d+)/.exec(String(b||""));return m?Number(m[1]):-1;}
 function gysteBuildLabel(b){const m=/^(\d{4})-(\d{2})-(\d{2})-r(\d+)/.exec(String(b||""));if(!m)return String(b||"desconocida");const mes=["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][Number(m[2])-1]||"";return "r"+m[4]+" · "+Number(m[3])+" "+mes+" "+m[1];}
 (()=>{try{const u=new URL(location.href);if(u.searchParams.has("gyste-v")){u.searchParams.delete("gyste-v");history.replaceState(history.state,"",u.pathname+u.search+u.hash);}}catch{}})();
-const gysteUpdateState={busy:false,last:0,latest:""};
+const gysteUpdateState={busy:false,last:0,latest:"",wait:null,retries:0};
 async function gysteFetchLatestBuild(){
  const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
  try{const t0=Date.now(),r=await fetch("/version.json?t="+t0,{cache:"no-store",credentials:"omit",signal:c.signal});try{globalThis.gysteNoteServerDate?.(r.headers?.get?.("date"),t0,Date.now());}catch{}if(!r.ok)throw Error("HTTP");const j=await r.json();const b=String(j?.build||"");return GYSTE_BUILD_RE.test(b)?b:"";}
@@ -1987,28 +1987,52 @@ async function gysteCheckForUpdate(manual=false){
   const latest=await gysteFetchLatestBuild();if(!latest)return manual?"unknown":null;
   if(gysteBuildNumber(latest)>gysteBuildNumber(GYSTE_BUILD)){gysteUpdateState.latest=latest;gysteShowUpdateBanner(latest,manual);return "newer";}
   return "same";
- }catch{return manual?"error":null;}
+ }catch{
+  // r227: con conexión floja se repite a los 30 s (hasta 6 veces), sin esperar 10 minutos.
+  if(!manual&&gysteUpdateState.retries<6){gysteUpdateState.retries++;setTimeout(()=>{gysteUpdateState.last=0;void gysteCheckForUpdate();},30000);}
+  return manual?"error":null;}
  finally{gysteUpdateState.busy=false;}
 }
+// r227: nunca en mitad de una llamada; el cartel espera a que termine.
+function gysteInCall(){try{return !!gysteCallSlot?.controller?.busy?.();}catch{return false;}}
 function gysteShowUpdateBanner(latest,force=false){
  let tried="";try{tried=sessionStorage.getItem("gyste-update-tried")||"";}catch{}
  if(!force&&tried===latest)return;
+ if(gysteInCall()){clearTimeout(gysteUpdateState.wait);gysteUpdateState.wait=setTimeout(()=>gysteShowUpdateBanner(latest,force),15000);return;}
  document.getElementById("gyste-update-banner")?.remove();
  const bar=document.createElement("div");bar.id="gyste-update-banner";bar.setAttribute("role","status");
- bar.innerHTML='<span>🆕 Hay una versión nueva de GYSTE <small>('+esc(gysteBuildLabel(latest))+')</small></span><button type="button" class="primary" data-gyste-update-now>Actualizar</button><button type="button" class="secondary" data-gyste-update-later aria-label="Más tarde">✕</button>';
- bar.querySelector("[data-gyste-update-now]").onclick=()=>gysteApplyUpdate(latest);
+ bar.innerHTML='<span>🆕 Hay una versión nueva de GYSTE <small>('+esc(gysteBuildLabel(latest))+')</small><br><small data-gyste-update-note>Toca el botón. No tienes que cerrar nada ni volver a poner tu correo.</small></span><button type="button" class="secondary" data-gyste-update-later aria-label="Más tarde">✕</button><button type="button" class="primary" data-gyste-update-now>🔄 Toca aquí para actualizar</button>';
+ const now=bar.querySelector("[data-gyste-update-now]"),note=bar.querySelector("[data-gyste-update-note]");
+ now.onclick=async()=>{
+  if(now.disabled)return;now.disabled=true;now.textContent="Actualizando… espera un momento";
+  const done=await gysteApplyUpdate(latest);if(done===true||!bar.isConnected)return;
+  now.disabled=false;now.textContent="🔄 Toca aquí para actualizar";
+  if(done==="call")note.textContent="Termina la llamada y vuelve a tocar.";
+  else if(done==="offline")note.textContent="Ahora no hay buena conexión. GYSTE sigue funcionando igual; vuelve a tocar en un momento.";
+ };
  bar.querySelector("[data-gyste-update-later]").onclick=()=>bar.remove();
  document.body.append(bar);
 }
+// r227: primero se descarga la página nueva; solo si llegó entera se cambia. Con mala conexión
+// la persona se queda donde estaba, en vez de ver una página de error.
+async function gysteDownloadBuild(url){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),60000);
+ try{const r=await fetch(url,{cache:"reload",credentials:"same-origin",signal:c.signal});if(!r.ok)return false;return /<\/html>\s*$/i.test(await r.text());}
+ catch{return false;}finally{clearTimeout(t);}
+}
 async function gysteApplyUpdate(latest=gysteUpdateState.latest){
+ if(gysteInCall())return "call";
  if(!confirmNavigationDraft())return false;
+ const url="/?gyste-v="+encodeURIComponent(latest||String(Date.now()))+(GYSTE_ECLIPSE?"&app=eclipse":"");
+ if(!await gysteDownloadBuild(url))return "offline";
+ if(gysteInCall())return "call";
  try{sessionStorage.setItem("gyste-update-tried",latest||"");}catch{}
- try{const reg=await navigator.serviceWorker?.getRegistration("/");await reg?.update();}catch{}
- location.replace("/?gyste-v="+encodeURIComponent(latest||String(Date.now())));return true;
+ try{const reg=await navigator.serviceWorker?.getRegistration("/");void reg?.update().catch(()=>{});}catch{}
+ location.replace(url);return true;
 }
 async function gysteManualUpdate(button,status){
  if(!button||!status||button.disabled)return;
- if(gysteUpdateState.latest&&gysteBuildNumber(gysteUpdateState.latest)>gysteBuildNumber(GYSTE_BUILD)&&button.dataset.ready==="1"){await gysteApplyUpdate();return;}
+ if(gysteUpdateState.latest&&gysteBuildNumber(gysteUpdateState.latest)>gysteBuildNumber(GYSTE_BUILD)&&button.dataset.ready==="1"){button.disabled=true;status.textContent="Descargando la versión nueva…";const done=await gysteApplyUpdate();if(done===true||!status.isConnected)return;button.disabled=false;status.textContent=done==="call"?"Termina la llamada antes de actualizar.":done==="offline"?"Ahora no hay buena conexión. GYSTE sigue igual; inténtalo en un momento.":"";return;}
  button.disabled=true;status.textContent="Buscando actualizaciones…";
  const res=await gysteCheckForUpdate(true);if(!status.isConnected)return;button.disabled=false;
  let tried="";try{tried=sessionStorage.getItem("gyste-update-tried")||"";}catch{}
