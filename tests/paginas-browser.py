@@ -14,18 +14,21 @@ with sync_playwright() as p:
         pg=b.new_page(viewport={"width":w,"height":844});er=[];pg.on("pageerror",lambda e:er.append(str(e)))
         pg.route("**/*",lambda r:r.continue_() if "127.0.0.1" in r.request.url or r.request.url.startswith(("blob:","data:")) else r.abort());pg.route("**/api/noticias",lambda r:r.fulfill(status=200,content_type="application/json",body=N))
         pg.goto(f"http://127.0.0.1:{srv.server_port}/index.html",wait_until="domcontentloaded");pg.wait_for_timeout(1200)
-        pg.evaluate("()=>{const q=new Proxy(function(){},{get:(_,k)=>k==='then'?r=>r({data:[],error:null}):q,apply:()=>q});db=q;me={id:'11111111-1111-4111-8111-111111111111',display_name:'Prueba'};session={user:{id:me.id}};tab='pages';activeEditorialPage=null;pagesView();bindPageFollows();bindPageNavigation()}")
+        pg.evaluate("()=>{const q=new Proxy(function(){},{get:(_,k)=>k==='then'?r=>r({data:[],error:null}):q,apply:()=>q});const R=window.__rows=new Set();db={from:t=>t!=='gyste_page_follows'?q:{upsert:async l=>{l.forEach(x=>R.add(x.page_id));return{error:null}},delete:()=>({eq:()=>({in:async(c,l)=>{l.forEach(x=>R.delete(x));return{error:null}}})}),select:()=>({eq:async()=>({data:[...R].map(page_id=>({page_id})),error:null})})}};db=new Proxy(db,{get:(o,k)=>k in o?o[k]:q[k]});me={id:'11111111-1111-4111-8111-111111111111',display_name:'Prueba'};session={user:{id:me.id}};tab='pages';activeEditorialPage=null;pagesView();bindPageFollows();bindPageNavigation()}")
         pg.wait_for_selector(".gyste-page-tile");assert pg.locator(".gyste-page-tile").count()==13
         assert pg.evaluate("[...document.querySelectorAll('.gyste-page-cover canvas')].every(c=>{const d=c.getContext('2d').getImageData(180,180,1,1).data;return d[3]===255&&d[0]+d[1]+d[2]>0})")
         if shots:pg.locator(".gyste-paginas").screenshot(path=f"{shots}/paginas-{w}.png")
         pg.locator("[data-page=p-lejos] .gyste-page-follow").click();assert "Siguiendo" in pg.inner_text("[data-page=p-lejos] .gyste-page-follow") and pg.evaluate("pageFollows().has('p-lejos')")
+        pg.wait_for_function("window.__rows.has('p-lejos')&&pageFollows().has('p-lejos')")
         pg.locator("[data-page=p-mundo] .gyste-page-hide").click();assert pg.locator(".gyste-page-tile").count()==12
         assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),w
-        for i in [x["id"] for x in pg.evaluate("import('/gyste-paginas-v01.mjs?v=r220').then(m=>m.PAGES.map(p=>({id:p.id})))")]:
+        for i in [x["id"] for x in pg.evaluate("import('/gyste-paginas-v01.mjs?v=r221').then(m=>m.PAGES.map(p=>({id:p.id})))")]:
             pg.evaluate("id=>{tab='pages';activeEditorialPage=id;pagesView()}",i);pg.wait_for_selector("#gyste-pagina-slot h2");pg.wait_for_timeout(350)
             assert pg.locator("#gyste-pagina-slot .gyste-news-item, #gyste-pagina-slot article, #gyste-pagina-slot figure, #gyste-pagina-slot .gyste-news-links a").count()>=1,i
             assert "No se pudo" not in pg.inner_text("#gyste-pagina-slot"),i;assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),(w,i)
-            if shots and w==390 and i in("p-luz","p-cuantica","p-holistica","p-chakras"):pg.screenshot(path=f"{shots}/{i}.png")
+            if shots and w==390 and i in("p-luz","p-cuantica"):pg.screenshot(path=f"{shots}/{i}.png")
+        pg.evaluate("()=>{localStorage.setItem(pageKey(me.id),JSON.stringify(['p-luz']));const s=document.createElement('div');s.id='gyste-paginas-slot';document.querySelector('#gyste-paginas-slot')?.remove();app.prepend(s);gysteMountPages(s)}");pg.wait_for_selector(".gyste-hoy");assert "Luz interior" in pg.inner_text(".gyste-hoy")
+        if shots and w==390:pg.locator(".gyste-hoy").screenshot(path=f"{shots}/hoy.png")
         assert not er,er;pg.close();print(w,"PASS")
     b.close()
 print("OK paginas-browser")
