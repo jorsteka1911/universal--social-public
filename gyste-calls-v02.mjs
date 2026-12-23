@@ -762,7 +762,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  async function pollInvite(){
   if(!alive()||document.hidden||invitePollBusy||opening||ending)return;
   const before=call;
-  if(!channels.get(peer)?.ready&&before?.phase!=="incoming")return;
+  // The persisted invitation is our fallback precisely when Realtime is
+  // unavailable. Keep the existing visible-chat, account and 4s cadence
+  // guards; do not create a subscription until the user accepts.
   if(before&&before.phase!=="outgoing"&&before.phase!=="incoming")return;
   invitePollBusy=true;
   try{
