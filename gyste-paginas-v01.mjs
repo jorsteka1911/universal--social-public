@@ -1,7 +1,7 @@
 // GYSTE r219 · Páginas para seguir: tarjetas grandes que se pasan con el dedo y páginas con contenido de verdad.
 // Son páginas del equipo GYSTE. No se copian páginas, logotipos ni seguidores de otras redes, y no se inventan cifras.
 import {cover} from "./gyste-cine-v01.mjs?v=r219";
-import {luz} from "./gyste-paginas-luz-v01.mjs?v=r220";
+import {luz} from "./gyste-paginas-luz-v01.mjs?v=r221";
 const el=(d,tag,cls,text)=>{const e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;};
 const casa=[
  {title:"La primera semana es la más larga",body:"Todo cansa el doble cuando es nuevo: el idioma de la calle, los papeles, el silencio de la casa. No es que lo estés haciendo mal. Es que estás empezando.",source:"Reflexión del equipo GYSTE"},
@@ -9,7 +9,15 @@ const casa=[
  {title:"Cocina algo de tu tierra",body:"Un plato conocido llena la casa de olores que tranquilizan. Si te falta un ingrediente, cámbialo por otro: también así nacen las recetas nuevas.",source:"Idea práctica del equipo GYSTE"},
  {title:"Mensajes cortos, pero muchos",body:"No hace falta esperar a tener una gran noticia. Una foto de la calle por la que pasas cada mañana también dice «me acuerdo de ti».",source:"Reflexión del equipo GYSTE"},
  {title:"Pregunta sin vergüenza",body:"El ayuntamiento, los centros sociales y las asociaciones de tu comunidad orientan gratis sobre trámites, cursos y ayudas. Preguntar es ganar tiempo.",source:"Consejo general; confirma cada trámite en su web oficial"},
- {title:"Extrañar no es retroceder",body:"Se puede echar de menos un lugar y, a la vez, querer quedarse donde estás. Las dos cosas caben en el mismo pecho.",source:"Reflexión del equipo GYSTE"}];
+ {title:"Extrañar no es retroceder",body:"Se puede echar de menos un lugar y, a la vez, querer quedarse donde estás. Las dos cosas caben en el mismo pecho.",source:"Reflexión del equipo GYSTE"},
+ {title:"Guarda una foto en la cartera",body:"Impresa, no en el teléfono. Los días difíciles, tenerla en la mano se siente distinto.",source:"Reflexión del equipo GYSTE"},
+ {title:"Celebra tus fiestas donde estés",body:"Aunque el calendario de aquí no las marque. Una vela, una canción y dos amigos ya son una fiesta.",source:"Reflexión del equipo GYSTE"},
+ {title:"Aprende un nombre nuevo cada semana",body:"El de la panadera, el del vecino, el del conductor. Un barrio donde saben tu nombre empieza a ser tu barrio.",source:"Reflexión del equipo GYSTE"},
+ {title:"Tu acento es tu mapa",body:"Cuenta de dónde vienes y por dónde has pasado. No tienes que esconderlo para encajar.",source:"Reflexión del equipo GYSTE"},
+ {title:"No lo cuentes todo como si fuera fácil",body:"A veces decimos «estoy bien» para no preocupar. Busca al menos a una persona a la que puedas decirle la verdad.",source:"Reflexión del equipo GYSTE"},
+ {title:"La hora de allá",body:"Pon en tu teléfono un segundo reloj con la hora de tu gente. Es una forma pequeña de seguir a su lado.",source:"Reflexión del equipo GYSTE"},
+ {title:"Haz una lista de lo logrado",body:"El primer papel, el primer sueldo, la primera broma que entendiste. Léela cuando creas que no avanzas.",source:"Reflexión del equipo GYSTE"},
+ {title:"Lo que se hereda sin maleta",body:"Un refrán, una receta, una manera de reír. Eso cruza cualquier frontera sin pagar equipaje.",source:"Reflexión del equipo GYSTE"}];
 const habana=[
  {src:"/galeria-gyste/malecon-1905.webp",title:"El Malecón, hacia 1905",href:"https://commons.wikimedia.org/wiki/File:Habana_-_El_Malecon.jpg",source:"Wikimedia Commons"},
  {src:"/galeria-gyste/habana-plaza-albear-1903.webp",title:"La plaza de Albear, 1903",href:"https://www.loc.gov/pictures/item/90711079/",source:"Biblioteca del Congreso de EE. UU."},
@@ -33,6 +41,17 @@ export const PAGES=Object.freeze([
 export const HIDE_KEY="gyste-paginas-ocultas-v1";
 export function readHidden(storage){try{const v=JSON.parse(storage?.getItem(HIDE_KEY)||"[]");return new Set(Array.isArray(v)?v.filter(x=>PAGES.some(p=>p.id===x)):[]);}catch{return new Set();}}
 export function suggest(isFollowing=()=>false,hidden=new Set()){return PAGES.filter(p=>!isFollowing(p.id)&&!hidden.has(p.id));}
+// Texto de cada día: cambia a medianoche, hora del teléfono. Se enseña el de hoy y los de los días anteriores.
+export const PREVIOUS=5;
+export function dayIndex(date=new Date()){return Math.floor(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/864e5);}
+export function daily(items,day=dayIndex(),count=PREVIOUS+1){const n=items.length;return Array.from({length:Math.min(n,count)},(_,i)=>items[(((day-i)%n)+n)%n]);}
+// Una página seguida distinta cada día para «Tu texto de hoy» en Inicio.
+export function todayPick(isFollowing,day=dayIndex()){const l=PAGES.filter(p=>p.items&&isFollowing(p.id));if(!l.length)return null;const page=l[((day%l.length)+l.length)%l.length];return{page,item:daily(page.items,day,1)[0]};}
+export function mountToday(host,{isFollowing=()=>false,onOpen=()=>{},day=dayIndex()}={}){
+ const d=host.ownerDocument,t=todayPick(isFollowing,day);if(!t){host.replaceChildren();return null;}
+ const s=el(d,"section","panel gyste-hoy"),b=el(d,"button","secondary full","Abrir "+t.page.name);b.type="button";b.onclick=()=>onOpen(t.page.id);
+ s.append(el(d,"small","muted","🌟 Tu texto de hoy · "+t.page.icon+" "+t.page.name),el(d,"h3",null,t.item.title),el(d,"p",null,t.item.body),el(d,"p","muted","Fuente: "+t.item.source+" · Escrito con IA · Equipo GYSTE"),b);host.replaceChildren(s);return s;
+}
 export const STYLE=`.gyste-pages-rail{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 2px 6px;scrollbar-width:none}
 .gyste-page-tile{position:relative;flex:0 0 min(74%,260px);scroll-snap-align:center;border-radius:18px;overflow:hidden;background:#0a1826;border:1px solid var(--line,#2a4050)}
 .gyste-page-tile .gyste-page-open{display:block;width:100%;padding:0;margin:0;border:0;border-radius:0;background:none;color:inherit;text-align:left}
@@ -64,7 +83,7 @@ export async function mountPage(host,id,{isFollowing=()=>false,onFollow=()=>{},l
  const slot=()=>{const s=el(d,"div");box.append(s);return s;},fail=s=>{if(s.isConnected)s.replaceChildren(el(d,"p","panel muted","No se pudo cargar esta parte. Comprueba tu conexión."));};
  const jobs=[];
  for(const topic of p.news||[]){const s=slot();jobs.push(load("/gyste-noticias-v01.mjs?v=r219").then(m=>{if(s.isConnected)m.mount(s,{topic,only:true});}).catch(()=>fail(s)));}
- if(p.bib||p.items){const s=slot();jobs.push(load("/gyste-biblioteca-v01.mjs?v=r214").then(m=>{if(!s.isConnected)return;if(!d.getElementById("gyste-bib-style")){const st=el(d,"style");st.id="gyste-bib-style";st.textContent=m.STYLE;d.head.append(st);}const items=p.bib?m.rotate(m.library[p.bib].items,m.dayIndex()):p.items,sec=el(d,"section","panel gyste-biblioteca");sec.append(...items.map(x=>m.card(d,x,p.name)));s.append(sec);}).catch(()=>fail(s)));}
+ if(p.bib||p.items){const s=slot();jobs.push(load("/gyste-biblioteca-v01.mjs?v=r214").then(m=>{if(!s.isConnected)return;if(!d.getElementById("gyste-bib-style")){const st=el(d,"style");st.id="gyste-bib-style";st.textContent=m.STYLE;d.head.append(st);}const items=p.bib?m.rotate(m.library[p.bib].items,m.dayIndex()):daily(p.items),sec=el(d,"section","panel gyste-biblioteca"),cards=items.map(x=>m.card(d,x,p.name));if(p.items){sec.append(el(d,"h2",null,"🌟 El texto de hoy"),cards[0],el(d,"p","muted","Mañana aparece otro. Vuelve a verlo."),el(d,"h2",null,"Días anteriores"),...cards.slice(1));}else sec.append(...cards);s.append(sec);}).catch(()=>fail(s)));}
  for(const x of p.photos||[]){const f=el(d,"figure","panel gyste-page-photo"),i=el(d,"img"),c=el(d,"figcaption"),a=el(d,"a",null,"Fuente: "+x.source+" ↗");i.src=x.src;i.alt=x.title;i.loading="lazy";i.decoding="async";a.href=x.href;a.target="_blank";a.rel="noopener noreferrer";c.append(el(d,"strong",null,x.title),el(d,"br"),a);f.append(i,c);box.append(f);}
  await Promise.all(jobs);return true;
 }

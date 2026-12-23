@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-23-r220-paginas-luz">
+<meta name="gyste-build" content="2026-12-23-r221-diario">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2514,6 +2514,7 @@ if(user.id!==expectedUid)return;
 gysteFaultScope(user.id);me={id:user.id,email:user.email};
 const active=()=>current()&&me?.id===user.id;
 const editorialSync=syncEditorial(user.id).catch(()=>false);
+void gysteSyncPages(user.id).then(changed=>{if(changed&&active())gysteMountPages(document.getElementById("gyste-paginas-slot"));});
 const loaded=await reads.preload;
 if(!active())return;
 if(!loaded.value)return authViewWithError("No se pudo completar la carga inicial. Comprueba tu conexión y vuelve a entrar.");
@@ -2586,7 +2587,7 @@ async function guestLookView(){
  if(session)return;
  app.innerHTML='<p class="panel muted" role="status" style="max-width:760px;margin:12px auto">Abriendo GYSTE sin cuenta…</p>';
  let g,grid,lib,cortos,news,pages;
- try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r219"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r220").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
+ try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r219"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r221").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
  if(session)return;
  window.scrollTo(0,0);
  await g.mountGuest(app,{db,grid,library:lib,shorts:cortos,news,pages,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
@@ -3140,13 +3141,16 @@ function pagesView(){
   const [id,icon,name,desc,url,view]=page,own=GYSTE_EDITORIAL.some(n=>n.id===id),has=pageFollows().has(id);
   shell(`<section class="panel"><button class="secondary" data-tab="pages">← Todas las páginas</button><h2>${icon} ${esc(name)}</h2><p class="muted">${own?"Página editorial propia de Gyste":url?"Fuente externa · No es una cuenta oficial en Gyste":view?"Sección propia de Gyste":"Fuente sugerida · Pendiente de verificar"}</p><p>${esc(desc)}</p><button class="primary" data-page-follow="${esc(id)}" aria-pressed="${has}">${has?"Siguiendo":"Seguir"}</button>${url?`<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Abrir fuente original ↗</a></p>`:view&&!own?`<button class="secondary" data-tab="${esc(view)}">Abrir sección</button>`:""}</section><section><h2>${own?"Publicaciones":"Contenido"}</h2>${own?editorialFeed("all",id):'<p class="muted">Consulta siempre la fuente original.</p>'}${id==="cuba"?cubaBriefHTML():""}${["cuba","caribe-tiempo"].includes(id)?caribbeanBulletinsHTML():""}</section>`);return;
  }
- shell(`<section class="panel"><h2>Páginas y noticias</h2><p>Descubre y sigue páginas de tu interés. El seguimiento se guarda en este navegador. Las fuentes externas no son cuentas oficiales en Gyste ni publican aquí automáticamente.</p><label>Buscar páginas<input class="field" id="page-search" type="search" maxlength="100" placeholder="Cuba, empleo, ciencia…" value="${esc(pageSearch)}"></label></section><div id="gyste-paginas-slot"></div><div id="page-directory">${pageDirectoryHTML(pageSearch)}</div><h2>Publicaciones de Gyste</h2>${editorialFeed("all")}${cubaBriefHTML()}${caribbeanBulletinsHTML()}`);
+ shell(`<section class="panel"><h2>Páginas y noticias</h2><p>Descubre y sigue páginas de tu interés. Lo que sigues se guarda en tu cuenta y solo lo ves tú. Las fuentes externas no son cuentas oficiales en Gyste ni publican aquí automáticamente.</p><label>Buscar páginas<input class="field" id="page-search" type="search" maxlength="100" placeholder="Cuba, empleo, ciencia…" value="${esc(pageSearch)}"></label></section><div id="gyste-paginas-slot"></div><div id="page-directory">${pageDirectoryHTML(pageSearch)}</div><h2>Publicaciones de Gyste</h2>${editorialFeed("all")}${cubaBriefHTML()}${caribbeanBulletinsHTML()}`);
  gysteMountPages(document.getElementById("gyste-paginas-slot"));
  const field=document.getElementById("page-search"),directory=document.getElementById("page-directory");
  field.oninput=()=>{pageSearch=field.value.slice(0,100);directory.innerHTML=pageDirectoryHTML(pageSearch);bindPageFollows();bindPageNavigation();};
 }
-function gysteTogglePage(id){const uid=me?.id;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return;const f=pageFollows();f.has(id)?f.delete(id):f.add(id);try{localStorage.setItem(pageKey(uid),JSON.stringify([...f]));}catch{say("No se pudo guardar el seguimiento.",true);}}
-function gysteMountPages(slot,id=null){if(!slot)return;const uid=me?.id,opts={isFollowing:x=>pageFollows().has(x),onFollow:gysteTogglePage,onOpen:x=>goTab("pages",x)};void import("/gyste-paginas-v01.mjs?v=r220").then(m=>{if(!slot.isConnected||me?.id!==uid)return;if(id)return m.mountPage(slot,id,opts);m.mountRail(slot,opts);}).catch(()=>{if(slot.isConnected&&id)slot.innerHTML='<p class="panel muted">No se pudo abrir la página. Comprueba tu conexión.</p>';});}
+function gysteTogglePage(id){const uid=me?.id;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return false;const f=pageFollows(),pk="gyste-pages-pend-v1:"+uid;try{let pend=null;try{pend=JSON.parse(localStorage.getItem(pk));}catch{}if(!pend||typeof pend!=="object"||Array.isArray(pend))pend=Object.fromEntries([...f].map(x=>[x,1]));f.has(id)?f.delete(id):f.add(id);pend[id]=f.has(id)?1:0;localStorage.setItem(pk,JSON.stringify(pend));localStorage.setItem(pageKey(uid),JSON.stringify([...f]));}catch{say("No se pudo guardar el seguimiento.",true);return false;}void gysteSyncPages(uid);return true;}
+// r221: el seguimiento viaja con la cuenta. Sin conexión queda pendiente y se envía la próxima vez.
+function gysteSeguir(){return import("/gyste-seguir-v01.mjs?v=r221");}
+async function gysteSyncPages(uid=me?.id){if(!uid||!session)return false;try{const m=await gysteSeguir();return await m.sync({db,uid,storage:localStorage,active:()=>me?.id===uid&&session?.user?.id===uid});}catch{return false;}}
+function gysteMountPages(slot,id=null){if(!slot)return;const uid=me?.id,opts={isFollowing:x=>pageFollows().has(x),onFollow:gysteTogglePage,onOpen:x=>goTab("pages",x)};void import("/gyste-paginas-v01.mjs?v=r221").then(m=>{if(!slot.isConnected||me?.id!==uid)return;if(id)return m.mountPage(slot,id,opts);const hoy=document.createElement("div"),rail=document.createElement("div");slot.replaceChildren(hoy,rail);m.mountToday(hoy,opts);m.mountRail(rail,opts);}).catch(()=>{if(slot.isConnected&&id)slot.innerHTML='<p class="panel muted">No se pudo abrir la página. Comprueba tu conexión.</p>';});}
 function bindPageNavigation(){
  app.querySelectorAll("[data-open-page]").forEach(b=>b.onclick=()=>{
   const id=b.dataset.openPage;if(!me?.id||!GYSTE_PAGES.some(p=>p[0]===id))return;
@@ -3159,7 +3163,7 @@ function homePageDiscoveryHTML(){
  if(!suggested.length)return "";
  return '<section class="panel page-discovery" aria-label="Páginas para descubrir"><div class="section-heading"><h2>Páginas para descubrir</h2><button type="button" class="text-link" data-tab="pages">Ver todas</button></div><div class="page-discovery-rail">'+suggested.map(([id,icon,name])=>'<button type="button" class="page-discovery-card" data-open-page="'+esc(id)+'"><span aria-hidden="true">'+esc(icon)+'</span><strong>'+esc(name)+'</strong><small>Explorar página</small></button>').join("")+'</div></section>';
 }
-function bindPageFollows(){app.querySelectorAll("[data-page-follow]").forEach(b=>b.onclick=()=>{const uid=me?.id,id=b.dataset.pageFollow;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return;const f=pageFollows();f.has(id)?f.delete(id):f.add(id);try{localStorage.setItem(pageKey(uid),JSON.stringify([...f]));}catch{return say("No se pudo guardar el seguimiento.",true);}if(tab==="pages")pagesView();else{app.querySelectorAll("[data-page-follow]").forEach(btn=>{if(btn.dataset.pageFollow!==id)return;btn.textContent=f.has(id)?"Siguiendo":"Seguir";btn.setAttribute("aria-pressed",String(f.has(id)));if(tab==="feed"&&homeFilter==="following"&&!f.has(id))btn.closest("article")?.remove();});}});}
+function bindPageFollows(){app.querySelectorAll("[data-page-follow]").forEach(b=>b.onclick=()=>{const uid=me?.id,id=b.dataset.pageFollow;if(!uid||!GYSTE_PAGES.some(p=>p[0]===id))return;if(!gysteTogglePage(id))return;const f=pageFollows();if(tab==="pages")pagesView();else{app.querySelectorAll("[data-page-follow]").forEach(btn=>{if(btn.dataset.pageFollow!==id)return;btn.textContent=f.has(id)?"Siguiendo":"Seguir";btn.setAttribute("aria-pressed",String(f.has(id)));if(tab==="feed"&&homeFilter==="following"&&!f.has(id))btn.closest("article")?.remove();});}});}
 async function goReelCompose(initialFile=null,initialCaption=""){
  if(!confirmNavigationDraft())return;
  sharedPostId=null;selectedSpaceId=null;homeFilter="all";tab="feed";await renderTab();
