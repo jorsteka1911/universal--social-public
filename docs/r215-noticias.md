@@ -33,3 +33,9 @@ Reversión: revertir la fusión. No toca la base de datos.
 
 ## Pruebas
 `node --test tests/*.test.mjs` 464/464 · `tests/noticias-browser.py` (320/390/1280 y vista sin cuenta) y `tests/home-feed-layout-browser.py` PASS, con respuestas de muestra.
+
+## r217 · Primera prueba en el Android de Jorge (23/12/2026)
+- Resultado: «No se pudieron cargar las noticias» en la vista previa.
+- Causa probable: la app pedía `/api/noticias` sin cookies (`credentials:"omit"`); una vista previa protegida de Vercel rechaza esas peticiones. Ahora usa `same-origin`. **Pendiente de confirmar en el teléfono.**
+- Si vuelve a fallar: se muestran los últimos titulares guardados (hasta 7 días) o enlaces a las fuentes, y un código (N401, N503 · fuente y motivo, N-RED, N-TIEMPO) para saber qué pasa.
+- Estudio: «Música de fondo» empieza en «Melodía suave» (antes el vídeo del guion salía mudo). Prueba nueva: `tests/estudio-guion-browser.py`.

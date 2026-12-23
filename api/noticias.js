@@ -36,7 +36,7 @@ async function readFeed(src,fetchImpl=globalThis.fetch,now=Date.now()){
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),TIMEOUT);let reader;
  try{
   const r=await fetchImpl(src.feed,{redirect:"error",signal:ctl.signal,headers:{Accept:"application/rss+xml, application/xml, text/xml","User-Agent":"GYSTE-Noticias/1.0 (+https://gyste-app.vercel.app/)"}});
-  if(!r.ok||!r.body)throw Error("upstream");
+  if(!r.ok||!r.body)throw Error("upstream "+r.status);
   reader=r.body.getReader();const dec=new TextDecoder("utf-8"),items=[];let buf="",bytes=0,head=false,seen=0;
   while(seen<MAX_ITEMS){
    const {value,done}=await reader.read();
@@ -57,13 +57,13 @@ async function collect(fetchImpl,now){
  const seen=new Set(),items=[];
  res.forEach(r=>{if(r.status==="fulfilled")for(const it of r.value)if(!seen.has(it.url)){seen.add(it.url);items.push(it);}});
  items.sort((a,b)=>b.date.localeCompare(a.date));
- return {items,sources:SOURCES.map((s,i)=>({id:s.id,name:s.name,license:s.license,home:s.home,ok:res[i].status==="fulfilled"}))};
+ return {items,sources:SOURCES.map((s,i)=>({id:s.id,name:s.name,license:s.license,home:s.home,ok:res[i].status==="fulfilled",...(res[i].status==="fulfilled"?{}:{reason:String(res[i].reason?.cause?.code||res[i].reason?.name||"Error").slice(0,40)+(/^upstream \d+$/.test(res[i].reason?.message)?" "+res[i].reason.message.slice(9):"")})}))};
 }
 async function handler(req,res,deps={}){
  res.setHeader("X-Content-Type-Options","nosniff");
  if(req.method!=="GET"){res.setHeader("Allow","GET");res.setHeader("Cache-Control","no-store");return res.status(405).json({error:"method_not_allowed"});}
  const now=deps.now||Date.now(),out=await collect(deps.fetch||globalThis.fetch,now);
- if(!out.items.length){res.setHeader("Cache-Control","no-store");return res.status(503).json({error:"Noticias temporalmente no disponibles"});}
+ if(!out.items.length){res.setHeader("Cache-Control","no-store");return res.status(503).json({error:"Noticias temporalmente no disponibles",sources:out.sources});}
  // Una consulta a las fuentes cada 30 minutos para todos los usuarios (5 si alguna falló).
  res.setHeader("Cache-Control","public, max-age=300, s-maxage="+(out.sources.every(s=>s.ok)?1800:300)+", stale-while-revalidate=86400");
  return res.status(200).json({updated:new Date(now).toISOString(),...out});
