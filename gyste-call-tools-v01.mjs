@@ -20,8 +20,9 @@ export function mountCallTools({host,local,add,flip,onLook}){
  const magic=make("callLook","Filtros"),mini=make("callMinimize","Hacer pequeña la llamada"),swap=make("callSwapview","Agrandar mi imagen");
  const tray=document.createElement("div");tray.className="call-looks";tray.hidden=true;tray.setAttribute("role","group");tray.setAttribute("aria-label","Filtros de mi imagen");
  for(const [key,[label]] of Object.entries(CALL_LOOKS)){const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=label;b.dataset.look=key;b.onclick=()=>choose(key);tray.append(b);}
+ const paused=document.createElement("p");paused.className="call-paused";paused.hidden=true;paused.setAttribute("role","status");
  magic.setAttribute("aria-expanded","false");
- add.before(bar);bar.append(add,flip,magic,mini);host.append(tray,swap);
+ add.before(bar);bar.append(add,flip,magic,mini);host.append(tray,swap,paused);
  function mark(){paintLook(local,look);for(const b of tray.children)b.setAttribute("aria-pressed",String(b.dataset.look===look));}
  function choose(key){look=cleanLook(key);mark();onLook(look);}
  function openTray(on){tray.hidden=!on;magic.setAttribute("aria-expanded",String(on));}
@@ -49,6 +50,8 @@ export function mountCallTools({host,local,add,flip,onLook}){
  mark();
  return {
   look:()=>look,
+  // r226: si la imagen recibida no avanza, se dice (antes solo se veía a la persona congelada).
+  notice(text){if(paused.textContent!==text)paused.textContent=text;paused.hidden=!text;},
   sync({live,camera,remoteVisible}){
    magic.hidden=!live||!camera;mini.hidden=!live||!camera;swap.hidden=!live||!camera;
    if(!live||!camera){openTray(false);if(isMini())setMini(false);}

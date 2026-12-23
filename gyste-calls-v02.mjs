@@ -1,7 +1,7 @@
 // Experimental direct mesh, at most three participants. Each pair uses a private authorized Realtime topic. r164: free STUN (Google+Cloudflare); TURN only if /api/turn has free credentials configured. Signaling checked by gyste-call-signal-gate.mjs (one gate per leg). r101: version-marked signaling (v:2), camera flip, ICE restart recovery, getStats diagnostics, per-user invite notices (only while Gyste is open) and blocked-contact checks. r105 audit (errors 001-006): supervised ICE restarts (watchdog), locked camera flip, single invitation deadline (exp), mid-call block watch, per-user invite notices DISABLED (topic not authorized; push invitations replace them), transport-selected pair in diagnostics. r107 definitive: lifecycle events (gyste-call-start/accepted/rejected/end) for the persisted push invitations — created and resolved ONLY through the server RPCs gyste_call_invite_create/accept/reject/cancel — and intake of external (push) invitations with the server-sealed expiry.
 import {preparePhoneBell,playPhoneBell,PHONE_BELL_REPEAT_MS} from './gyste-call-bell-v01.mjs?v=r176';
-import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs";
-import {mountCallTools,paintLook,cleanLook} from './gyste-call-tools-v01.mjs?v=r224';
+import {createSmartConnection,preferSmartOpus,smartShouldRecover,SMART_SAMPLE_MS} from "./gyste-smart-connection-v01.mjs?v=r226";
+import {mountCallTools,paintLook,cleanLook} from './gyste-call-tools-v01.mjs?v=r226';
 import {createGroupRoster} from './gyste-group-roster-v01.mjs';
 import {loadIce,currentIce} from './gyste-ice-v01.mjs?v=r164';
 void loadIce();
@@ -344,7 +344,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const complete=()=>{ending=false;ui();if(c&&!unannounced){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id,incoming:c.owner!==uid}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(smartTimer);smartTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
   if(c){clearTimeout(c.timer);clearTimeout(c.uiTimer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.smart?.close();l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
-  local.srcObject=null;for(const el of players)detachRemote(el);mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
+  local.srcObject=null;for(const el of players)detachRemote(el);tools?.notice("");mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
   if(!peers.length){if(!ending)complete();return;}
   let timer=null;
   const deadline=new Promise(resolve=>{timer=setTimeout(resolve,1500);});
@@ -629,6 +629,15 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    }
   }finally{c.videoChecking=false;}
  }
+ function remoteNotice(c){
+  let text="";
+  if(c.video&&!document.hidden)for(const l of c.legs.values()){
+   const d=l.pc.connectionState==="connected"?l.smart?.diagnostics():null;
+   l.stillCount=d?.videoStill===true?(l.stillCount||0)+1:0;
+   if(l.stillCount>=2)text=d.audioFlowing?"Imagen en pausa por la conexión. La voz sigue.":"La conexión se ha parado. Esperando a que vuelva…";
+  }
+  tools?.notice(text);
+ }
  async function checkSmart(c){
   if(call!==c||c.phase!=="active"||c.smartChecking)return;
   c.smartChecking=true;
@@ -639,6 +648,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
      l.videoSample=null;l.videoStalls=0;
     }
    }));
+   if(call===c)remoteNotice(c);
   }finally{c.smartChecking=false;}
  }
  async function refreshDiag(){
