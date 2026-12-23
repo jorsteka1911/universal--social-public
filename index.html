@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-23-r222-avisos">
+<meta name="gyste-build" content="2026-12-23-r223-eclipse">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -315,6 +315,9 @@ body.gyste-custom-background #app{background:#07121d55}
 #feed>.post .posthead .face{outline:1px solid #47748a;outline-offset:1px}
 .mobile-nav button .gyste-icon{width:24px;height:24px}
 .mobile-nav button{min-height:44px}
+.gyste-eclipse-app #quick-menu-open,.gyste-eclipse-app .top-actions [data-tab="explore"],.gyste-eclipse-app .top-actions [data-tab="notifications"]{display:none}
+.gyste-eclipse-app .brand-button img{border-radius:12px}
+.gyste-eclipse-app .chat-contact>[data-openchat][hidden]{display:none}
 @media(max-width:520px){
 header{gap:6px;padding:8px 9px}
 .brand-button{gap:5px;min-width:0}
@@ -1424,6 +1427,40 @@ bookmark:'<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>',
 send:'<path d="m22 2-7 20-4-9-9-4 20-7zM22 2 11 13"/>',
 repost:'<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>'
 };return paths[name]?'<svg class="gyste-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>':"";}
+// r223: GYSTE Eclipse, el mensajero suelto (/?app=eclipse). Misma cuenta y mismos chats, sin el resto de la red social.
+const GYSTE_ECLIPSE=new URLSearchParams(location.search).get("app")==="eclipse";
+if(GYSTE_ECLIPSE)document.documentElement.classList.add("gyste-eclipse-app");
+function gysteEclipseShell(){
+ if(!GYSTE_ECLIPSE)return;
+ const brand=app.querySelector(".brand-button");if(brand){brand.dataset.tab="messages";brand.setAttribute("aria-label","Ir a mis conversaciones");brand.innerHTML='<img src="/eclipse-icon.svg" width="40" height="40" alt=""><span class="brand-copy">ECLIPSE<small>Mensajes de GYSTE</small></span>';}
+ const items=navButton("messages","Chats","✉")+navButton("explore","Personas","⌕")+navButton("notifications","Avisos","♧")+navButton("profile","Perfil","○");
+ app.querySelectorAll(".mobile-nav,.desktop-nav").forEach(n=>{n.innerHTML=items;});
+}
+function gysteEclipseAuth(){
+ if(!GYSTE_ECLIPSE)return;
+ const h=app.querySelector(".auth h1"),t=app.querySelector(".gyste-beta-open");if(!h||!t)return;
+ h.innerHTML='<img src="/eclipse-icon.svg" width="72" height="72" alt="" style="display:block;margin:0 auto 8px">GYSTE Eclipse';h.style.textAlign="center";
+ t.innerHTML='<span class="gyste-beta-badge">BETA GRATIS</span> Escribe, manda fotos y notas de voz, y llama a tu gente.';
+ if(t.nextElementSibling)t.nextElementSibling.textContent="Usa tu cuenta de GYSTE. Si no tienes, créala abajo: sirve para las dos aplicaciones.";
+ app.querySelectorAll('.auth a[href="/presentacion.html"],.auth a[href="/proyectos.html"],.auth a[href="/negocios.html"]').forEach(a=>{a.closest("p").hidden=true;});
+ const guest=document.getElementById("guest-look");if(guest)guest.hidden=true;
+}
+function gysteEclipseInbox(uid){
+ const panel=app.querySelector(".chat-inbox");if(!GYSTE_ECLIPSE||!panel||me?.id!==uid)return;
+ // Como en cualquier mensajero: tocar a la persona abre la conversación.
+ panel.querySelectorAll(".chat-contact").forEach(c=>{const open=c.querySelector(":scope > [data-openchat]"),text=c.querySelector(".chat-contact-text");if(open&&text){text.removeAttribute("data-member-profile");const peer=open.dataset.openchat;text.onclick=()=>{if(me?.id!==uid)return;chatUser=peer;messagesView();};text.setAttribute("aria-label","Abrir conversación");open.hidden=true;}});
+ const top=document.createElement("div");top.id="gyste-eclipse-push";panel.after(top);const list=panel.querySelector(".chat-inbox-list");if(list)panel.insertBefore(list,panel.children[2]||null);void gysteMountPushCard(top,uid);
+ const foot=document.createElement("section");foot.className="panel";
+ foot.innerHTML='<div id="gyste-eclipse-install" hidden><button type="button" class="primary full">📲 Instalar Eclipse en mi teléfono</button></div><button type="button" class="secondary full" id="gyste-eclipse-share">🌗 Invitar a alguien a Eclipse</button><p class="muted" id="gyste-eclipse-status" role="status"></p><p><a href="/" target="_blank" rel="noopener">Abrir la red social GYSTE ↗</a></p>';
+ top.after(foot);gysteEclipseInstallPaint();
+ document.getElementById("gyste-eclipse-share").onclick=async()=>{const status=document.getElementById("gyste-eclipse-status"),url=location.origin+"/eclipse.html",text="Escríbeme y llámame por GYSTE Eclipse, el mensajero de GYSTE. Es gratis, para mayores de 18 años:";
+  if(navigator.share)try{await navigator.share({title:"GYSTE Eclipse",text,url});return;}catch(e){if(e?.name==="AbortError")return;}
+  try{await navigator.clipboard.writeText(text+" "+url);if(status.isConnected)status.textContent="Invitación copiada. Pégala donde quieras.";}catch{if(status.isConnected)status.textContent=url;}};
+}
+function gysteEclipseInstallPaint(){
+ const box=document.getElementById("gyste-eclipse-install");if(!box)return;box.hidden=!gysteInstallPrompt||isGysteInstalled();
+ box.firstElementChild.onclick=async()=>{const prompt=gysteInstallPrompt;if(!prompt)return;gysteInstallPrompt=null;box.hidden=true;try{await prompt.prompt();await prompt.userChoice;}catch{}};
+}
 function navButton(dest,label,symbol){return `<button data-tab="${dest}" class="${tab===dest?"active":""}" aria-label="${label}" ${tab===dest?'aria-current="page"':''}><b aria-hidden="true">${gysteIcon(dest)||symbol}</b>${label}${["messages","notifications"].includes(dest)?unreadBadge(dest):""}</button>`;}
 
 
@@ -1521,7 +1558,8 @@ ${navButton("reels","Reels","▶")}
 ${navButton("messages","Eclipse","✉")}
 ${navButton("profile","Perfil","○")}
 </nav><dialog id="quick-menu-dialog" class="gyste-menu-dialog" aria-labelledby="quick-menu-title"><div class="gyste-menu-head"><h2 id="quick-menu-title">Tu Gyste</h2><button type="button" id="quick-menu-close" class="secondary" aria-label="Cerrar menú">✕</button></div><div class="gyste-menu-scroll" tabindex="0" aria-label="Secciones de Gyste"><div class="gyste-menu-version"><p>Versión de GYSTE: <b>${esc(gysteBuildLabel(GYSTE_BUILD))}</b></p><button type="button" class="secondary full" id="gyste-menu-update">🔄 Buscar actualizaciones</button><p id="gyste-menu-update-status" class="muted" role="status" aria-live="polite"></p></div><section><h3>Conectar</h3><div class="gyste-menu-grid"><button type="button" data-tab="patio"><span aria-hidden="true">🏡</span><span>El Patio · familia</span></button><button type="button" data-gyste-invite><span aria-hidden="true">🎁</span><span>Invitar a GYSTE</span></button><button type="button" data-tab="explore"><span aria-hidden="true">⌕</span><span>Personas</span></button><button type="button" data-tab="messages"><span aria-hidden="true">🌗</span><span>Eclipse · mensajes privados</span></button><button type="button" data-tab="notifications"><span aria-hidden="true">🔔</span><span>Avisos</span></button><button type="button" data-tab="spaces"><span aria-hidden="true">✧</span><span>Comunidades</span></button></div></section><section><h3>Crear y descubrir</h3><div class="gyste-menu-grid"><button type="button" data-gyste-caretas><span aria-hidden="true">🎭</span><span>Caretas GYSTE</span></button><button type="button" data-tab="studio"><span aria-hidden="true">✨</span><span>Estudio creativo</span></button><button type="button" data-tab="reels"><span aria-hidden="true">▶</span><span>Reels</span></button><button type="button" data-tab="videos"><span aria-hidden="true">🎥</span><span>Vídeos</span></button><button type="button" data-tab="stories"><span aria-hidden="true">⏳</span><span>Historias</span></button><button type="button" data-tab="saved"><span aria-hidden="true">🔖</span><span>Guardados</span></button><button type="button" data-tab="searchposts"><span aria-hidden="true">⌕</span><span>Buscar publicaciones</span></button><button type="button" data-tab="challenges"><span aria-hidden="true">🏆</span><span>Retos y talentos</span></button></div></section><section><h3>Aprender y disfrutar</h3><div class="gyste-menu-grid"><button type="button" data-tab="learn"><span aria-hidden="true">📚</span><span>Aprender</span></button><button type="button" data-tab="pages"><span aria-hidden="true">📰</span><span>Páginas y noticias</span></button><button type="button" data-tab="history"><span aria-hidden="true">📷</span><span>Historia documental</span></button><button type="button" data-tab="series"><span aria-hidden="true">🎬</span><span>Frutinovelas</span></button></div></section><section><h3>Negocios y proyectos</h3><div class="gyste-menu-grid"><button type="button" data-tab="business"><span aria-hidden="true">🏪</span><span>Negocios</span></button><button type="button" data-tab="commercial"><span aria-hidden="true">📈</span><span>Promocionar mi negocio</span></button><button type="button" data-tab="apps"><span aria-hidden="true">📱</span><span>Aplicaciones y proyectos</span></button></div></section><section><h3>Tu cuenta y ayuda</h3><div class="gyste-menu-grid"><button type="button" data-tab="assist"><span aria-hidden="true">♿</span><span>Accesibilidad</span></button><button type="button" data-tab="antiscam"><span aria-hidden="true">🛡</span><span>Revisar estafas</span></button><button type="button" data-tab="pending"><span aria-hidden="true">📤</span><span>Archivos pendientes</span></button><button type="button" data-tab="appearance"><span aria-hidden="true">🎨</span><span>Apariencia y ahorro de datos</span></button><button type="button" data-tab="safety"><span aria-hidden="true">🛡</span><span>Seguridad</span></button><button type="button" data-tab="feedback"><span aria-hidden="true">💡</span><span>Opiniones y errores · revisión con IA</span></button><button type="button" data-tab="help"><span aria-hidden="true">❔</span><span>Cómo usar Gyste</span></button><button type="button" data-tab="install"><span aria-hidden="true">📲</span><span>Instalar Gyste</span></button><button type="button" data-tab="about"><span aria-hidden="true">ℹ</span><span>Acerca de Gyste</span></button></div></section></div></dialog>`;
-gysteMaybeTip();gysteBindInvite();gysteBindCaretas();
+gysteEclipseShell();
+if(!GYSTE_ECLIPSE)gysteMaybeTip();gysteBindInvite();gysteBindCaretas();
 bindNavigation();
  if(tab==="profile"){const uid=me?.id,button=document.getElementById("own-admin-access");void revealOwnAdmin(db,button,uid,()=>tab==="profile"&&me?.id===uid&&session?.user?.id===uid&&document.getElementById("own-admin-access")===button);}
 void paintPending();
@@ -1642,6 +1680,7 @@ function timingSummary(){
 }
 function goTab(next,pageId=null,guarded=false){
 if(!guarded&&!confirmNavigationDraft(true))return;
+if(GYSTE_ECLIPSE&&next==="feed")next="messages";
 if(next==="pages"){activeEditorialPage=pageId;pageSearch="";}
  if(next==="stories")selectedHomeStory=pageId||null;
 const timingStart=performance.now(),timingSerial=++gysteTimingSerial;
@@ -2012,8 +2051,8 @@ function refreshGuestInstall(){
  const installed=isGysteInstalled();b.hidden=installed||!gysteInstallPrompt;
  status.textContent=installed?"Gyste se está ejecutando como aplicación instalada.":"Si no aparece el botón Instalar, utiliza el menú de tu navegador.";
 }
-window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();gysteInstallPrompt=e;refreshGuestInstall();if(tab==="install"&&me)installView();});
-window.addEventListener("appinstalled",()=>{gysteInstallPrompt=null;refreshGuestInstall();if(tab==="install"&&me)installView();});
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();gysteInstallPrompt=e;refreshGuestInstall();gysteEclipseInstallPaint();if(tab==="install"&&me)installView();});
+window.addEventListener("appinstalled",()=>{gysteInstallPrompt=null;refreshGuestInstall();gysteEclipseInstallPaint();if(tab==="install"&&me)installView();});
 async function requestGuestInstall(button){
  const prompt=gysteInstallPrompt;if(!prompt||button.disabled||isGysteInstalled())return;
  gysteInstallPrompt=null;button.disabled=true;
@@ -2024,7 +2063,7 @@ async function requestGuestInstall(button){
 }
 function installView(){
  const standalone=isGysteInstalled();
- shell(`<section class="panel"><h2>📲 Instalar Gyste</h2><p>${standalone?"Gyste se está ejecutando como aplicación instalada.":"Añade Gyste a la pantalla principal de tu teléfono."}</p><img src="/gyste-icon-192.svg" width="96" height="96" alt="Icono Gyste"><div class="gyste-eclipse-install"><h3>🌗 GYSTE Eclipse</h3><p class="muted">Tus mensajes privados de GYSTE como aplicación aparte, igual que Messenger. Ábrela y elige «Instalar» o «Añadir a pantalla de inicio» en el menú del navegador.</p><a class="secondary full" href="/?app=eclipse" data-gyste-eclipse-link>Abrir GYSTE Eclipse para instalarla</a></div><button type="button" class="primary full" data-gyste-invite>🎁 Invitar a mi familia y amistades</button><p class="muted" id="gyste-invite-status" role="status" aria-live="polite"></p><p>En Chrome para Android, abre el menú de tres puntos del navegador y busca Instalar aplicación o Añadir a pantalla de inicio. No confundas ese menú con el de Gyste.</p>${!standalone&&gysteInstallPrompt?'<button class="primary full" id="install-gyste">Instalar aplicación</button>':""}<p id="gyste-offline-status" class="muted" role="status">${esc(gysteOfflineStatus())}</p>${gysteUpdateHTML()}<p class="muted">Si pierdes la conexión al abrir Inicio, el componente puede mostrar un aviso. No guarda publicaciones ni mensajes privados. Necesitas Internet para usar la red social. Esta versión web no está todavía en Google Play.</p></section>`);
+ shell(`<section class="panel"><h2>📲 Instalar Gyste</h2><p>${standalone?"Gyste se está ejecutando como aplicación instalada.":"Añade Gyste a la pantalla principal de tu teléfono."}</p><img src="/gyste-icon-192.svg" width="96" height="96" alt="Icono Gyste"><div class="gyste-eclipse-install"><h3>🌗 GYSTE Eclipse</h3><p class="muted">Tus mensajes privados de GYSTE como aplicación aparte, igual que Messenger. Ábrela y elige «Instalar» o «Añadir a pantalla de inicio» en el menú del navegador.</p><a class="secondary full" href="/eclipse.html" target="_blank" rel="noopener" data-gyste-eclipse-link>Instalar GYSTE Eclipse</a></div><button type="button" class="primary full" data-gyste-invite>🎁 Invitar a mi familia y amistades</button><p class="muted" id="gyste-invite-status" role="status" aria-live="polite"></p><p>En Chrome para Android, abre el menú de tres puntos del navegador y busca Instalar aplicación o Añadir a pantalla de inicio. No confundas ese menú con el de Gyste.</p>${!standalone&&gysteInstallPrompt?'<button class="primary full" id="install-gyste">Instalar aplicación</button>':""}<p id="gyste-offline-status" class="muted" role="status">${esc(gysteOfflineStatus())}</p>${gysteUpdateHTML()}<p class="muted">Si pierdes la conexión al abrir Inicio, el componente puede mostrar un aviso. No guarda publicaciones ni mensajes privados. Necesitas Internet para usar la red social. Esta versión web no está todavía en Google Play.</p></section>`);
  bindGysteUpdate();
  const b=document.getElementById("install-gyste");if(b)b.onclick=async()=>{const prompt=gysteInstallPrompt;if(!prompt)return;gysteInstallPrompt=null;b.disabled=true;try{await prompt.prompt();await prompt.userChoice;}catch{}if(tab==="install")installView();};
 }
@@ -2253,6 +2292,7 @@ document.getElementById("guest-install").onclick=e=>requestGuestInstall(e.curren
 refreshGuestInstall();
 document.getElementById("guest-copy-link").onclick=()=>copyGuestLink();
 document.getElementById("guest-look").onclick=()=>guestLookView();
+gysteEclipseAuth();
 const details=document.getElementById("signup-details"),loginForm=document.getElementById("login-form"),signupForm=document.getElementById("signup-form"),birth=document.getElementById("signup-birth");
 const today=new Date();birth.max=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
 const forgot=document.getElementById("forgot"),resetPanel=document.getElementById("reset-panel"),loginCredentials=document.getElementById("login-credentials"),loginButton=document.getElementById("login"),resetButton=document.getElementById("send-reset");
@@ -6804,6 +6844,7 @@ async function messagesView(page=0){
   if(ids.length){const {data:u}=await db.from("gyste_profiles").select("user_id,display_name,avatar_url").in("user_id",ids);(u||[]).forEach(x=>map[x.user_id]=x);}
   if(!valid())return;
   shell(`<section class="panel chat-inbox"><h2>🌗 GYSTE Eclipse</h2><p class="muted">Tus mensajes privados. Donde el sol y la luna se encuentran.</p><button type="button" class="secondary" id="presence-choice" disabled>Comprobando mi actividad…</button><p id="presence-status" role="status" aria-live="polite">Comprobando privacidad de actividad…</p><p class="muted">Actívalo una sola vez para que tus contactos con mensajes previos puedan ver tu actividad. Puedes ocultarla cuando quieras.</p><div class="chat-inbox-list">${ids.map(id=>{const last=rows.find(m=>m.peer_id===id);const unread=Math.max(0,Number(last?.unread_count)||0);return `<div class="chat-contact"><button type="button" class="face" data-member-profile="${esc(id)}" aria-label="Ver perfil">${avatarContent(map[id])}</button><button type="button" class="chat-contact-text ghost" data-member-profile="${esc(id)}" aria-label="Ver perfil"><span><b>${esc(map[id]?.display_name||"Miembro")}</b><span class="chat-snippet" data-presence-peer="${esc(id)}">Comprobando actividad…</span><span class="chat-snippet">${esc((last?.content||"").slice(0,100))}</span></span></button><button type="button" class="secondary" data-openchat="${esc(id)}" aria-label="Abrir conversación">Mensaje</button><span class="chat-last-time">${esc(chatClock(last?.created_at))}</span>${unread?`<span class="chat-count" aria-label="${unread} mensajes sin leer">${unread}</span>`:""}</div>`;}).join("")||'<p class="muted">Aún no tienes conversaciones.</p>'}</div><div class="actions">${page>0?'<button type="button" id="inbox-prev">Anteriores</button>':""}${hasMore?'<button type="button" id="inbox-next">Más conversaciones</button>':""}</div></section>`);
+  gysteEclipseInbox(uid);
   void bindPresenceChoice();void presenceTick();
   const prev=document.getElementById("inbox-prev"),next=document.getElementById("inbox-next");
   if(prev)prev.onclick=()=>{if(valid())messagesView(page-1);};
