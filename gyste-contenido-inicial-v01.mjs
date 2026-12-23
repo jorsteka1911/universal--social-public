@@ -16,7 +16,9 @@ export const starterCourses=[
   {title:"Fija y decora tu mosaico",demo:"madera-mosaico",materials:"El montaje anterior, cola escolar al agua y dos colores lavables.",steps:["Pega los palitos de nuevo sobre la línea. Deja secar conforme al envase.","Convierte los puntos en dos formas simples y usa un color para cada forma.","Ponle un título y úsalo como decoración, no como salvamanteles."],check:"Los palitos no se sueltan al levantar el cartón; el patrón se lee de izquierda a derecha."}]},
  {title:"Cuero · Un marcapáginas con cordón",lessons:[
   {title:"Diseña un marcapáginas en papel",demo:"cuero-diseno-papel",materials:"Tira de papel doblada de unos 3 × 12 cm, lápiz, regla y dos colores.",steps:["Deja 2 cm libres arriba, donde iría el agujero.","Prueba una inicial en una cara y tres símbolos en la otra.","Pruébalo en un libro dejando solo el extremo superior fuera."],check:"Puedes encontrar y sacar la tira sin que el libro abulte."},
-  {title:"Acaba el marcapáginas con un lazo",demo:"cuero-marcapaginas",materials:"Pieza fina de cuero o cuero sintético ya recortada y perforada, y cordón corto de algodón. Si no tienes la pieza, termina con papel.",steps:["Dobla el cordón y pasa el doblez por el agujero.","Introduce sus extremos por el lazo y tira suavemente para ajustarlo.","Abre y cierra el libro con el lazo hacia fuera."],check:"El lazo no se suelta y el libro cierra sin abultarse."}]}
+  {title:"Acaba el marcapáginas con un lazo",demo:"cuero-marcapaginas",materials:"Pieza fina de cuero o cuero sintético ya recortada y perforada, y cordón corto de algodón. Si no tienes la pieza, termina con papel.",steps:["Dobla el cordón y pasa el doblez por el agujero.","Introduce sus extremos por el lazo y tira suavemente para ajustarlo.","Abre y cierra el libro con el lazo hacia fuera."],check:"El lazo no se suelta y el libro cierra sin abultarse."}]},
+ {title:"Cuero · Práctica filmada: perforado y costura",lessons:[
+  {title:"Del punzón a la puntada",demo:"cuero-punzon-y-puntada",videoFile:"cuero-punzon-y-puntada-voz.mp4",materials:"Retal de cuero, base firme, punzón, mazo, pinza, aguja e hilo. Para practicar solo la costura, usa un retal ya perforado.",steps:["Apoya el cuero y alinea el punzón con la guía. Mantén los dedos lejos de la zona de golpe.", "Fija el cuero en una pinza y pasa la aguja por el siguiente agujero. Guía el hilo para que no se enrede.", "Tensa sin doblar el cuero. Repite con tres puntadas en un retal."],check:"Las puntadas tienen tensión parecida y el retal se mantiene plano.",film:{transcript:["Coloca el punzón sobre la línea de costura.", "Mantén el punzón en vertical. Así el agujero no se desvía.", "La pinza mantiene el cuero fijo y te deja las dos manos libres.", "Pasa la aguja por el orificio y recoge el hilo sobrante.", "Tensa el hilo sin curvar el borde. Si se curva, afloja.", "Haz tres puntadas en un recorte de cuero.", "Revisa la separación entre puntadas. El cuero queda plano."],sources:[["Punzón: Vlada Karpovich","https://www.pexels.com/video/a-person-using-a-diamond-chisel-on-a-piece-of-leather-4452757/"],["Costura: cottonbro studio","https://www.pexels.com/video/a-person-sewing-leather-6661923/"]],license:"https://www.pexels.com/license/"}}]}
 ];
 function el(doc,tag,value,cls){const n=doc.createElement(tag);if(value)n.textContent=value;if(cls)n.className=cls;return n;}
 export function mountStarterEditorial(host){
@@ -33,9 +35,9 @@ export function mountStarterEditorial(host){
 export function mountStarterAcademy(host){
  if(!host?.isConnected)return false;const d=host.ownerDocument;
  const section=el(d,"section","","panel");
- section.append(el(d,"h2","Taller Abierto GYSTE"),el(d,"p","Ocho lecciones cortas con ejercicios y demostraciones ilustradas paso a paso. Los vídeos no se descargan hasta que los abras."));
+ section.append(el(d,"h2","Taller Abierto GYSTE"),el(d,"p","Ocho lecciones ilustradas con ejercicios y una práctica filmada de cuero, con narración en español y subtítulos visibles. Los vídeos no se descargan hasta que los abras."));
  for(const c of starterCourses){
-  const course=el(d,"details","","lesson");course.append(el(d,"summary",c.title+" · 2 lecciones"));
+  const course=el(d,"details","","lesson");course.append(el(d,"summary",c.title+" · "+c.lessons.length+(c.lessons.length===1?" lección":" lecciones")));
   for(const l of c.lessons){
    const lesson=el(d,"article");lesson.setAttribute("data-taller-lesson","");
    lesson.append(el(d,"h3",l.title),el(d,"p","Materiales: "+l.materials));
@@ -43,7 +45,8 @@ export function mountStarterAcademy(host){
    lesson.append(list,el(d,"p","Comprueba: "+l.check));
    if(l.demo==="cuero-marcapaginas")lesson.append(leatherLessonMedia(d));
    else if(l.demo){
-    lesson.append(demoControl(d,l.demo,l.title));
+    lesson.append(demoControl(d,l.demo,l.title,l.film?{buttonText:"Ver práctica filmada de 35 s",filmed:true}:{}));
+    if(l.film)lesson.append(filmedCredits(d,l.film));
     if(l.demo.startsWith("dibujo-"))lesson.append(drawingSheet(d,l.demo,l.title));
    }
    course.append(lesson);
@@ -130,9 +133,19 @@ function leatherLessonMedia(d){
 }
 
 export function workshopVideoPath(key){
- return starterCourses.some(c=>c.lessons.some(l=>l.demo===key))?"/taller-gyste/"+key+".mp4":null;
+ const lesson=starterCourses.flatMap(c=>c.lessons).find(l=>l.demo===key);
+ return lesson?"/taller-gyste/"+(lesson.videoFile||key+".mp4"):null;
 }
-function demoControl(d,key,title,{buttonText="Ver demostración",target}={}){
+function filmedCredits(d,film){
+ const details=el(d,"details","","gyste-leather-media");
+ details.append(el(d,"summary","Fuentes y créditos del vídeo"),el(d,"p","Dos artesanos distintos, dos tomas reales editadas. Introducción a la costura, no una demostración de mosaico tártaro de Kazán. Voz sintética en español y subtítulos visibles en la imagen."));
+ const list=el(d,"ul");
+ for(const [label,href] of [...film.sources,["Licencia Pexels",film.license]]){
+  const item=el(d,"li"),a=el(d,"a",label);a.href=href;a.target="_blank";a.rel="noopener noreferrer";item.append(a);list.append(item);
+ }
+ details.append(list);const transcript=el(d,"details");transcript.append(el(d,"summary","Leer la transcripción"),...film.transcript.map(t=>el(d,"p",t)));details.append(transcript);return details;
+}
+function demoControl(d,key,title,{buttonText="Ver demostración",filmed=false,target}={}){
  const root=el(d,"div","","gyste-workshop-control");
  root.setAttribute("data-workshop-demo",key);
  const b=el(d,"button",buttonText,target?"gyste-showcase-button":"secondary");
@@ -146,7 +159,7 @@ function demoControl(d,key,title,{buttonText="Ver demostración",target}={}){
   for(const old of scope?.querySelectorAll("video")??[])old.pause();
   const v=el(d,"video","","gyste-seed-video");
   v.controls=true;v.playsInline=true;v.preload="none";
-  v.setAttribute("aria-label","Demostración ilustrada: "+title);
+  v.setAttribute("aria-label",(filmed?"Práctica filmada, narrada y subtitulada: ":"Demostración ilustrada: ")+title);
   const close=el(d,"button","Cerrar vídeo","secondary");close.type="button";
   const reset=()=>{
    v.pause();v.removeAttribute("src");v.load();area.replaceChildren();b.hidden=false;
