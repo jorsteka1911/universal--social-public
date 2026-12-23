@@ -1,0 +1,19 @@
+name: Enlaces oficiales de Empleo y ayudas
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths: ['gyste-empleo-v01.mjs', 'tools/revisar-enlaces-oficiales.mjs', '.github/workflows/enlaces-oficiales.yml']
+permissions:
+  contents: read
+jobs:
+  enlaces:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/revisar-enlaces-oficiales.mjs
