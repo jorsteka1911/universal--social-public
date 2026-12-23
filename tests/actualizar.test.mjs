@@ -36,7 +36,9 @@ test("actualizar protege borradores, no borra datos y evita bucles",()=>{
  const apply=grab("gysteApplyUpdate");
  assert.match(apply,/if\(!confirmNavigationDraft\(\)\)return false;/);
  assert.match(apply,/sessionStorage\.setItem\("gyste-update-tried"/);
- assert.match(apply,/location\.replace\("\/\?gyste-v="/);
+ assert.match(apply,/const url="\/\?gyste-v="/);
+ assert.ok(apply.indexOf("gysteDownloadBuild(url)")<apply.indexOf("location.replace(url)"),"r227: primero descarga, luego cambia");
+ assert.match(apply,/^function gysteApplyUpdate[^\n]*\n if\(gysteInCall\(\)\)return "call";/);
  assert.doesNotMatch(apply,/localStorage\.clear|caches\.delete|indexedDB\.deleteDatabase|unregister/);
 });
 test("el service worker no sirve copias viejas de la app: navegación con parámetros va directa a la red",()=>{

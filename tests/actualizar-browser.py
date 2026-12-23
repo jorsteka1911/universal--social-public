@@ -68,6 +68,21 @@ with sync_playwright() as p:
   page.wait_for_timeout(5500);assert page.locator('#gyste-update-banner').count()==0,"no loop after a tried update"
   txt=menu_check(page);assert 'todavía se está publicando' in txt,txt
   assert not errs,errs;ctx.close();print("newer PASS")
+  # r227 · tocar el cartel sin conexión: se queda donde estaba y puede repetir; con conexión, actualiza.
+  ctx,page,errs,dialogs,hits,navs=run(b,NEWER);banner=page.locator('#gyste-update-banner');banner.wait_for(timeout=8000)
+  btn=banner.locator('[data-gyste-update-now]');assert btn.bounding_box()['height']>=50
+  if environ.get('GYSTE_SHOTS'):page.screenshot(path=environ['GYSTE_SHOTS']+'/r227.png')
+  page.route('**/?gyste-v=*',lambda r:r.abort());n=len(navs);btn.click()
+  page.wait_for_function('document.querySelector("[data-gyste-update-note]").textContent.includes("no hay buena conexión")',timeout=8000)
+  assert len(navs)==n and page.locator('#quick-menu-open').is_visible(),"sin conexión no se pierde la página"
+  page.evaluate('gysteCallSlot={controller:{busy:()=>true}}');btn.click()
+  page.wait_for_function('document.querySelector("[data-gyste-update-note]").textContent.includes("Termina la llamada")',timeout=5000);assert len(navs)==n
+  page.evaluate('gysteCallSlot=null');page.unroute('**/?gyste-v=*');btn.click()
+  for _ in range(80):
+   if any('gyste-v=' in u for u in navs[n:]):break
+   page.wait_for_timeout(100)
+  assert any('gyste-v=' in u for u in navs[n:]),navs
+  assert not errs,errs;ctx.close();print("banner PASS")
   # 2 · same version: silent, manual says up to date
   ctx,page,errs,dialogs,hits,navs=run(b,BUILD)
   page.wait_for_timeout(5500);assert page.locator('#gyste-update-banner').count()==0 and len(hits)==1,hits
