@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";
+const h=readFileSync(new URL("../index.html",import.meta.url),"utf8"),i=h.indexOf("function creatorStudioView()"),v=h.slice(i,h.indexOf("const $=id=>",i));
+test("el Estudio no promete un generador de vídeo con IA que no existe",()=>{assert.doesNotMatch(v,/GYSTE AI|Próximamente|motor generativo|todavía no está disponible/);assert.match(v,/<div class="panel" hidden><h3>Prueba JORDAYKAT/);});
+test("«Crear reel rápido» va lo primero y los controles que usa el Estudio siguen existiendo",()=>{assert.ok(v.indexOf('id="studio-reel-editor"')>0&&v.indexOf('id="studio-reel-editor"')<v.indexOf("creator-workflow"));for(const id of ["reel-demo-run","reel-generate","reel-scene-text","reel-background","reel-voice","creator-form","creator-ai-apply"])assert.match(v,new RegExp('id="'+id+'"'),id);});
