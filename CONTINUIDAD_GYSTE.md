@@ -35,3 +35,22 @@ Modificar de forma incremental, conservar funciones existentes, validar sintaxis
 - Despliegue confirmado para la revisión de notificaciones. Rendimiento real en Android todavía sin medir. El acceso firmado y las políticas de privacidad necesitan pruebas entre cuentas.
 - Antes de abrir el lanzamiento público: comprobar registro, recuperación y sesión; publicación privada de texto, foto y vídeo; reacciones, comentarios y guardados; envío de voz y archivos entre dos cuentas autorizadas; bloqueo y denuncias; eliminación de publicación y sus archivos; moderador autorizado; eliminación de cuenta; privacidad definitiva y revisión de licencias. Registrar resultado real y evidencia sin datos personales.
 - Sin cobros activos. Las aplicaciones independientes tendrán condiciones y costes propios; el lector de documentos original sigue pendiente de recuperación. JORDAYKAT CODE AI está en su propia rama de desarrollo. No presentar productos en preparación como disponibles en Google Play.
+
+
+## Estado al 23-12-2026 (build r230)
+Publicado y con las comprobaciones de GitHub superadas:
+- r224 Videollamada: iconos a la derecha (añadir persona, girar cámara, filtros, ventana pequeña que se arrastra) y mi imagen en grande. Código: `gyste-call-tools-v01.mjs`.
+- r225 «Personas que sigues», con el botón de llamar, encima de las historias en Inicio.
+- r226 El vídeo ya no se apaga en redes lentas: el nivel más bajo mantiene vídeo mínimo y la recuperación admite 200-400 ms de retraso. Aviso si la imagen recibida se para. Código: `gyste-smart-connection-v01.mjs`.
+- r227 Cartel de actualizar: descarga la versión nueva antes de cambiar, reintenta a los 30 s y no sale durante una llamada.
+- r228 Deportes en vivo con enlaces de YouTube. Código: `gyste-deportes-v01.mjs`.
+- r229 y r230 Empleo, trámites, ayudas y cursos por país. Código: `gyste-empleo-v01.mjs`. Revisión de enlaces cada lunes: `tools/revisar-enlaces-oficiales.mjs`.
+
+Falta probar con personas reales (solo hay pruebas automáticas o simuladas):
+1. Videollamada de 5 minutos con las dos personas en r226 o posterior. La llamada anterior conectó, pero la imagen se congeló y la voz siguió.
+2. Cartel de actualizar nuevo en un teléfono con mala conexión.
+3. Un directo real de YouTube dentro de GYSTE.
+4. Los enlaces que la revisión marca «sin confirmar», sobre todo Soberanía desde Cuba.
+5. Llamada de tres personas.
+
+Criterios: no llenar Inicio con botones o publicaciones nuevas; solo fuentes oficiales comprobadas; la red es para mayores de 18; subir el número de `version.json` y el de `index.html` a la vez en cada versión, o el cartel de actualizar no saldrá.
