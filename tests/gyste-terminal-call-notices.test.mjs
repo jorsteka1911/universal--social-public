@@ -93,7 +93,7 @@ test("timeout in status lookup does not hold a future sweep or close the wrong n
 function pollContext(data,{phase="incoming",ready=false,owner=from}={}){
  const finished=[], before={id:id(4),phase,owner};
  const q={select:()=>q,eq:(k,n)=>{assert.equal(k,"call_id");assert.equal(n,id(4));return q;},order:()=>q,limit:()=>q,maybeSingle:async()=>({data})};
- const ctx={call:before,alive:()=>true,document:{hidden:false},invitePollBusy:false,opening:false,ending:false,channels:new Map([[from,{ready}]]),peer:from,uid,db:{from:()=>q},finish:(...x)=>finished.push(x),Date,serverNow:()=>Date.now()};
+ const ctx={call:before,alive:()=>true,document:{hidden:false},invitePollController:null,AbortController,performance,setTimeout,clearTimeout,opening:false,ending:false,channels:new Map([[from,{ready}]]),peer:from,uid,db:{from:()=>q},finish:(...x)=>finished.push(x),Date,serverNow:()=>Date.now()};
  const run=vm.runInNewContext(pollSource+"\n pollInvite",ctx);
  return {run,finished};
 }
@@ -107,4 +107,32 @@ test("wrong exact row, live row and our accepted/connecting call are not cut",as
  for(const sample of [pollContext(row(4,"pending")),pollContext(row(6,"accepted")),pollContext(row(4,"accepted",{recipient_id:id(3)})),pollContext(row(4,"accepted"),{phase:"joining",ready:true})]){
   await sample.run();assert.equal(sample.finished.length,0);
  }
+});
+
+test("pair fallback releases a hanging read, ignores its late answer, and requires confirmed blocks",async()=>{
+ const calls=[],created=[];let reads=0,blockReads=0,aborts=0,late;
+ const row1=row(4,"pending",{video:false});
+ const ctx={call:null,alive:()=>true,document:{hidden:false},invitePollController:null,AbortController,performance:{now:()=>0},
+  setTimeout:(fn,delay)=>setTimeout(fn,delay===10000?15:delay),clearTimeout,opening:false,ending:false,peer:from,uid,Date,serverNow:()=>Date.now(),
+  finishedInvites:new Set(),blocked:new Set(),blockedAt:0,uuid:()=>true,isBlocked:()=>false,
+  externalInviteDecision:()=>({state:"live"}),create:(callId)=>{created.push(callId);return{id:callId,phase:"incoming"};},say:()=>{},ui:()=>{},setTimer:()=>{},
+  db:{from(table){let signal;const q={select:()=>q,eq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,abortSignal(s){signal=s;return q;},
+    maybeSingle(){reads++;if(reads===1){signal.addEventListener("abort",()=>aborts++,{once:true});return new Promise(r=>late=r);}return Promise.resolve({data:row1,error:null});},
+    then(resolve){blockReads++;return Promise.resolve(blockReads===1?{error:{code:"timeout"},data:null}:{data:[],error:null}).then(resolve);}};calls.push(table);return q;}}
+ };
+ const run=vm.runInNewContext(pollSource+"\n pollInvite",ctx);
+ const first=run();await run();assert.equal(reads,1,"single logical read");await first;
+ assert.equal(aborts,1);assert.equal(created.length,0);assert.equal(ctx.invitePollController,null);
+ await run();assert.equal(created.length,0,"unknown block state fails closed");assert.equal(blockReads,1);
+ await run();assert.deepEqual(created,[id(4)]);assert.equal(reads,3);assert.equal(blockReads,2);
+ late({data:row(99,"pending",{video:false}),error:null});await tick();assert.deepEqual(created,[id(4)]);
+});
+test("pair fallback discards an exact terminal row when the session becomes invalid",async()=>{
+ const pending=later(),finished=[];
+ const before={id:id(4),owner:from,phase:"incoming"};
+ let alive=true;
+ const q={select:()=>q,eq:()=>q,order:()=>q,limit:()=>q,maybeSingle:()=>pending.promise,abortSignal:()=>q};
+ const ctx={call:before,alive:()=>alive,document:{hidden:false},opening:false,ending:false,invitePollController:null,peer:from,uid,Date,performance,AbortController,setTimeout,clearTimeout,serverNow:()=>Date.now(),db:{from:()=>q},finish:(...x)=>finished.push(x)};
+ const run=vm.runInNewContext(pollSource+"\n pollInvite",ctx);const task=run();alive=false;pending.resolve({data:row(4,"cancelled")});await task;
+ assert.equal(finished.length,0);
 });
