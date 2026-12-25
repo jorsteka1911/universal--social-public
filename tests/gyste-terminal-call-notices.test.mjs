@@ -114,7 +114,7 @@ test("pair fallback releases a hanging read, ignores its late answer, and requir
  const row1=row(4,"pending",{video:false});
  const ctx={call:null,alive:()=>true,document:{hidden:false},invitePollController:null,AbortController,performance:{now:()=>0},
   setTimeout:(fn,delay)=>setTimeout(fn,delay===10000?15:delay),clearTimeout,opening:false,ending:false,peer:from,uid,Date,serverNow:()=>Date.now(),
-  finishedInvites:new Set(),blocked:new Set(),blockedAt:0,uuid:()=>true,isBlocked:()=>false,
+  finishedInvites:new Set(),blocked:new Set(),blockedAt:0,blockEpoch:0,uuid:()=>true,isBlocked:()=>false,
   externalInviteDecision:()=>({state:"live"}),create:(callId)=>{created.push(callId);return{id:callId,phase:"incoming"};},say:()=>{},ui:()=>{},setTimer:()=>{},
   db:{from(table){let signal;const q={select:()=>q,eq:()=>q,gt:()=>q,order:()=>q,limit:()=>q,abortSignal(s){signal=s;return q;},
     maybeSingle(){reads++;if(reads===1){signal.addEventListener("abort",()=>aborts++,{once:true});return new Promise(r=>late=r);}return Promise.resolve({data:row1,error:null});},
