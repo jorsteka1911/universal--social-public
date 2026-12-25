@@ -19,9 +19,9 @@ async ({path,loss,speed,mode='normal'}) => {
     if(mode==="denied")throw new DOMException("Denied by test","NotAllowedError");
     return getMedia(constraints);
   };
-  if(mode==="timeout"||mode==="callee-query-stalled") {
+  if(mode==="timeout"||mode==="callee-query-stalled"||mode==="block-hung"||mode==="callee-block-hung") {
     const timeout=window.setTimeout.bind(window);
-    window.setTimeout=(cb,ms,...a)=>timeout(cb,ms===12000?180:mode==="callee-query-stalled"&&(ms===10000||ms===14000)?220:ms,...a);
+    window.setTimeout=(cb,ms,...a)=>timeout(cb,ms===12000?180:(mode==="callee-query-stalled"||mode==="block-hung"||mode==="callee-block-hung")&&(ms===10000||ms===14000)?220:ms,...a);
   }
   const RealPC=RTCPeerConnection, pcs=[], remoteApplies=[];
   // Media transport is real Chromium WebRTC over UDP loopback only.
@@ -40,7 +40,7 @@ async ({path,loss,speed,mode='normal'}) => {
   const {mountGysteGroupCalls:mount}=await import("/"+path);
   const acc={a:0,b:0}, totals={offer:0,answer:0,accept:0,ready:0,ice:0}, sdp={offer:[],answer:[]};
   const store=new Map(), listeners=new Map();
-  let selectedCall=null,bCreates=0,bReads=0,aborts=0,lateRead=null;
+  let selectedCall=null,bCreates=0,bReads=0,aborts=0,lateRead=null,blockReads=0,blockAborts=0,blockLate=[],blockHealthy=false;
   function channel(id){
     const cb={};
     if(id===a)aCreates++;else bCreates++;
@@ -54,7 +54,7 @@ async ({path,loss,speed,mode='normal'}) => {
           if(aCreates===1){oldA={fn,cb};queueMicrotask(()=>fn("CLOSED"));}
           else if(mode==="closed-retry"&&aCreates===2)queueMicrotask(()=>fn("CLOSED"));
           else queueMicrotask(()=>fn("SUBSCRIBED"));
-        }else if(id===a&&mode!=="normal"&&mode!=="denied"&&mode!=="callee-closed"&&mode!=="callee-query-stalled"){
+        }else if(id===a&&mode!=="normal"&&mode!=="denied"&&mode!=="callee-closed"&&mode!=="callee-query-stalled"&&mode!=="block-hung"&&mode!=="callee-block-hung"){
           joined++;letAJoin=()=>fn("SUBSCRIBED");
           if(mode==="rejoin")queueMicrotask(()=>fn("TIMED_OUT"));
         }else queueMicrotask(()=>fn("SUBSCRIBED"));
@@ -86,7 +86,12 @@ async ({path,loss,speed,mode='normal'}) => {
       const q={
         abortSignal(s){signal=s;return this;},select(){return this;},gt(){return this;},order(){return this;},limit(){return this;},
         eq(key,value){params[key]=value;return this;},
-        then(fn){fn({data:[],error:null});},
+        then(fn){
+          if(table==="gyste_blocks"&&((id===a&&mode==="block-hung")||(id===b&&mode==="callee-block-hung"))){
+            blockReads++;if(!blockHealthy){signal?.addEventListener("abort",()=>blockAborts++,{once:true});blockLate.push(fn);return;}
+          }
+          fn({data:[],error:null});
+        },
         async maybeSingle(){
           if(table==="gyste_call_invites"){
             if(id===b&&mode==="callee-query-stalled"&&++bReads===1){signal?.addEventListener("abort",()=>aborts++,{once:true});return new Promise(r=>{lateRead=r;});}
@@ -134,6 +139,14 @@ async ({path,loss,speed,mode='normal'}) => {
     window.initialAttempt={status:A.get("status").textContent,enabled:!A.get("audio").disabled,uninvited:!starts&&!mediaAsked&&!invited};
     A.get("audio").click();
   }
+  if(mode==="block-hung"){
+    await new Promise(r=>setTimeout(r,350));
+    const status=A.get("status").textContent,enabled=!A.get("audio").disabled,uninvited=!starts&&!mediaAsked&&!invited;
+    window.initialAttempt={status,enabled,uninvited,blockReads,blockAborts};
+    blockHealthy=true;A.get("audio").click();
+    // Late stale blocked row from first timed-out lookup must not overwrite new result.
+    if(enabled)for(const late of blockLate)late({data:[{blocked_id:b}],error:null});
+  }
   if(mode==="timeout"){
     await new Promise(r=>setTimeout(r,310));
     const status=A.get("status").textContent;
@@ -160,6 +173,12 @@ async ({path,loss,speed,mode='normal'}) => {
   while(B.get("accept").hidden && Date.now()-started<1800)await new Promise(r=>setTimeout(r,25));
   const calleeRecovered=!B.get("accept").hidden, calleeCreatesBeforeAccept=bCreates;
   B.get("accept").click();
+  if(mode==="callee-block-hung"){
+    await new Promise(r=>setTimeout(r,350));
+    window.initialAttempt={status:B.get("status").textContent,enabled:!B.get("accept").hidden,uninvited:acc.b===0&&mediaAsked===1,blockReads,blockAborts};
+    blockHealthy=true;B.get("accept").click();
+    for(const late of blockLate)late({data:[{blocked_id:a}],error:null});
+  }
   if(calleeRecovered&&lateRead&&selectedCall)lateRead({data:{...store.get(selectedCall),call_id:crypto.randomUUID(),status:"pending"},error:null});
   let audio=[0,0], status=[];
   for(let i=0;i<60;i++){
@@ -169,7 +188,7 @@ async ({path,loss,speed,mode='normal'}) => {
     audio=await Promise.all(pcs.map(async p=>[...(await p.getStats()).values()].reduce((v,x)=>v+(x.type==="inbound-rtp"&&x.kind==="audio"?x.packetsReceived:0),0)));
     if(audio.every(x=>x>=4))break;
   }
-  const result={before,earlyStatus,joined,removed,aCreates,bCreates,bReads,aborts,calleeRecovered,calleeCreatesBeforeAccept,staleCallbacks,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
+  const result={before,earlyStatus,joined,removed,aCreates,bCreates,bReads,aborts,blockReads,blockAborts,calleeRecovered,calleeCreatesBeforeAccept,staleCallbacks,mediaAsked,invited,starts,earlyStarts,initialAttempt:window.initialAttempt??null,audio,status,totals,rawSame:Object.values(sdp).every(xs=>xs.every(x=>x===xs[0])),remoteApplies,accepts:acc.b,server:store.get(selectedCall)?.status??null};
   A.ctrl.dispose();B.ctrl.dispose();return result;
 }
 
@@ -204,6 +223,9 @@ def run(case, url, chromium):
             assert r["calleeRecovered"] and r["calleeCreatesBeforeAccept"]==1 and r["bCreates"]==2, (case,r)
         if mode.startswith("closed"):
             assert r["aCreates"] == (3 if mode=="closed-retry" else 2) and r["removed"] == r["aCreates"]-1+(mode=="closed-cleanup-error") and r["staleCallbacks"]==1, (case,r)
+        if mode in ("block-hung","callee-block-hung"):
+            initial=r["initialAttempt"]
+            assert initial["enabled"] and initial["uninvited"] and "seguridad" in initial["status"] and initial["blockReads"]==1 and initial["blockAborts"]==1,(case,r)
         if mode in ("timeout","closed-retry","closed-cleanup-error"):
             initial = r["initialAttempt"]
             assert "No se pudo conectar" in initial["status"] and initial["uninvited"] and initial["enabled"], (case, r)
@@ -224,7 +246,7 @@ def main():
                           not (args.root / args.baseline).is_file()):
         parser.error("Baseline must be a module in --root")
     candidate = "gyste-calls-v02.mjs"
-    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout", "closed", "closed-retry", "closed-cleanup-error", "callee-closed","callee-query-stalled"]]
+    cases = [(candidate, m, "none") for m in ["normal", "slow", "rejoin", "denied", "cancel", "timeout", "closed", "closed-retry", "closed-cleanup-error", "callee-closed","callee-query-stalled", "block-hung","callee-block-hung"]]
     cases += [(candidate, "normal", l) for l in ["offer", "answer", "offer-ack", "answer-ack", "accept-ack"]]
     if args.baseline:
         cases += [(args.baseline, m, "none") for m in ["slow", "rejoin", "denied"]]
