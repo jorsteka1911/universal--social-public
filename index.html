@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-26-r236-ingles">
+<meta name="gyste-build" content="2026-12-26-r237-publicar-video">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -381,6 +381,9 @@ header{gap:6px;padding:8px 9px}
 #post-preview>div{flex:0 0 100px;min-width:0;scroll-snap-align:start}
 #post-preview img,#post-preview video{width:100px;height:100px;border-radius:12px;object-fit:cover;background:#081722}
 #post-preview small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
+#post-preview>button{order:2;flex:0 0 auto;align-self:center;white-space:nowrap}
+#post-preview,#media-selection,#post-optimize-status{grid-column:1/-1}
+#post-preview>div>button{width:100%;padding-left:6px;padding-right:6px}
 /* Tarjetas sociales: acciones accesibles y álbumes compactos */
 [data-post-card] .posthead{margin-bottom:8px}
 [data-post-card] .posthead .author{overflow-wrap:anywhere}
@@ -4713,8 +4716,8 @@ function renderPostPreviews(files){
  host.replaceChildren();
  const clear=document.createElement("button");clear.type="button";clear.textContent="Quitar todos los archivos";clear.className="secondary";clear.hidden=!files.length;clear.onclick=()=>{const input=document.getElementById("media");if(input&&!input.disabled){input.value="";input.dispatchEvent(new Event("change"));}};host.append(clear);
  for(const [index,f] of files.entries()){
-  const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar "+f.name;remove.onclick=()=>{const input=document.getElementById("media");if(!input||input.disabled)return;try{const dt=new DataTransfer();Array.from(input.files).forEach((item,i)=>{if(i!==index)dt.items.add(item);});input.files=dt.files;input.dispatchEvent(new Event("change"));}catch{say("No se pudo retirar este archivo. Usa Quitar todos los archivos.",true);}};
-  if(postFileMode(f)==="invalid"||index>=MAX_POST_FILES){host.append(remove);continue;}
+  const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent="Quitar";remove.setAttribute("aria-label","Quitar "+f.name);remove.onclick=()=>{const input=document.getElementById("media");if(!input||input.disabled)return;try{const dt=new DataTransfer();Array.from(input.files).forEach((item,i)=>{if(i!==index)dt.items.add(item);});input.files=dt.files;input.dispatchEvent(new Event("change"));}catch{say("No se pudo retirar este archivo. Usa Quitar todos los archivos.",true);}};
+  if(postFileMode(f)==="invalid"||index>=MAX_POST_FILES){remove.textContent="Quitar "+f.name;host.append(remove);continue;}
   const tile=document.createElement("div"),media=document.createElement(f.type.startsWith("video/")?"video":"img"),url=URL.createObjectURL(f),name=document.createElement("small");
   postPreviewUrls.push(url);media.src=url;if(media.tagName==="VIDEO"){media.preload="metadata";media.muted=true;media.playsInline=true;}else {media.alt="Vista previa de "+f.name;media.style.cursor="zoom-in";media.tabIndex=0;media.setAttribute("role","button");media.setAttribute("aria-label","Ampliar "+f.name);media.onclick=()=>openPhotoViewer(media);media.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openPhotoViewer(media);}};}
   name.textContent=f.name;name.style.userSelect="none";media.onerror=()=>{if(media.isConnected){const hint=media.tagName==="VIDEO"?videoErrorHint(media.error?.code):postFileMode(f)==="convert"?"Se intentará convertir a JPG":"Vista previa no disponible";media.remove();name.textContent=f.name+" · "+hint;name.title=hint;}};tile.append(media,name,remove);host.append(tile);
