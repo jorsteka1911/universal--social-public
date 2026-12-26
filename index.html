@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-26-r233-ice-answer">
+<meta name="gyste-build" content="2026-12-26-r234-patio-fotos">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1153,7 +1153,7 @@ async function gysteBajaBanner(){const uid=me?.id,slot=document.getElementById("
 function gysteFecha(){return gysteFechaMod||(gysteFechaMod=import("/gyste-fecha-nacimiento-v01.mjs?v=r182").then(m=>typeof m?.askOnce==="function"?m:null,()=>{gysteFechaMod=null;return null;}));}let gysteFechaMod=null;
 // r183 · El Patio: grupo familiar con un solo enlace (gyste-patio-v01.mjs). Solo se descarga cuando hace falta.
 let gystePatioMod=null;
-function gystePatio(){return gystePatioMod||(gystePatioMod=import("/gyste-patio-v01.mjs?v=r183").then(m=>typeof m?.render==="function"?m:null,()=>{gystePatioMod=null;return null;}));}
+function gystePatio(){return gystePatioMod||(gystePatioMod=import("/gyste-patio-v01.mjs?v=r234").then(m=>typeof m?.render==="function"?m:null,()=>{gystePatioMod=null;return null;}));}
 (function gystePatioCapture(){try{const u=new URL(location.href);if(!u.searchParams.has("familia"))return;const c=String(u.searchParams.get("familia")||"").trim().toLowerCase();u.searchParams.delete("familia");history.replaceState(null,"",u.href);if(/^[a-z2-9]{10}$/.test(c))localStorage.setItem("gyste-familia-pendiente-v1",JSON.stringify({code:c,at:Date.now()}));}catch{}})();
 function gystePatioPending(){try{const v=JSON.parse(localStorage.getItem("gyste-familia-pendiente-v1")||"null");return v&&/^[a-z2-9]{10}$/.test(v.code)&&Date.now()-Number(v.at)<14*864e5?v.code:null;}catch{return null;}}
 // r228 · Deportes en vivo (gyste-deportes-v01.mjs). Solo se descarga al abrirlo o al tocar un vídeo.
@@ -1176,12 +1176,40 @@ async function empleoView(){
  if(!m){host.innerHTML='<p class="error">No se pudo abrir Empleo. Comprueba tu conexión.</p><button class="secondary" data-tab="empleo">Reintentar</button>';bindNavigation();return;}
  await m.render({db,uid,host,active,openChat:id=>{if(id===me?.id||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},openPost:id=>{if(!confirmNavigationDraft())return;sharedPostId=id;selectedSpaceId=null;homeFilter="all";tab="feed";renderTab();window.scrollTo({top:0,behavior:"auto"});}});
 }
+// r234 · Fotos y vídeos en El Patio: mismas comprobaciones, optimización y subida que una publicación; siempre a la carpeta privada.
+function gystePatioMedia(uid){
+ const same=()=>me?.id===uid&&session?.user?.id===uid,fail=t=>Object.assign(Error(t),{gysteText:t});
+ return {
+  validate:files=>postPublishValidation(files,"",MAX_POST_FILES,MAX_POST_BYTES,postFileMode),
+  async prepare(files,tell){
+   const mode=gysteMediaMode(uid),out=[];
+   for(let i=0;i<files.length;i++){
+    if(!same())throw fail("Tu sesión ha cambiado. Vuelve a entrar.");
+    const f=files[i];tell("Preparando "+(i+1)+" de "+files.length+"…");
+    if(postFileMode(f)==="convert"||f.type.startsWith("image/")){try{out.push(await gysteOptimizePhoto(f,mode,postFileMode(f)==="convert"));}catch{throw fail("No se pudo preparar una de las fotos. Usa JPG o PNG. No se ha compartido nada.");}}
+    else{
+     let v;try{v=await normalizePostVideo(f);if(await probeLocalVideo(v)==="unsupported")throw Error("video");}catch{throw fail("Este teléfono no puede abrir uno de los vídeos. Usa MP4. No se ha compartido nada.");}
+     out.push(await gysteOptimizeVideo(v,mode,same,tell));
+    }
+   }
+   if(out.some(f=>!MEDIA_TYPES.includes(f.type)||!f.size)||out.reduce((n,f)=>n+f.size,0)>MAX_POST_BYTES)throw fail("Los archivos superan los 50 MB. Elige menos fotos o un vídeo más corto.");
+   return out;
+  },
+  path:(id,f)=>uid+"/"+id+"-"+crypto.randomUUID()+"."+({"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm"})[f.type],
+  upload:(path,file,state,progress)=>uploadGysteMedia(uid,PRIVATE_BUCKET,path,file,state,same,progress),
+  remove:paths=>same()?db.storage.from(PRIVATE_BUCKET).remove(paths.filter(p=>p.startsWith(uid+"/"))):null,
+  confirm:id=>confirmPublishedPost(uid,id),
+  manifest:items=>MEDIA_MANIFEST+JSON.stringify(items),
+  async view(list){await prepareMediaUrls(list);return p=>postMediaItems(p).map(m=>({type:m.type||"",url:mediaItemUrl(m,p)})).filter(m=>m.url);},
+  lite:()=>gysteDataSaver(uid)
+ };
+}
 async function patioView(){
  const uid=me?.id;shell('<section class="panel" id="gyste-patio-host" aria-label="El Patio"><p role="status">Abriendo El Patio…</p></section>');
  const host=document.getElementById("gyste-patio-host"),m=await gystePatio();
  if(!host?.isConnected||tab!=="patio"||me?.id!==uid)return;
  if(!m){host.innerHTML='<p class="error">No se pudo abrir El Patio. Comprueba tu conexión.</p><button class="secondary" data-tab="patio">Reintentar</button>';bindNavigation();return;}
- await m.render({db,me,host,active:()=>tab==="patio"&&me?.id===uid&&session?.user?.id===uid,openPost:id=>{if(!confirmNavigationDraft())return;sharedPostId=id;selectedSpaceId=null;homeFilter="all";tab="feed";renderTab();window.scrollTo({top:0,behavior:"auto"});},openProfile:id=>openMemberProfile(id),openChat:id=>{if(!me?.id||id===me.id||!/^[0-9a-f-]{36}$/i.test(String(id||""))||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},storage:localStorage,origin:location.origin});
+ await m.render({db,me,host,media:gystePatioMedia(uid),active:()=>tab==="patio"&&me?.id===uid&&session?.user?.id===uid,openPost:id=>{if(!confirmNavigationDraft())return;sharedPostId=id;selectedSpaceId=null;homeFilter="all";tab="feed";renderTab();window.scrollTo({top:0,behavior:"auto"});},openProfile:id=>openMemberProfile(id),openChat:id=>{if(!me?.id||id===me.id||!/^[0-9a-f-]{36}$/i.test(String(id||""))||!confirmNavigationDraft())return;chatUser=id;goTab("messages",null,true);},storage:localStorage,origin:location.origin});
 }
 function gysteAusente(){return gysteAusenteMod||(gysteAusenteMod=import("/gyste-ausente-v01.mjs?v=r161").then(m=>typeof m?.visit==="function"?m:null,()=>{gysteAusenteMod=null;return null;}));}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&me?.id){const uid=me.id;void gysteAusenteMod?.then(m=>m?.touch(localStorage,uid));}});

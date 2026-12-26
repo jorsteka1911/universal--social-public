@@ -129,6 +129,14 @@ textarea.gp-field{min-height:96px;resize:vertical}
 .gp-post p{margin:0;white-space:pre-wrap;word-break:break-word;line-height:1.45}
 .gp-meta{font-size:13px;color:var(--muted)}
 .gp-open{justify-self:start;background:none;border:0;color:#f4a259;font-weight:700;padding:6px 0;min-height:40px;cursor:pointer}
+.gp-pick{display:grid;gap:8px;margin:10px 0}
+.gp-pick [hidden]{display:none!important}
+.gp-previews{display:flex;gap:8px;flex-wrap:wrap}
+.gp-previews img,.gp-previews video{width:84px;height:84px;object-fit:cover;border-radius:12px;background:#000}
+.gp-media{display:grid;gap:6px}
+.gp-media.multi{grid-template-columns:1fr 1fr}
+.gp-media img,.gp-media video{display:block;width:100%;max-height:70vh;border-radius:14px;background:#04101c;object-fit:contain}
+.gp-media.multi img,.gp-media.multi video{aspect-ratio:1;object-fit:cover}
 .gp-status{min-height:1.2em;margin:8px 0 0}
 .gp-status.err{color:var(--red)}
 .gp-muted{color:var(--muted);line-height:1.45}
@@ -239,7 +247,26 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
 }
 
 // ---------- pantalla principal ----------
-export async function render({ db, me, host, active = () => true, openPost = () => {}, openProfile = () => {}, openChat = () => {}, storage, origin }) {
+// r234 · Fotos y vídeos: «media» lo pone index.html y usa las mismas piezas que una publicación normal (carpeta privada,
+// comprobación del archivo y subida reanudable). Sin «media», El Patio funciona como antes, solo con texto.
+function mediaBox(doc, p, items, name, refresh) {
+  const box = el(doc, "div", { class: "gp-media" + (items.length > 1 ? " multi" : "") });
+  items.forEach((m, i) => {
+    const video = String(m.type).startsWith("video/");
+    const n = video
+      ? el(doc, "video", { src: m.url, controls: true, playsinline: true, preload: "metadata", "aria-label": "Vídeo de " + name })
+      : el(doc, "img", { src: m.url, alt: "Foto de " + name, decoding: "async", referrerpolicy: "no-referrer" });
+    let retried = false; // el enlace privado caduca a los pocos minutos: se pide otro una sola vez
+    n.addEventListener("error", async () => {
+      if (retried || !n.isConnected) return; retried = true;
+      try { const again = await refresh(p); if (again[i]?.url && n.isConnected) n.src = again[i].url; } catch {}
+    });
+    box.append(n);
+  });
+  return box;
+}
+
+export async function render({ db, me, host, media = null, active = () => true, openPost = () => {}, openProfile = () => {}, openChat = () => {}, storage, origin }) {
   if (!host || !me?.id) return;
   const doc = host.ownerDocument; ensureStyle(doc);
   const uid = me.id, live = () => active() && host.isConnected;
@@ -262,7 +289,7 @@ export async function render({ db, me, host, active = () => true, openPost = () 
     groups = g.data || [];
   }
   const ownedCount = groups.filter(g => g.owner_id === uid).length;
-  const rerender = () => render({ db, me, host, active, openPost, openProfile, openChat, storage, origin });
+  const rerender = () => render({ db, me, host, media, active, openPost, openProfile, openChat, storage, origin });
   if (!groups.length) { root.replaceChildren(hero(doc), createCard(doc, { db, onCreated: id => { remember(storage, uid, id); rerender(); }, first: true })); return; }
 
   let selected = null;
@@ -274,7 +301,7 @@ export async function render({ db, me, host, active = () => true, openPost = () 
     root.append(el(doc, "div", { class: "gp-chips", role: "group", "aria-label": "Tus Patios" },
       groups.map(g => el(doc, "button", { type: "button", "aria-pressed": String(g.id === group.id), text: `${g.emoji} ${g.name}`, onclick: () => { remember(storage, uid, g.id); rerender(); } }))));
   }
-  await groupView(doc, root, { db, me, group, live, openPost, openProfile, openChat, origin, rerender, storage });
+  await groupView(doc, root, { db, me, media, group, live, openPost, openProfile, openChat, origin, rerender, storage });
   if (!live()) return;
   if (ownedCount < 3) {
     const more = el(doc, "details", { class: "gp-card" }, [el(doc, "summary", { text: "➕ Crear otro Patio (otra rama de la familia, amigos de toda la vida…)" })]);
@@ -324,7 +351,7 @@ function createCard(doc, { db, onCreated, first = false }) {
     followLabel, go, status]);
 }
 
-async function groupView(doc, root, { db, me, group, live, openPost, openProfile, openChat, origin, rerender, storage }) {
+async function groupView(doc, root, { db, me, media, group, live, openPost, openProfile, openChat, origin, rerender, storage }) {
   const uid = me.id, owner = group.owner_id === uid;
   const members = await db.from("gyste_family_members").select("user_id,role,joined_at,follow_family").eq("group_id", group.id).order("joined_at", { ascending: true });
   if (!live()) return;
@@ -377,22 +404,65 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
   const box = el(doc, "textarea", { class: "gp-field", maxlength: String(MAX_TEXT), placeholder: others.length ? "Cuéntale algo a tu familia…" : "Cuando se una tu familia, podrás escribirles aquí.", "aria-label": "Mensaje para El Patio", disabled: !others.length });
   const postStatus = el(doc, "p", { class: "gp-status", role: "status" });
   const send = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Compartir solo con El Patio", disabled: !others.length });
+  // Fotos y vídeos elegidos. El borrador se conserva si falla la conexión: al repetir no se sube dos veces.
+  let files = [], draft = null, thumbs = [];
+  const previews = el(doc, "div", { class: "gp-previews" });
+  const input = media ? el(doc, "input", { type: "file", id: "gp-files", accept: "image/*,video/mp4,video/webm", multiple: true, hidden: true }) : null;
+  const pick = media ? el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "📷 Añadir fotos o vídeos", disabled: !others.length, onclick: () => input.click() }) : null;
+  const clear = media ? el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Quitar lo elegido", hidden: true, onclick: () => choose([]) }) : null;
+  const dropDraft = () => { const done = (draft?.transfers || []).filter(t => t.done).map(t => t.path); if (done.length && !draft.uncertain) Promise.resolve(media.remove(done)).catch(() => {}); draft = null; };
+  function choose(list) {
+    dropDraft(); files = list; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = [];
+    previews.replaceChildren(...files.map(f => { const u = URL.createObjectURL(f); thumbs.push(u); const v = String(f.type).startsWith("video/");
+      return el(doc, v ? "video" : "img", v ? { src: u, muted: true, playsinline: true, preload: "metadata", "aria-label": "Vídeo elegido" } : { src: u, alt: "Foto elegida" }); }));
+    clear.hidden = !files.length; pick.textContent = files.length ? "📷 Cambiar fotos o vídeos" : "📷 Añadir fotos o vídeos"; input.value = "";
+  }
+  if (input) input.addEventListener("change", () => {
+    const list = [...input.files]; if (!list.length) return;
+    const bad = media.validate(list); if (bad) { postStatus.className = "gp-status err"; postStatus.textContent = bad; input.value = ""; return; }
+    postStatus.className = "gp-status"; postStatus.textContent = ""; choose(list);
+  });
   send.onclick = async () => {
     const content = box.value.trim();
-    if (!content) { postStatus.className = "gp-status err"; postStatus.textContent = "Escribe algo antes de compartir."; box.focus(); return; }
+    if (!content && !files.length) { postStatus.className = "gp-status err"; postStatus.textContent = media ? "Escribe algo o elige una foto antes de compartir." : "Escribe algo antes de compartir."; box.focus(); return; }
     send.disabled = true; postStatus.className = "gp-status"; postStatus.textContent = "Compartiendo…";
-    const id = globalThis.crypto?.randomUUID?.();
+    const id = draft?.id || globalThis.crypto?.randomUUID?.();
     if (!id) { postStatus.className = "gp-status err"; postStatus.textContent = "Tu navegador es muy antiguo para esto."; send.disabled = false; return; }
+    const locked = [box, pick, clear].filter(Boolean); locked.forEach(x => { x.disabled = true; });
+    const tell = t => { if (postStatus.isConnected) postStatus.textContent = t; };
     try {
       const row = { id, content, user_id: uid, audience: "selected", media_url: null, media_type: null, media_path: null };
-      const { error } = await db.rpc("gyste_family_publish", { p_group: group.id, p_post: row });
-      if (error) throw error;
+      if (files.length) {
+        draft = draft || { id, prepared: null, transfers: [], uncertain: false };
+        if (draft.uncertain && await media.confirm(id)) draft.committed = true;
+        if (!draft.committed) {
+          if (!draft.prepared) { const ready = await media.prepare(files, tell); draft.prepared = ready; draft.transfers = ready.map(f => ({ path: media.path(id, f), url: null, done: false })); }
+          const n = draft.prepared.length;
+          for (let i = 0; i < n; i++) {
+            const t = draft.transfers[i]; if (t.done) continue;
+            tell(`Subiendo ${i + 1} de ${n}…`);
+            await media.upload(t.path, draft.prepared[i], t, p => tell(`Subiendo ${i + 1} de ${n} · ${p} %`)); t.done = true;
+          }
+          const items = draft.transfers.map((t, i) => ({ path: t.path, type: draft.prepared[i].type }));
+          row.media_path = items[0].path; row.media_type = items[0].type; if (items.length > 1) row.media_url = media.manifest(items);
+        }
+        tell("Compartiendo con tu familia…");
+      }
+      if (!draft?.committed) {
+        if (draft) draft.uncertain = true;
+        const { error } = await db.rpc("gyste_family_publish", { p_group: group.id, p_post: row });
+        // Con archivos: si la respuesta se perdió, se pregunta al servidor antes de dar la publicación por fallida.
+        if (error && !(draft && await media.confirm(id))) { if (draft && error.code) draft.uncertain = false; throw error; }
+      }
+      draft = null; if (media) choose([]);
       box.value = ""; postStatus.textContent = "Compartido solo con tu familia ❤️"; if (live()) setTimeout(() => live() && rerender(), 900);
-    } catch (e) { postStatus.className = "gp-status err"; postStatus.textContent = errorText(e); send.disabled = false; }
+    } catch (e) { postStatus.className = "gp-status err"; postStatus.textContent = e?.gysteText || errorText(e); send.disabled = false; }
+    finally { locked.forEach(x => { x.disabled = false; }); }
   };
   root.append(el(doc, "section", { class: "gp-card" }, [
     el(doc, "h3", { text: "Para tu familia" }),
-    el(doc, "p", { class: "gp-muted", text: "Lo que escribas aquí solo lo verán las personas de este Patio." }), box, send, postStatus]));
+    el(doc, "p", { class: "gp-muted", text: media ? "Lo que compartas aquí solo lo verán las personas de este Patio." : "Lo que escribas aquí solo lo verán las personas de este Patio." }), box,
+    media ? el(doc, "div", { class: "gp-pick" }, [previews, pick, clear, input]) : null, send, postStatus]));
 
   // Secretos: conversación privada entre dos personas del Patio (usa los mensajes privados de GYSTE).
   if (others.length) {
@@ -406,16 +476,20 @@ async function groupView(doc, root, { db, me, group, live, openPost, openProfile
   const wall = el(doc, "section", { class: "gp-card", "aria-label": "Lo último de tu familia" }, [el(doc, "h3", { text: "Lo último de tu familia" })]);
   root.append(wall);
   if (others.length) {
-    const posts = await db.from("posts").select("id,user_id,content,media_type,created_at").in("user_id", memberIds).order("created_at", { ascending: false }).limit(15);
+    const posts = await db.from("posts").select(media ? "id,user_id,content,media_type,media_url,media_path,audience,created_at" : "id,user_id,content,media_type,created_at").in("user_id", memberIds).order("created_at", { ascending: false }).limit(15);
     if (!live()) return;
     const list = posts.error ? [] : (posts.data || []);
     if (!list.length) wall.append(el(doc, "p", { class: "gp-muted", text: posts.error ? "No se pudo cargar ahora." : "Todavía nadie ha compartido nada. ¡Sé la primera persona!" }));
+    let view = null; if (media && !media.lite() && list.some(p => p.media_type)) { try { view = await media.view(list); } catch {} if (!live()) return; }
+    const refresh = async p => (await media.view([p]))(p);
     for (const p of list) {
+      const shown = view && p.media_type ? view(p) : [];
       const kind = String(p.media_type || "");
       const extra = kind.startsWith("image/") ? "📷 Foto" : kind.startsWith("video/") ? "🎥 Vídeo" : kind.startsWith("audio/") ? "🎙 Audio" : "";
       wall.append(el(doc, "article", { class: "gp-post" }, [
         el(doc, "div", { class: "gp-meta", text: `${nameOf(p.user_id)} · ${timeAgo(p.created_at)}${extra ? " · " + extra : ""}` }),
         p.content ? el(doc, "p", { text: String(p.content).slice(0, 400) + (String(p.content).length > 400 ? "…" : "") }) : null,
+        shown.length ? mediaBox(doc, p, shown, nameOf(p.user_id), refresh) : null,
         el(doc, "button", { type: "button", class: "gp-open", text: "Ver publicación ›", onclick: () => openPost(p.id) })]));
     }
   } else wall.append(el(doc, "p", { class: "gp-muted", text: "Aquí verás lo que comparta tu familia." }));

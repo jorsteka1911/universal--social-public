@@ -61,7 +61,7 @@ test("index.html: ruta, menú, acceso rápido, invitación y versión", () => {
   assert.match(html, /if\(tab==="patio"\)return patioView\(\);/);
   assert.match(html, /data-tab="patio"><span aria-hidden="true">🏡<\/span><span>El Patio · familia/);
   assert.match(html, /class="shortcut" data-tab="patio"/);
-  assert.match(html, /gyste-patio-v01\.mjs\?v=r183/);
+  assert.match(html, /gyste-patio-v01\.mjs\?v=r234/);
   assert.match(html, /id="gyste-patio-invite"/);
   assert.match(html, /m\?\.offerJoin\(\{db,code,active/);
   assert.match(html, /name="gyste-build" content="2026-12-[0-9]{2}-r[0-9]{3}-[a-z0-9-]+"/);
@@ -143,4 +143,19 @@ test("v5: invitación de dueña desactivada y lectura con cuenta desactivada", (
   const down = readFileSync(new URL("../supabase/propuestas/20261220_grupo_familiar.down.sql", import.meta.url), "utf8");
   assert.ok(!/revoke[^;]*family_post_ok_v1/.test(down), "el apagado NO quita el permiso de la regla de posts");
   assert.match(down, /not has_function_privilege\('authenticated', 'gyste_private\.family_post_ok_v1\(uuid, uuid\)', 'execute'\)/);
+});
+
+test("r234: fotos y vídeos solo para la familia, sin borrar nada ajeno", () => {
+  const src = readFileSync(new URL("../gyste-patio-v01.mjs", import.meta.url), "utf8");
+  assert.equal((src.match(/\{ db, me, media, group, live,/g) || []).length, 2, "la pantalla del grupo recibe media");
+  assert.match(src, /render\(\{ db, me, host, media, active,/, "al repintar se conserva media");
+  assert.ok(!/getPublicUrl|from\([^)]*\)\.delete\(/.test(src), "ni enlaces públicos ni borrado de filas");
+  const i = html.indexOf("function gystePatioMedia(uid){"), block = html.slice(i, html.indexOf("async function patioView(){", i));
+  assert.ok(i > 0);
+  assert.match(block, /uploadGysteMedia\(uid,PRIVATE_BUCKET,/, "siempre a la carpeta privada");
+  assert.ok(!/getPublicUrl|from\(BUCKET\)/.test(block));
+  assert.match(block, /path:\(id,f\)=>uid\+"\/"\+id\+"-"/, "ruta que exige la regla de lectura del servidor");
+  assert.match(block, /paths\.filter\(p=>p\.startsWith\(uid\+"\/"\)\)/, "solo puede retirar archivos propios");
+  const build = JSON.parse(readFileSync(new URL("../version.json", import.meta.url), "utf8")).build;
+  assert.ok(html.includes(`content="${build}"`), "version.json e index.html llevan la misma versión");
 });
