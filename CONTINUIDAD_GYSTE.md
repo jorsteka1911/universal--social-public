@@ -54,3 +54,6 @@ Falta probar con personas reales (solo hay pruebas automáticas o simuladas):
 5. Llamada de tres personas.
 
 Criterios: no llenar Inicio con botones o publicaciones nuevas; solo fuentes oficiales comprobadas; la red es para mayores de 18; subir el número de `version.json` y el de `index.html` a la vez en cada versión, o el cartel de actualizar no saldrá.
+
+## 24-12-2026: avisos y dirección oficial
+«No se pudo activar: Failed to fetch» aparecía al entrar por `gyste-app-gyste.vercel.app` (dirección interna de Vercel): `gyste-push-v2` y `api/turn.js` solo admiten `gyste2025.vercel.app` y `gyste-app.vercel.app`. `vercel.json` lleva ahora esa entrada a `gyste2025.vercel.app`, con redirección temporal. Las direcciones de prueba con código (`gyste-xxxx-gyste`) siguen sin poder activar avisos: es lo esperado.

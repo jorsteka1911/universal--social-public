@@ -1,0 +1,38 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "gyste-app-gyste.vercel.app"
+        }
+      ],
+      "destination": "https://gyste2025.vercel.app/",
+      "permanent": false
+    },
+    {
+      "source": "/index.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "gyste-app-gyste.vercel.app"
+        }
+      ],
+      "destination": "https://gyste2025.vercel.app/index.html",
+      "permanent": false
+    },
+    {
+      "source": "/eclipse.html",
+      "has": [
+        {
+          "type": "host",
+          "value": "gyste-app-gyste.vercel.app"
+        }
+      ],
+      "destination": "https://gyste2025.vercel.app/eclipse.html",
+      "permanent": false
+    }
+  ]
+}
