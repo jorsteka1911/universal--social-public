@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-26-r234-patio-fotos">
+<meta name="gyste-build" content="2026-12-26-r235-estafas">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1550,13 +1550,14 @@ function navButton(dest,label,symbol){return `<button data-tab="${dest}" class="
 
 function scamSignals(raw){
  const t=String(raw||"").slice(0,10000).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase(),f=[];
- if(/\b(enviame|dame|facilita|introduce|dicta|send me|give me|enter)\b.{0,60}\b(codigo|otp|pin|contrasena|password|verification code|frase semilla)\b/.test(t))f.push("Petición de claves o códigos");
+ if(/\b(enviame|envienos|envianos|envie|enviar|dame|denos|facilita|facilite|facilitenos|introduce|introduzca|dicta|dicteme|reenviame|pasame|send me|give me|enter)\b.{0,60}\b(codigo|otp|pin|contrasena|password|verification code|frase semilla)\b/.test(t))f.push("Petición de claves o códigos");
  if(/\b(premio|sorteo|herencia|prize|lottery)\b/.test(t)&&/\b(paga|pago|comision|fee|pay|deposito)\b/.test(t))f.push("Premio condicionado a un pago");
  if(/ganancias garantizadas|rentabilidad garantizada|duplica tu dinero|guaranteed returns|double your money/.test(t))f.push("Promesa de ganancias garantizadas");
- if(/\b(urgente|ahora mismo|cuenta bloqueada|urgent|immediately)\b/.test(t)&&/\b(paga|verifica|confirma|transferencia|pay|verify|bizum|codigo)\b/.test(t))f.push("Presión para pagar o verificar");
+ if(/\b(urgente|ahora mismo|cuenta (?:ha sido |esta |sera )?(?:bloqueada|suspendida)|urgent|immediately)\b/.test(t)&&/\b(paga|pague|verifica|verifique|confirma|confirme|transferencia|pay|verify|bizum|codigo)\b/.test(t))f.push("Presión para pagar o verificar");
  if(/\b(soy tu hijo|soy tu hija|soy mama|soy papa|hola mama|hola papa|nuevo numero|cambie de numero)\b/.test(t)&&/\b(dinero|transferencia|bizum|paga|prestamo|enviame)\b/.test(t))f.push("Posible suplantación de un familiar con solicitud de dinero");
  if(/\b(anydesk|teamviewer|rustdesk|acceso remoto|control remoto)\b/.test(t)&&/\b(instala|descarga|permite|comparte|codigo|banco)\b/.test(t))f.push("Solicitud de acceso remoto al dispositivo");
- const links=t.match(/https?:\/\/[^\s<>"']+/g)||[];
+ if(/\b(paquete|envio|pedido|aduanas?|correos|parcel|package)\b.{0,80}\b(retenido|retenida|detenido|pendiente|no (?:se )?(?:pudo|ha podido) (?:ser )?entrega\w*|on hold|held)\b/.test(t)&&/\b(paga|pague|pagar|abona|abone|abonar|tasas?|tarifa|gastos|fee|pay)\b|\b(?:enlace|link)\b|https?:\/\//.test(t))f.push("Aviso de paquete retenido que pide pagar o abrir un enlace");
+ const links=t.match(/https?:\/\/[^\s<>"']+|(?<![\w.@/])(?:bit\.ly|tinyurl\.com|is\.gd|cutt\.ly|rb\.gy)\/[^\s<>"']+/g)||[];
  if(links.some(link=>{const authority=link.replace(/^https?:\/\//,"").split(/[/?#]/)[0];const host=authority.replace(/:\d+$/,"").replace(/\.$/,"");return authority.includes("@")||/^(bit\.ly|tinyurl\.com|t\.co|is\.gd|cutt\.ly|rb\.gy)$/.test(host)||/(^|\.)xn--/.test(host)||/^\d+(\.\d+){3}$/.test(host);}))f.push("Enlace que merece revisión");
  return f;
 }
