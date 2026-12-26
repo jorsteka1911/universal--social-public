@@ -311,8 +311,8 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   }
   return st.wait;
  }
- async function send(c,to,kind,data={}){
-  if(!alive())throw Error("Pantalla cerrada");const st=await waitReady(to,kind!=="end");if(!alive()||!st.ready||(kind!=="end"&&call!==c))throw Error("Canal no disponible");
+ async function send(c,to,kind,data={},current=()=>true){
+  if(!alive()||!current())throw Error("Pantalla cerrada");const st=await waitReady(to,kind!=="end");if(!alive()||!st.ready||(kind!=="end"&&call!==c)||!current())throw Error("Canal no disponible");
   const res=await st.ch.send({type:"broadcast",event:"group-v2",payload:{id:c.id,from:uid,to,kind,...data,v:2,...((kind==="offer"||kind==="answer"||kind==="ice")?{sid:crypto.randomUUID()}:{})}});if(res!=="ok")throw Error("Señal no confirmada");
  }
  const tell=(c,to,kind,data)=>{void send(c,to,kind,data).catch(()=>{});};
@@ -366,7 +366,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   if(c){finishedInvites.add(c.id);if(finishedInvites.size>128)finishedInvites.delete(finishedInvites.values().next().value);}
   const complete=()=>{ending=false;ui();if(c&&!unannounced){try{host.dispatchEvent(new CustomEvent("gyste-call-end",{detail:{id:c.id,incoming:c.owner!==uid}}));}catch{}}};
   clearInterval(videoWatchTimer);videoWatchTimer=null;clearInterval(smartTimer);smartTimer=null;clearInterval(diagTimer);diagTimer=null;clearInterval(blockTimer);blockTimer=null;diagout.hidden=true;diagout.textContent="";
-  if(c){clearTimeout(c.timer);clearTimeout(c.uiTimer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.smart?.close();l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
+  if(c){clearTimeout(c.timer);clearTimeout(c.uiTimer);clearPending(c);for(const l of c.legs.values()){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);clearTimeout(l.answerRetry);l.smart?.close();l.pc.close();}c.stream?.getTracks().forEach(t=>t.stop());}
   local.srcObject=null;for(const el of players)detachRemote(el);tools?.notice("");mute.textContent="Silenciar";cam.textContent="Apagar cámara";flip.textContent="Cámara trasera";note.textContent="";say(message);ui();
   if(!peers.length){if(!ending)complete();return;}
   let timer=null;
@@ -374,7 +374,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   void Promise.race([Promise.allSettled(peers.map(other=>send(c,other,"end"))),deadline]).finally(()=>{clearTimeout(timer);complete();});
  }
  function leaveLeg(other,message){
-  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);l.smart?.close();l.pc.close();detachRemote(l.el);c.legs.delete(other);}c.allowed.delete(other);
+  const c=call;if(!c)return;const l=c.legs.get(other);if(l){clearInterval(l.retry);clearTimeout(l.reconnect);clearTimeout(l.watchdog);clearTimeout(l.answerRetry);l.smart?.close();l.pc.close();detachRemote(l.el);c.legs.delete(other);}c.allowed.delete(other);
   if(c.owner===uid&&c.roster){if(other===c.initial){finish("La llamada principal terminó.",true);return;}c.roster.remove(other);if(other===c.guest)c.guest=null;for(const p of c.allowed)if(p!==uid)tell(c,p,"left",{member:other});}
   if(other===c.owner||c.legs.size===0)finish(message,false);else {say(message);ui();}
  }
@@ -397,7 +397,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   const el=[...c.legs.values()].some(l=>l.el===remote)?extra:remote;
   const pc=new RTCPeerConnection({iceServers:currentIce()});
   const newGate=()=>createCallSignalGate({selfId:uid,peerId:other,callId:c.id,role:uid<other?"caller":"callee"});
-  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));preferSmartOpus(pc);l.smart=createSmartConnection(pc);
+  const l={pc,el,other,remoteSet:false,offered:false,descriptionSent:false,initialDescription:null,in:[],out:[],retry:null,attempts:0,remoteReady:false,localReady:false,gate:newGate(),newGate,iceRestarts:0,reconnect:null,watchdog:null,answerRetry:null,restartRound:0,peerRound:0};c.legs.set(other,l);startBlockWatch(c);c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));preferSmartOpus(pc);l.smart=createSmartConnection(pc);
   if(smartTimer===null)smartTimer=setInterval(()=>void checkSmart(c),SMART_SAMPLE_MS);
   pc.ontrack=e=>{if(call!==c||!c.legs.has(other))return;const stream=e.streams[0];if(stream){if(el.srcObject!==stream)el.srcObject=stream;}else{if(!el.srcObject)el.srcObject=new MediaStream();if(!el.srcObject.getTracks().includes(e.track))el.srcObject.addTrack(e.track);}ui();playRemote(el);};
   pc.onicecandidate=e=>{if(call!==c||!e.candidate)return;const candidate=e.candidate.toJSON();if(!l.descriptionSent){if(l.out.length<128)l.out.push(candidate);}else tell(c,other,"ice",{candidate});};
@@ -465,8 +465,9 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
   say("Reconectando…");
  }
  async function deliverDescription(c,l,payload){
-  await send(c,l.other,payload.kind,payload.data);
-  if(!alive()||call!==c||c.legs.get(l.other)!==l||payload.round!==l.restartRound)return;
+  const current=()=>alive()&&call===c&&c.legs.get(l.other)===l&&payload.round===l.restartRound;
+  await send(c,l.other,payload.kind,payload.data,current);
+  if(!current())return;
   l.descriptionSent=true;for(const candidate of l.out.splice(0))tell(c,l.other,"ice",{candidate});
  }
  async function deliverInitialDescription(c,l){
@@ -479,7 +480,25 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
  }
  async function desc(c,l,kind,extra={}){
   const payload={kind,data:{sdp:l.pc.localDescription.sdp,...extra},round:l.restartRound,inFlight:false};
-  if(payload.round!==0){await deliverDescription(c,l,payload);return;}
+  if(payload.round!==0){
+   if(kind!=="answer"){await deliverDescription(c,l,payload);return;}
+   // A server ACK does not prove the offering browser received this answer.
+   // One exact retransmission, with the same SDP/ICE round, avoids waiting
+   // for a second restart if that answer is lost. It is safe for mixed
+   // versions: a peer that already applied the answer ignores duplicates.
+   const current=()=>alive()&&call===c&&c.legs.get(l.other)===l&&l.restartRound===payload.round&&l.remoteSet;
+   try{await deliverDescription(c,l,payload);}
+   finally{
+    if(current()){
+     clearTimeout(l.answerRetry);
+     l.answerRetry=setTimeout(()=>{
+      l.answerRetry=null;
+      if(current())void deliverDescription(c,l,payload).catch(()=>{});
+     },1200);
+    }
+   }
+   return;
+  }
   // Broadcast ACK is from the server, not from the other browser. Keep the
   // original initial SDP intact and re-deliver it within the existing bounded
   // ready heartbeat. Never generate another offer or change the ICE round.
@@ -773,7 +792,7 @@ function mountGroupCalls({db,uid,peer,host,valid,createGroupRoster,externalInvit
    // it; the offering side (uid menor) is the one that sends it. Fresh
    // gate on this side too, in channel order, before the new offer.
    if(uid<other||!Number.isInteger(p.round)||p.round<=l.restartRound)return;
-   l.restartRound=p.round;clearTimeout(l.reconnect);l.reconnect=null;
+   l.restartRound=p.round;clearTimeout(l.answerRetry);l.answerRetry=null;clearTimeout(l.reconnect);l.reconnect=null;
    l.gate=l.newGate();l.remoteSet=false;l.descriptionSent=false;say("Reconectando…");
    // ERROR 001, waiting side: if the announced offer never arrives,
    // the supervision watchdog ends the wait instead of hanging.
