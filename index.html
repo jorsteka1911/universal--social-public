@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-27-r239-camara-clara">
+<meta name="gyste-build" content="2026-12-27-r241-novela-arriba">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2354,6 +2354,7 @@ app.innerHTML=`
 <h1>Gyste</h1>
 <p class="gyste-beta-open"><span class="gyste-beta-badge">BETA ABIERTA</span> Regístrate gratis. Estamos en beta: algunas funciones pueden cambiar y tus ideas nos ayudan a mejorar.</p>
 <p class="muted">Tu universo social: comparte, descubre y conecta.</p>
+<div id="gyste-novela-slot"></div>
 <details class="gyste-world-lang"><summary>🌍 English · Français · Português · العربية · 中文 · हिन्दी · Kiswahili</summary><ul>
 <li lang="en">Gyste is open to everyone, everywhere. To read it in your language, open your browser menu (⋮) and tap «Translate».</li>
 <li lang="fr">Gyste est ouvert à tous, partout. Pour le lire dans votre langue, ouvrez le menu du navigateur (⋮) et touchez «Traduire».</li>
@@ -2406,6 +2407,7 @@ document.getElementById("guest-install").onclick=e=>requestGuestInstall(e.curren
 refreshGuestInstall();
 document.getElementById("guest-copy-link").onclick=()=>copyGuestLink();
 document.getElementById("guest-look").onclick=()=>guestLookView();
+if(!GYSTE_ECLIPSE)gysteMountNovela(()=>!session);
 gysteEclipseAuth();
 const details=document.getElementById("signup-details"),loginForm=document.getElementById("login-form"),signupForm=document.getElementById("signup-form"),birth=document.getElementById("signup-birth");
 const today=new Date();birth.max=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
@@ -2736,15 +2738,17 @@ await renderTab();
 void editorialSync.then(ok=>{if(ok&&active())refreshEditorialButtons();}).catch(()=>{});
 }
 
+// r241 · La plantinovela y los vídeos de JORSTEKA, arriba en la entrada, en Inicio y en «Mirar sin cuenta». Si falla, no se ve nada raro.
+function gysteMountNovela(active){const host=document.getElementById("gyste-novela-slot");if(host)void import("/gyste-novela-v01.mjs?v=r241").then(m=>{if(active()&&host.isConnected)return m.mountNovela(host,{db,active});}).catch(()=>{});}
 // r212 · Mirar sin cuenta: solo lectura de lo público; al pulsar «Crear mi cuenta» vuelve al formulario de registro.
 async function guestLookView(){
  if(session)return;
  app.innerHTML='<p class="panel muted" role="status" style="max-width:760px;margin:12px auto">Abriendo GYSTE sin cuenta…</p>';
  let g,grid,lib,cortos,news,pages;
- try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r219"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r221").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
+ try{[g,grid,lib,cortos,news,pages]=await Promise.all([import("/gyste-invitado-v01.mjs?v=r241"),import("/gyste-descubrir-v01.mjs?v=r212"),import("/gyste-biblioteca-v01.mjs?v=r214").catch(()=>null),import("/gyste-cortos-v01.mjs?v=r152").catch(()=>null),import("/gyste-noticias-v01.mjs?v=r219").catch(()=>null),import("/gyste-paginas-v01.mjs?v=r221").catch(()=>null)]);}catch{if(!session)authViewWithError("No se pudo abrir la vista sin cuenta. Comprueba tu conexión.");return;}
  if(session)return;
  window.scrollTo(0,0);
- await g.mountGuest(app,{db,grid,library:lib,shorts:cortos,news,pages,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
+ await g.mountGuest(app,{db,novela:host=>import("/gyste-novela-v01.mjs?v=r241").then(m=>m.mountNovela(host,{db,active:()=>!session})),grid,library:lib,shorts:cortos,news,pages,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
 }
 function authViewWithError(message){notice=message;noticeError=true;authView();}
 
@@ -5030,6 +5034,7 @@ const composerHTML=postComposerHTML(contentFirst,selectOptions);
 const extraHTML=`${shortcutsHTML()}${!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?projectAppsPreview():""}${!sharedPostId&&!selectedSpaceId?`<section class="panel"><h2>✨ Descubre tu talento</h2><p>Aprende, crea y comparte algo que te haga sentir orgulloso.</p><button class="primary full" data-tab="challenges">Explorar retos creativos</button><button class="secondary full" data-tab="learn">Mi academia y aprendizaje</button></section>`:""}<section class="panel"><button class="secondary full" data-tab="help">❔ ¿Cómo usar Gyste?</button><button class="secondary full" data-tab="feedback">💡 Ayúdanos a mejorar Gyste</button><button class="secondary full" data-tab="stories">⏳ Ver y crear historias de 24 horas</button></section>`;
 shell(`
 ${!sharedPostId&&!activeSpace?filtersHTML():""}
+${contentFirst&&page===0&&homeFilter==="all"?'<div id="gyste-novela-slot"></div>':""}
 ${contentFirst?`<section class="panel home-launch" aria-label="Crear y descubrir"><div class="home-launch-top"><button class="face" style="border:0" data-tab="profile" aria-label="Mi perfil">${avatarContent(me)}</button><button class="home-prompt" type="button" id="quick-compose" aria-controls="composer" aria-expanded="false">¿Qué quieres compartir hoy?</button></div><div class="home-action-row"><button type="button" id="quick-media">${gysteIcon("photos")}Fotos</button><button type="button" data-tab="videos">${gysteIcon("videos")}Vídeos</button><button type="button" data-tab="reels">${gysteIcon("reels")}Reels</button><button type="button" id="quick-studio">${gysteIcon("studio")}Estudio</button></div><button type="button" id="quick-reel-editor" class="gyste-reel-cta">🎬 <b>Crear reel</b><span>Foto o texto → vídeo con subtítulos</span></button><button type="button" id="gyste-saver-quick" class="gyste-saver-pill" aria-haspopup="dialog">📶 Ahorro de datos: <b>${esc(gysteSaverName())}</b></button></section>`:""}${contentFirst&&page===0&&!sharedPostId?'<div id="gyste-ausente-slot"></div>':""}
 ${contentFirst&&page===0&&homeFilter==="all"?'<div id="gyste-avisos-slot"></div>':""}
 ${contentFirst?homeCircleHTML():""}
@@ -5047,6 +5052,7 @@ ${contentFirst?homeFollowedPagesHTML():""}
 ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclosure" id="gyste-example-disclosure"><summary>Ver ejemplos de GYSTE</summary><p class="muted">Personajes ficticios, separados de la actividad de miembros.</p><div id="gyste-inline-seed-slot"></div></details>':""}
 ${!contentFirst&&!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="reels">▶ Reels de la comunidad</button><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
+ gysteMountNovela(valid);
  gysteMountPages(document.getElementById("gyste-paginas-slot"));
  void gysteMountPushCard(document.getElementById("gyste-avisos-slot"),me?.id);
  {const news=document.getElementById("gyste-noticias-slot");if(news)void import("/gyste-noticias-v01.mjs?v=r219").then(m=>{if(valid()&&news.isConnected)m.mount(news);}).catch(()=>{});}
