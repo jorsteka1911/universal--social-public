@@ -30,7 +30,7 @@ with sync_playwright() as p:
   return r.fulfill(body='',content_type='application/javascript')
  page.route('**/*',route);page.goto('https://retos-fixture.test/')
  page.locator('#home-discover-folder > summary').click() # r167: retos live in the «Descubre más» folder (state kept on reload)
- card=page.locator('#gyste-retos-slot .gyste-retos');card.wait_for(timeout=10000)
+ card=page.locator('#gyste-retos-slot .gyste-retos');page.evaluate("document.getElementById('gyste-retos-slot').scrollIntoView()");card.wait_for(timeout=10000)
  assert page.evaluate('!!(document.querySelector("#gyste-shorts-slot").compareDocumentPosition(document.querySelector("#gyste-retos-slot"))&Node.DOCUMENT_POSITION_FOLLOWING)')
  assert card.locator('.gyste-reto-option').count()==3 and 'solo en este teléfono' in card.inner_text()
  if shots:card.scroll_into_view_if_needed();page.screenshot(path=f"{shots}/retos-elegir.png")
@@ -42,17 +42,17 @@ with sync_playwright() as p:
  saved=json.loads(page.evaluate(f'localStorage.getItem("{KEY}")'));assert saved['active']=='primeros-pasos' and len(saved['runs']['primeros-pasos']['done'])==1
  if shots:page.screenshot(path=f"{shots}/retos-dia1.png")
  # Break it: reload and try to mark the same day again.
- page.reload();card.wait_for(timeout=10000)
+ page.reload();page.locator('#gyste-retos-slot').wait_for(state='attached',timeout=10000);page.evaluate("document.getElementById('gyste-retos-slot').scrollIntoView()");card.wait_for(timeout=10000)
  assert card.locator('.gyste-reto-done').is_disabled()
  page.evaluate('document.querySelector(".gyste-reto-done").disabled=false;document.querySelector(".gyste-reto-done").click()')
  assert len(json.loads(page.evaluate(f'localStorage.getItem("{KEY}")'))['runs']['primeros-pasos']['done'])==1,"never two marks in one day"
  # Break it: corrupted storage shows the choices again without errors.
- page.evaluate(f'localStorage.setItem("{KEY}","{{{{roto")');page.reload();card.wait_for(timeout=10000)
+ page.evaluate(f'localStorage.setItem("{KEY}","{{{{roto")');page.reload();page.locator('#gyste-retos-slot').wait_for(state='attached',timeout=10000);page.evaluate("document.getElementById('gyste-retos-slot').scrollIntoView()");card.wait_for(timeout=10000)
  assert card.locator('.gyste-reto-option').count()==3
  # Six days done up to yesterday: streak shows, day 7 gives the medal.
  today=date.today();days=[(today-timedelta(days=i)).isoformat() for i in range(6,0,-1)]
  page.evaluate(f'localStorage.setItem("{KEY}",{json.dumps(json.dumps({"active":"core-equilibrio","runs":{"core-equilibrio":{"done":days},"primeros-pasos":{"done":[days[0]]}}}))})')
- page.reload();card.wait_for(timeout=10000)
+ page.reload();page.locator('#gyste-retos-slot').wait_for(state='attached',timeout=10000);page.evaluate("document.getElementById('gyste-retos-slot').scrollIntoView()");card.wait_for(timeout=10000)
  assert 'Racha: 6 días seguidos' in card.inner_text() and 'Hoy toca el día 7 de 7' in card.inner_text()
  assert card.locator('.gyste-reto-dots li.is-done').count()==6
  card.locator('.gyste-reto-done').click()
