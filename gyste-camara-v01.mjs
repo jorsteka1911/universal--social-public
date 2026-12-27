@@ -113,8 +113,9 @@ export function nombreArchivo(ext, now = new Date()) { const p = n => String(n).
 export function mensajeCamara(err) {
   const n = err?.name || "";
   if (n === "NotAllowedError" || n === "SecurityError") return "GYSTE no tiene permiso para usar la cámara. Actívalo en los ajustes del navegador (candado de la barra de dirección → Permisos → Cámara) y toca «Probar otra vez».";
+  if (n === "SinRespuesta") return "El teléfono no ha contestado. Mira si hay una ventana preguntando por el permiso de la cámara, toca «Permitir» y luego «Probar otra vez».";
   if (n === "NotFoundError" || n === "OverconstrainedError") return "No encontramos una cámara en este dispositivo.";
-  if (n === "NotReadableError") return "Otra aplicación está usando la cámara. Ciérrala y toca «Probar otra vez».";
+  if (n === "NotReadableError" || n === "AbortError" || n === "SinImagen") return "El teléfono no nos da la imagen de la cámara. A veces es porque otra aplicación la está usando: una videollamada o la grabadora de pantalla con la bolita de tu cara. Ciérrala y toca «Probar otra vez».";
   return "No se pudo encender la cámara. Toca «Probar otra vez».";
 }
 
@@ -123,22 +124,22 @@ function el(doc, tag, props = {}, kids = []) {
   for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === "text") n.textContent = v; else if (k === "class") n.className = v; else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? "" : v); }
   for (const c of [].concat(kids)) if (c != null) n.append(c); return n;
 }
-const CSS = `.gyste-cam{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;overflow:hidden}.gyste-cam[open]{display:flex;flex-direction:column}.gyste-cam-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}.gyste-cam canvas,.gyste-cam-prev img,.gyste-cam-prev video{display:block;width:100%;height:100%;object-fit:contain;touch-action:manipulation}.gyste-cam-top{position:absolute;inset:8px 8px auto;display:flex;justify-content:space-between;gap:8px;z-index:2}.gyste-cam button{font:inherit;color:#fff;cursor:pointer}.gyste-cam-top button{width:48px;height:48px;border-radius:50%;border:0;background:rgba(0,0,0,.5);font-size:21px;padding:0}.gyste-cam-msg{position:absolute;left:12px;right:12px;bottom:10px;margin:0;text-align:center;font-size:15px;line-height:1.35;text-shadow:0 1px 4px #000;pointer-events:none;z-index:2}.gyste-cam-err{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:17px;line-height:1.45;background:#101619;z-index:1}.gyste-cam-err[hidden],.gyste-cam-prev[hidden],.gyste-cam-bar[hidden],.gyste-cam-shelf[hidden]{display:none}.gyste-cam-shelf{display:flex;gap:8px;overflow-x:auto;padding:10px 10px 4px;scrollbar-width:none}.gyste-cam-shelf::-webkit-scrollbar{display:none}.gyste-cam-f{flex:none;width:76px;min-height:74px;border:2px solid transparent;border-radius:14px;background:#1d262b;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px!important;line-height:1.15}.gyste-cam-f span:first-child{font-size:27px;line-height:1.1}.gyste-cam-f[aria-pressed=true]{border-color:#36c7b2;background:#12403a}.gyste-cam-bar{display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 12px calc(12px + env(safe-area-inset-bottom))}.gyste-cam-bar button{min-height:52px;border-radius:26px;border:0;padding:0 20px;font-weight:800;background:#1d262b}.gyste-cam-bar .p{background:#36c7b2;color:#06231f}.gyste-cam-bar .rec{background:#d8343f}.gyste-cam-prev{position:absolute;inset:0;background:#000;z-index:3}.gyste-cam-bar.fin{flex-wrap:wrap;gap:8px}.gyste-cam-bar.fin button{flex:1;min-width:128px}.gyste-cam button:focus-visible{outline:3px solid #ffcf91;outline-offset:2px}`;
+const CSS = `.gyste-cam-src{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}.gyste-cam-src.espejo{transform:scaleX(-1)}.gyste-cam canvas{position:relative}.gyste-cam canvas.espera{opacity:0}.gyste-cam{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff;overflow:hidden}.gyste-cam[open]{display:flex;flex-direction:column}.gyste-cam-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}.gyste-cam canvas,.gyste-cam-prev img,.gyste-cam-prev video{display:block;width:100%;height:100%;object-fit:contain;touch-action:manipulation}.gyste-cam-top{position:absolute;inset:8px 8px auto;display:flex;justify-content:space-between;gap:8px;z-index:2}.gyste-cam button{font:inherit;color:#fff;cursor:pointer}.gyste-cam-top button{width:48px;height:48px;border-radius:50%;border:0;background:rgba(0,0,0,.5);font-size:21px;padding:0}.gyste-cam-msg{position:absolute;left:12px;right:12px;bottom:10px;margin:0;text-align:center;font-size:15px;line-height:1.35;text-shadow:0 1px 4px #000;pointer-events:none;z-index:2}.gyste-cam-err{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:17px;line-height:1.45;background:#101619;z-index:1}.gyste-cam-err[hidden],.gyste-cam-prev[hidden],.gyste-cam-bar[hidden],.gyste-cam-shelf[hidden]{display:none}.gyste-cam-shelf{display:flex;gap:8px;overflow-x:auto;padding:10px 10px 4px;scrollbar-width:none}.gyste-cam-shelf::-webkit-scrollbar{display:none}.gyste-cam-f{flex:none;width:76px;min-height:74px;border:2px solid transparent;border-radius:14px;background:#1d262b;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px!important;line-height:1.15}.gyste-cam-f span:first-child{font-size:27px;line-height:1.1}.gyste-cam-f[aria-pressed=true]{border-color:#36c7b2;background:#12403a}.gyste-cam-bar{display:flex;align-items:center;justify-content:center;gap:16px;padding:8px 12px calc(12px + env(safe-area-inset-bottom))}.gyste-cam-bar button{min-height:52px;border-radius:26px;border:0;padding:0 20px;font-weight:800;background:#1d262b}.gyste-cam-bar .p{background:#36c7b2;color:#06231f}.gyste-cam-bar .rec{background:#d8343f}.gyste-cam-prev{position:absolute;inset:0;background:#000;z-index:3}.gyste-cam-bar.fin{flex-wrap:wrap;gap:8px}.gyste-cam-bar.fin button{flex:1;min-width:128px}.gyste-cam button:focus-visible{outline:3px solid #ffcf91;outline-offset:2px}`;
 
 // Abre la cámara. onPublish(file) recibe la foto o el vídeo para el creador de publicaciones.
-export function openCamara(doc, { onPublish, loadCara = () => import("./gyste-caretas-cara-v01.mjs?v=r238"), loadCaretas = () => import("./gyste-caretas-v01.mjs?v=r195"), nav = globalThis.navigator, inicio = "perrito" } = {}) {
+export function openCamara(doc, { onPublish, onFoto, esperaImagen = 5000, esperaPermiso = 20000, loadCara = () => import("./gyste-caretas-cara-v01.mjs?v=r239"), loadCaretas = () => import("./gyste-caretas-v01.mjs?v=r239"), nav = globalThis.navigator, inicio = "perrito" } = {}) {
   doc.getElementById("gyste-camara")?.remove();
   if (!doc.getElementById("gyste-camara-css")) doc.head.append(el(doc, "style", { id: "gyste-camara-css", text: CSS }));
   let stream = null, facing = "user", raf = 0, closed = false, serial = 0, rec = null, mic = null, timer = 0, blob = null, blobUrl = "", actual = filtro(inicio), cara = null, caretas = null, det = null, cargando = false, caras = [], ultimaDet = 0, ultimaCara = 0, juego = null, imgs = new Map(), previo = null, busy = false, encendiendo = false;
-  const video = doc.createElement("video"); video.muted = true; video.playsInline = true; video.setAttribute("playsinline", "");
+  const video = doc.createElement("video"); video.muted = true; video.playsInline = true; video.setAttribute("playsinline", ""); video.setAttribute("muted", ""); video.autoplay = true; video.setAttribute("aria-hidden", "true"); video.className = "gyste-cam-src";
   const canvas = el(doc, "canvas", { width: OUT_W, height: OUT_H, "aria-label": "Tu cámara con el filtro elegido" }), ctx = canvas.getContext("2d");
   const small = doc.createElement("canvas"); small.width = 216; small.height = 384; const sctx = small.getContext("2d", { willReadFrequently: true });
   const conColor = "filter" in ctx;
   const msg = el(doc, "p", { class: "gyste-cam-msg", role: "status" }), errT = el(doc, "p", { text: "" }), retry = el(doc, "button", { type: "button", class: "p", text: "Probar otra vez", onclick: () => encender() });
-  const errBox = el(doc, "div", { class: "gyste-cam-err", hidden: true }, [errT, el(doc, "div", { class: "gyste-cam-bar" }, retry)]);
+  const errBox = el(doc, "div", { class: "gyste-cam-err", hidden: true }, [errT, el(doc, "div", { class: "gyste-cam-bar fin" }, [retry, el(doc, "button", { type: "button", text: "Usar la otra cámara", onclick: () => { facing = facing === "user" ? "environment" : "user"; encender(); } }), onFoto ? el(doc, "button", { type: "button", text: "Poner caretas a una foto", onclick: () => { close(); onFoto(); } }) : null])]);
   const prev = el(doc, "div", { class: "gyste-cam-prev", hidden: true });
   const cerrar = el(doc, "button", { type: "button", "aria-label": "Cerrar la cámara", text: "✕", onclick: () => close() }), girar = el(doc, "button", { type: "button", "aria-label": "Cambiar entre cámara delantera y trasera", text: "🔄", onclick: () => { if (rec || encendiendo) return; facing = facing === "user" ? "environment" : "user"; encender(); } });
-  const stage = el(doc, "div", { class: "gyste-cam-stage" }, [canvas, msg, errBox, el(doc, "div", { class: "gyste-cam-top" }, [cerrar, girar]), prev]);
+  const stage = el(doc, "div", { class: "gyste-cam-stage" }, [video, canvas, msg, errBox, el(doc, "div", { class: "gyste-cam-top" }, [cerrar, girar]), prev]);
   const shelf = el(doc, "div", { class: "gyste-cam-shelf", role: "group", "aria-label": "Filtros" }, FILTROS.filter(f => conColor || !(f.color && !f.piezas.length)).map(f => el(doc, "button", { type: "button", class: "gyste-cam-f", "data-filtro": f.key, "aria-pressed": "false", onclick: () => elegir(f.key) }, [el(doc, "span", { "aria-hidden": "true", text: f.icon }), el(doc, "span", { text: f.name })])));
   const foto = el(doc, "button", { type: "button", class: "p", id: "gyste-cam-foto", text: "📷 Foto", onclick: () => hacerFoto() }), graba = el(doc, "button", { type: "button", id: "gyste-cam-graba", text: "🎥 Grabar", onclick: () => rec ? parar() : grabar() });
   const puedeGrabar = typeof MediaRecorder !== "undefined" && typeof canvas.captureStream === "function"; graba.hidden = !puedeGrabar;
@@ -158,8 +159,8 @@ export function openCamara(doc, { onPublish, loadCara = () => import("./gyste-ca
   }
   const necesitaCara = f => f.piezas.length > 0 || f.juego === "eliges";
   async function prepararCara() {
-    if (det || cargando) return; cargando = true; decir("Preparando los filtros… (la primera vez descarga unos 4 MB)");
-    try { [caretas, cara] = await Promise.all([caretas || loadCaretas(), cara || loadCara()]); const d = await cara.loadLiveDetector(); if (closed) return; det = d; decir(pista()); }
+    if (det || cargando) return; cargando = true; if (!encendiendo && errBox.hidden) decir("Preparando los filtros… (la primera vez descarga unos 4 MB)");
+    try { [caretas, cara] = await Promise.all([caretas || loadCaretas(), cara || loadCara()]); const d = await cara.loadLiveDetector(); if (closed) return; det = d; if (!encendiendo && errBox.hidden) decir(pista()); }
     catch { if (!closed) decir("No se pudieron cargar los filtros de cara. Revisa tu conexión y vuelve a tocar el filtro."); }
     finally { cargando = false; }
   }
@@ -167,20 +168,33 @@ export function openCamara(doc, { onPublish, loadCara = () => import("./gyste-ca
   function decir(t) { if (msg.textContent !== t) msg.textContent = t; }
   function elegir(key) {
     actual = filtro(key); for (const b of shelf.children) b.setAttribute("aria-pressed", String(b.dataset.filtro === actual.key));
-    juego = actual.juego === "ruleta" ? crearRuleta(actual.tema) : actual.juego === "eliges" ? crearEliges() : null; decir(pista());
+    juego = actual.juego === "ruleta" ? crearRuleta(actual.tema) : actual.juego === "eliges" ? crearEliges() : null; if (!encendiendo) decir(pista());
     if (necesitaCara(actual)) prepararCara();
   }
   async function encender() {
-    const my = ++serial; encendiendo = true; errBox.hidden = true; soltar(); decir("Encendiendo la cámara…");
+    const my = ++serial; encendiendo = true; errBox.hidden = true; soltar(); canvas.classList.add("espera"); video.classList.toggle("espejo", facing === "user"); decir("Encendiendo la cámara… Si el teléfono te pregunta, toca «Permitir».");
     try {
       if (!nav?.mediaDevices?.getUserMedia) throw Object.assign(new Error("sin cámara"), { name: "NotFoundError" });
-      const s = await nav.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } });
-      if (closed || my !== serial) { s.getTracks().forEach(t => t.stop()); return; }
-      stream = s; video.srcObject = s; caras = []; await video.play().catch(() => {}); decir(cargando ? "Preparando los filtros… (la primera vez descarga unos 4 MB)" : pista());
+      // De más a menos exigente; se da por buena solo la cámara que de verdad entrega imagen.
+      const modos = [{ facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } }, { facingMode: facing }, true]; let fallo = null, lista = false;
+      for (const modo of modos) {
+        let s = null; try { s = await pedir({ audio: false, video: modo }); } catch (x) { fallo = x; if (x?.name === "NotAllowedError" || x?.name === "SecurityError" || x?.name === "SinRespuesta") break; continue; }
+        if (closed || my !== serial) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s; video.srcObject = s; caras = []; video.play().catch(() => {});
+        if (await hayImagen(my)) { lista = true; break; } if (closed || my !== serial) return; fallo = Object.assign(new Error("sin imagen"), { name: "SinImagen" }); soltar();
+      }
+      if (!lista) throw fallo;
+      encendiendo = false; decir(cargando ? "Preparando los filtros… (la primera vez descarga unos 4 MB)" : pista()); vigilar(stream, my);
       cancelAnimationFrame(raf); raf = requestAnimationFrame(pintar);
-    } catch (x) { if (!closed && my === serial) { errT.textContent = mensajeCamara(x); errBox.hidden = false; decir(""); } }
+    } catch (x) { if (!closed && my === serial) { errT.textContent = mensajeCamara(x) + ` (Código: ${x?.name || "?"}-${video.readyState}-${video.videoWidth})`; errBox.hidden = false; decir(""); } }
     finally { if (my === serial) encendiendo = false; }
   }
+  // Algunos teléfonos no contestan a la petición: a los 20 s se avisa (y si contesta tarde, se apaga).
+  function pedir(c) { return new Promise((ok, mal) => { let tarde = false; const t = setTimeout(() => { tarde = true; mal(Object.assign(new Error("sin respuesta"), { name: "SinRespuesta" })); }, esperaPermiso); nav.mediaDevices.getUserMedia(c).then(s => { clearTimeout(t); if (tarde) s.getTracks().forEach(k => k.stop()); else ok(s); }, x => { clearTimeout(t); mal(x); }); }); }
+  // Espera a que llegue el primer fotograma de verdad.
+  async function hayImagen(my) { const fin = reloj() + esperaImagen; while (reloj() < fin) { if (closed || my !== serial) return false; if (video.videoWidth > 0 && video.readyState >= 2 && !stream?.getVideoTracks()[0]?.muted) return true; await new Promise(ok => setTimeout(ok, 80)); } return false; }
+  // Si a mitad otra aplicación se queda con la cámara, se dice en vez de dejar la imagen parada.
+  function vigilar(s, my) { const t = s.getVideoTracks()[0]; if (!t) return; const cae = () => { if (closed || my !== serial || stream !== s || doc.visibilityState === "hidden") return; parar(); soltar(); if (blob) return; errT.textContent = mensajeCamara({ name: "SinImagen" }); errBox.hidden = false; decir(""); }; t.onended = cae; t.onmute = () => setTimeout(() => { if (t.muted) cae(); }, 2500); }
   function soltar() { cancelAnimationFrame(raf); raf = 0; stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null; }
   function detectar(now) {
     if (!det || !necesitaCara(actual) || now - ultimaDet < 60) return; ultimaDet = now;
@@ -217,7 +231,7 @@ export function openCamara(doc, { onPublish, loadCara = () => import("./gyste-ca
     if (actual.color && conColor) { ctx.save(); ctx.filter = COLORES[actual.color]; if (facing === "user") { ctx.translate(OUT_W, 0); ctx.scale(-1, 1); } ctx.drawImage(video, c.sx, c.sy, c.sw, c.sh, 0, 0, OUT_W, OUT_H); ctx.restore(); }
     if (cara && actual.piezas.length) for (const f of caras) { const g = cara.geometry(f); for (const key of actual.piezas) { const o = imagen(key), p = DIBUJOS[key] ? colocar(key, f, g) : cara.autoPlace(key, f); if (!o || !p || !o.i.complete || !o.i.naturalWidth) continue; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.drawImage(o.i, -p.w / 2, -p.w * o.aspect / 2, p.w, p.w * o.aspect); ctx.restore(); } }
     if (actual.flota) flotar(actual.flota, now); if (juego) pintarJuego(now);
-    ctx.save(); ctx.globalAlpha = 0.8; ctx.font = "800 22px system-ui,sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = W; ctx.shadowColor = "#000"; ctx.shadowBlur = 5; ctx.fillText("GYSTE", OUT_W - 18, OUT_H - 20); ctx.restore();
+    ctx.save(); ctx.globalAlpha = 0.8; ctx.font = "800 22px system-ui,sans-serif"; ctx.textAlign = "right"; ctx.fillStyle = W; ctx.shadowColor = "#000"; ctx.shadowBlur = 5; ctx.fillText("GYSTE", OUT_W - 18, OUT_H - 20); ctx.restore(); if (canvas.classList.contains("espera")) canvas.classList.remove("espera");
   }
   canvas.addEventListener("click", ev => { if (!juego) return; if (juego.girar) juego.girar(reloj()); else { const r = canvas.getBoundingClientRect(); juego.leer(reloj()).fin ? (juego = crearEliges()) : juego.tocar(ev.clientX - r.left < r.width / 2 ? -1 : 1, reloj()); } });
   function hacerFoto() { if (!stream || rec || busy) return; busy = true; canvas.toBlob(b => { busy = false; if (b && !closed) mostrar(b, "jpg"); }, "image/jpeg", 0.9); }

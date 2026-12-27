@@ -59,5 +59,5 @@ test("el detector vive en GYSTE (no en servidores de terceros) y solo se carga s
   await F.loadDetector("/x", fake); assert.equal(calls, 1, "una sola descarga por página");
   const car = readFileSync(new URL("../gyste-caretas-v01.mjs", import.meta.url), "utf8");
   assert.match(car, /descarga de unos " \+ 4 \+ " MB, una sola vez/);
-  assert.match(html, /import\("\/gyste-caretas-v01\.mjs\?v=r195"\)/);
+  assert.match(html, /import\("\/gyste-caretas-v01\.mjs\?v=r\d+"\)/);
 });

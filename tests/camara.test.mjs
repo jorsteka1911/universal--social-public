@@ -27,5 +27,5 @@ test("elegir inclinando la cabeza: hay que mantener y volver al centro", () => {
 test("avisos y nombres", () => { assert.match(nombreArchivo("mp4", new Date(2026, 11, 27, 3, 4, 5)), /^gyste-camara-20261227-030405\.mp4$/); assert.match(mensajeCamara({ name: "NotAllowedError" }), /permiso/); assert.match(mensajeCamara({ name: "NotFoundError" }), /No encontramos/); });
 test("la cámara está conectada en el menú y en el creador, y no envía nada por su cuenta", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8"), mod = readFileSync(new URL("../gyste-camara-v01.mjs", import.meta.url), "utf8");
-  assert.ok((html.match(/data-gyste-camara/g) || []).length >= 4); assert.match(html, /gyste-camara-v01\.mjs\?v=r238/); assert.doesNotMatch(mod, /\bfetch\(|XMLHttpRequest|localStorage|supabase/i);
+  assert.ok((html.match(/data-gyste-camara/g) || []).length >= 4); assert.match(html, /gyste-camara-v01\.mjs\?v=r\d+/); assert.doesNotMatch(mod, /\bfetch\(|XMLHttpRequest|localStorage|supabase/i);
 });
