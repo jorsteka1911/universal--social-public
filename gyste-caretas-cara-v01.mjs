@@ -20,6 +20,20 @@ export function loadDetector(base = BASE, importer = u => import(u)) {
   return pending;
 }
 
+// r238: el mismo detector, en modo vídeo, para la Cámara con filtros. Instancia aparte: las fotos siguen igual.
+let livePending = null;
+export function loadLiveDetector(base = BASE, importer = u => import(u)) {
+  if (livePending) return livePending;
+  livePending = (async () => {
+    const v = await importer(base + "/vision_bundle.mjs");
+    return v.FaceDetector.createFromOptions(
+      { wasmLoaderPath: base + "/vision_wasm_internal.js", wasmBinaryPath: base + "/vision_wasm_internal.wasm" },
+      { baseOptions: { modelAssetPath: base + "/blaze_face_short_range.tflite", delegate: "CPU" }, runningMode: "VIDEO", minDetectionConfidence: 0.5 });
+  })();
+  livePending.catch(() => { livePending = null; });
+  return livePending;
+}
+
 // Convierte el resultado de MediaPipe en caras simples, en píxeles de la imagen. Máximo 6, de la más grande a la menor.
 export function toFaces(result, w, h) {
   const out = [];
