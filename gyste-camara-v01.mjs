@@ -41,8 +41,22 @@ export const FILTROS = [
   e("calido", "Cálido", "🌅", [], { color: "calido" }),
   e("cine", "Cine", "🎬", [], { color: "cine" }),
   e("bn", "Blanco y negro", "🖤", [], { color: "bn" }),
+  e("vivo", "Vivo", "🎨", [], { color: "vivo" }),
+  e("suave", "Suave", "☁️", [], { color: "suave" }),
+  e("amanecer", "Amanecer", "🌅", [], { color: "amanecer" }),
+  e("mar", "Mar", "🌊", [], { color: "mar" }),
+  e("rosa", "Rosa", "🌷", [], { color: "rosa" }),
+  e("vintage", "Vintage", "📷", [], { color: "vintage" }),
+  e("noche", "Poca luz", "🌙", [], { color: "noche" }),
+  e("neon", "Neón", "💜", [], { color: "neon" }),
 ];
 export const COLORES = {
+  amanecer: "brightness(1.09) sepia(.17) saturate(1.18)",
+  mar: "hue-rotate(8deg) saturate(1.24) contrast(1.07)",
+  rosa: "sepia(.14) hue-rotate(320deg) saturate(1.14) brightness(1.07)",
+  vintage: "sepia(.48) contrast(.93) saturate(.78)",
+  noche: "brightness(1.30) contrast(.91) saturate(.95)",
+  neon: "saturate(1.48) hue-rotate(345deg) contrast(1.14)",
   luz: "brightness(1.18) contrast(1.03)", calido: "sepia(.28) saturate(1.3) brightness(1.05)", vivo: "saturate(1.6) contrast(1.08)",
   suave: "contrast(.88) brightness(1.12) saturate(.95)", cine: "contrast(1.18) saturate(.82) sepia(.12)", bn: "grayscale(1) contrast(1.12)",
 };
