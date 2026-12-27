@@ -9,6 +9,7 @@ export const STYLE=`.gyste-pasar{position:fixed;inset:0;z-index:9000;background:
 .gyste-pasar button{margin:0;color:#fff}
 .gyste-pasar-arriba{position:absolute;top:0;left:0;right:0;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 18px;background:linear-gradient(#000a,transparent);pointer-events:none}
 .gyste-pasar-arriba button{pointer-events:auto;min-width:48px;min-height:48px;border-radius:24px;border:0;background:#0008;font-size:17px;padding:0 14px}
+.gyste-pasar-arriba button:first-child{margin-right:auto}
 .gyste-pasar-lado{position:absolute;right:8px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:2;display:flex;flex-direction:column;gap:10px}
 .gyste-pasar-lado button{width:52px;min-height:52px;border-radius:26px;border:0;background:#0008;font-size:23px;line-height:1;padding:6px 0;display:grid;place-items:center}
 .gyste-pasar-lado small{font-size:11px;margin-top:3px}
@@ -30,13 +31,13 @@ export const nearest=(top,height,count)=>Math.max(0,Math.min(count-1,Math.round(
 const el=(d,t,c,x)=>{const e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
 const btn=(d,c,x,label)=>{const b=el(d,"button",c,x);b.type="button";if(label)b.setAttribute("aria-label",label);return b;};
 // items: [{key,text,author,url?,poster?}] · getUrl(i): Promise<url> · act: acciones que ya existen en GYSTE.
-export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()=>false,alive=()=>true,liked=()=>false,likes=()=>null,saved=()=>false,onLike,onSave,onShare,onComments,onChange=()=>{},onClose=()=>{},onMore}={}){
+export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()=>false,alive=()=>true,liked=()=>false,likes=()=>null,saved=()=>false,onLike,onSave,onShare,onComments,onChange=()=>{},onClose=()=>{},onMenu,onMore}={}){
  if(!items?.length)return null;
  d.getElementById("gyste-pasar")?.gysteClose?.();
  if(!d.getElementById("gyste-pasar-style")){const s=el(d,"style",null,STYLE);s.id="gyste-pasar-style";d.head.append(s);}
  const w=d.defaultView,back=d.activeElement;let index=-1,sound=true,closed=false,timer=0,watcher=null,serial=0,errorAt=-1;
  const root=el(d,"div","gyste-pasar");root.id="gyste-pasar";root.setAttribute("role","dialog");root.setAttribute("aria-modal","true");root.setAttribute("aria-label","Reels a pantalla completa");
- const top=el(d,"div","gyste-pasar-arriba"),mute=btn(d,"","🔊","Quitar el sonido"),x=btn(d,"","✕","Cerrar los Reels");top.append(mute,x);
+ const top=el(d,"div","gyste-pasar-arriba"),mute=btn(d,"","🔊","Quitar el sonido"),x=btn(d,"","✕","Cerrar los Reels");top.append(mute);if(onMenu){const m=btn(d,"","☰","Publicar, mis Reels y más opciones");m.dataset.pasar="menu";m.onclick=()=>{const i=Math.max(0,Math.min(index,slides.length-1));close(false);onMenu(i);};top.append(m);}top.append(x);
  const list=el(d,"div","gyste-pasar-lista");list.tabIndex=0;list.setAttribute("aria-label","Desliza hacia arriba para ver el siguiente Reel");
  const slides=items.map((it,i)=>{
   const s=el(d,"section","gyste-pasar-uno");s.setAttribute("aria-label",`Reel ${i+1} de ${items.length}`);
