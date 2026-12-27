@@ -29,8 +29,8 @@ test('local hide preferences persist and removed mounts are never painted',()=>{
 test('editorial and starter lessons are real static copy, outside demo identities',async()=>{
  const {editorialEntries,starterCourses}=await import('../gyste-contenido-inicial-v01.mjs');
  assert.equal(editorialEntries.length,4);
- assert.equal(starterCourses.length,4);
- assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),8);
+ assert.equal(starterCourses.length,5);
+ assert.equal(starterCourses.reduce((s,c)=>s+c.lessons.length,0),9);
  assert.ok(starterCourses.every(c=>c.lessons.every(l=>l.materials&&l.steps.length===3&&l.check)));
  assert.ok(editorialEntries.every(x=>!Object.hasOwn(x,'user_id')));
 });
@@ -98,7 +98,7 @@ test('Memoria del Mundo identifies the archival image separately from generated 
 test('all eight workshop lessons have unique small local MP4s, and both drawing lessons have diagrams',async()=>{
  const {starterCourses,workshopVideoPath}=await import('../gyste-contenido-inicial-v01.mjs');
  const {readFile}=await import('node:fs/promises');
- const lessons=starterCourses.flatMap(c=>c.lessons);
+ const lessons=starterCourses.flatMap(c=>c.lessons).filter(l=>!l.film);
  assert.equal(lessons.length,8);
  assert.equal(new Set(lessons.map(l=>l.demo)).size,8);
  for(const l of lessons){
@@ -162,4 +162,18 @@ test('both recovered Havana postcards are served locally with one source each',a
   assert.equal(bytes.subarray(8,12).toString(),'WEBP');
   assert.ok(bytes.length<85000);
  }
+});
+
+test("filmed leather practice uses its exact file without changing older paths",async()=>{
+ const {starterCourses,workshopVideoPath}=await import('../gyste-contenido-inicial-v01.mjs');
+ const {createHash}=await import('node:crypto');
+ const {readFileSync}=await import("node:fs");
+ const all=starterCourses.flatMap(c=>c.lessons), filmed=all.filter(l=>l.film);
+ assert.equal(filmed.length,1);
+ const l=filmed[0];assert.equal(l.film.transcript.length,7);assert.equal(l.film.sources.length,2);
+ for(const old of all.filter(l=>!l.film))assert.equal(workshopVideoPath(old.demo),'/taller-gyste/'+old.demo+'.mp4');
+ const path=workshopVideoPath(l.demo);assert.equal(path,'/taller-gyste/cuero-punzon-y-puntada-voz.mp4');
+ const bytes=readFileSync(new URL('..'+path,import.meta.url));
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'a70e81f3719d561944d99199e8687a6ff305eb3e1b6a13ae56567ec6e746cfd9');
+ assert.equal(workshopVideoPath('does-not-exist'),null);
 });
