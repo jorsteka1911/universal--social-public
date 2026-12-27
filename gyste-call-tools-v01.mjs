@@ -9,6 +9,13 @@ export const CALL_LOOKS=Object.freeze({
  vivo:["Vivo","saturate(1.6) contrast(1.08)"],
  suave:["Suave","contrast(.88) brightness(1.1) saturate(.95)"],
  bn:["Blanco y negro","grayscale(1) contrast(1.08)"],
+ cine:["Cine","contrast(1.18) saturate(.82) sepia(.12)"],
+ amanecer:["Amanecer","brightness(1.09) sepia(.17) saturate(1.18)"],
+ mar:["Mar","hue-rotate(8deg) saturate(1.24) contrast(1.07)"],
+ rosa:["Rosa","sepia(.14) hue-rotate(320deg) saturate(1.14) brightness(1.07)"],
+ vintage:["Vintage","sepia(.48) contrast(.93) saturate(.78)"],
+ noche:["Poca luz","brightness(1.30) contrast(.91) saturate(.95)"],
+ neon:["Neón","saturate(1.48) hue-rotate(345deg) contrast(1.14)"],
 });
 export const cleanLook=x=>typeof x==="string"&&Object.hasOwn(CALL_LOOKS,x)?x:"normal";
 export function paintLook(el,name){if(el?.style)el.style.filter=CALL_LOOKS[cleanLook(name)][1];}

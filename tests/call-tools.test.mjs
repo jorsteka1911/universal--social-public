@@ -12,3 +12,11 @@ test('la señal de filtro se admite solo de participantes de la llamada',()=>{
  const s=fs.readFileSync(new URL('../gyste-calls-v02.mjs',import.meta.url),'utf8');
  assert.ok(s.indexOf('if(!c.allowed.has(other)||!c.stream')<s.indexOf('if(p.kind==="look")'));
 });
+
+import {FILTROS,COLORES} from '../gyste-camara-v01.mjs';
+test('la cámara y la videollamada comparten los nuevos efectos y los dos respetan la lista cerrada',()=>{
+ for(const name of ["amanecer","mar","rosa","vintage","noche","neon"]){
+  const item=FILTROS.find(f=>f.key===name);assert.ok(item);assert.equal(COLORES[item.color],CALL_LOOKS[name][1]);assert.equal(cleanLook(name),name);const el={style:{}};paintLook(el,name);assert.equal(el.style.filter,COLORES[item.color]);
+ }
+ assert.equal(CALL_LOOKS.cine[1],COLORES.cine);assert.equal(cleanLook('url(https://evil.example)'), 'normal');
+});
