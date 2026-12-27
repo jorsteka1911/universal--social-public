@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-27-r255-videos-gyste">
+<meta name="gyste-build" content="2026-12-28-r256-enlace-sin-cuenta">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2779,6 +2779,17 @@ async function guestLookView(){
  if(session)return;
  window.scrollTo(0,0);
  await g.mountGuest(app,{db,novela:host=>import("/gyste-novela-v01.mjs?v=r241").then(m=>m.mountNovela(host,{db,active:()=>!session})),grid,library:lib,shorts:cortos,news,pages,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}});
+}
+// r256 · Quien abre un enlace compartido sin cuenta ve esa publicación (si es pública) y, para lo demás, tiene que entrar.
+async function guestSharedPost(){
+ if(GYSTE_ECLIPSE||session)return;let m;try{m=await import("/gyste-enlace-v01.mjs?v=r256");}catch{return;}
+ const id=m.sharedId(location.search);if(!id||session)return;
+ const form=document.getElementById("login-form"),still=()=>!session&&!!form?.isConnected&&!["INPUT","TEXTAREA"].includes(document.activeElement?.tagName);
+ const res=await m.mountSharedPost(app,{db,id,active:still,onJoin:()=>{authView();const d=document.getElementById("signup-details");if(d){d.open=true;d.scrollIntoView({block:"start"});}},onLogin:()=>{authView();document.getElementById("email")?.focus();}}).catch(()=>"error");
+ if(!still()&&res!=="ok")return;
+ if(res==="ok")window.scrollTo(0,0);
+ else if(res==="missing")say("Esa publicación ya no está o solo la ven sus amigos. Entra con tu cuenta para comprobarlo.",true);
+ else if(res==="error")say("No se pudo abrir la publicación que te enviaron. Comprueba tu conexión y vuelve a tocar el enlace.",true);
 }
 function authViewWithError(message){notice=message;noticeError=true;authView();}
 
@@ -7271,7 +7282,7 @@ if(error)throw error;
 session=data.session;gysteFaultScope(session?.user?.id||null);
 if(recoveryUserId&&recoveryUserId===session?.user?.id){
   if(!document.getElementById("savepassword"))recoveryView();
-}else if(session)await boot();else authView();
+}else if(session)await boot();else{authView();void guestSharedPost();}
 if(session&&me)recordGysteTiming("startup",timingStart);
 }catch(e){
 gysteFault("inicio",e);
