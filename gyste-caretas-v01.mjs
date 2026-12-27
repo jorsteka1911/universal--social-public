@@ -72,7 +72,7 @@ function el(doc, tag, props = {}, kids = []) {
 }
 
 // Abre el editor. onPublish(file) recibe la foto final para usarla en una publicación.
-export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-caretas-cara-v01.mjs?v=r195") } = {}) {
+export function openCaretas(doc, { onPublish, onCamara, loadCara = () => import("./gyste-caretas-cara-v01.mjs?v=r195") } = {}) {
   doc.getElementById("gyste-caretas")?.remove();
   const nav = doc.defaultView?.navigator;
   const dialog = el(doc, "dialog", { id: "gyste-caretas", class: "gyste-caretas", "aria-labelledby": "gyste-caretas-t" });
@@ -100,8 +100,8 @@ export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-c
   // Herramientas para la careta elegida (también sin gestos: accesible con un dedo o con lector de pantalla).
   const tool = (label, text, fn) => el(doc, "button", { type: "button", class: "secondary", "aria-label": label, text, onclick: () => { if (sel < 0) return; fn(items[sel]); redraw(); } });
   const tools = el(doc, "div", { class: "gyste-caretas-tools", hidden: true }, [
-    tool("Agrandar", "➕", it => { it.w = Math.min(canvas.width * 2, it.w * 1.15); }),
-    tool("Achicar", "➖", it => { it.w = Math.max(24, it.w / 1.15); }),
+    tool("Agrandar", "＋", it => { it.w = Math.min(canvas.width * 2, it.w * 1.15); }),
+    tool("Achicar", "－", it => { it.w = Math.max(24, it.w / 1.15); }),
     tool("Girar a la izquierda", "↺", it => { it.r -= Math.PI / 12; }),
     tool("Girar a la derecha", "↻", it => { it.r += Math.PI / 12; }),
     el(doc, "button", { type: "button", class: "secondary", "aria-label": "Quitar careta", text: "🗑", onclick: () => { if (sel < 0) return; items.splice(sel, 1); sel = items.length - 1; redraw(); } }),
@@ -111,7 +111,7 @@ export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-c
     const b = el(doc, "button", { type: "button", class: "gyste-caretas-item", "data-careta": s.key, "aria-label": "Poner " + s.name, title: s.name }, [el(doc, "img", { src: svgUrl(s.key), alt: "", width: "56", height: "40" })]);
     b.onclick = () => { if (!photo) { status.textContent = "Primero elige una foto."; return; } if (items.length >= MAX_STICKERS) { status.textContent = "Máximo " + MAX_STICKERS + " caretas por foto."; return; }
       const onFace = faces.length && cara ? cara.autoPlace(s.key, faces[items.filter(x => x.key === s.key).length % faces.length]) : null;
-      items.push(onFace || place(s.key, canvas.width, canvas.height)); sel = items.length - 1; status.textContent = s.name + " puesta. Muévela con el dedo."; redraw(); };
+      items.push(onFace || place(s.key, canvas.width, canvas.height)); sel = items.length - 1; status.textContent = s.name + " puesta. Muévela con el dedo sobre la foto."; redraw(); };
     return b;
   }));
   // ——— Paso 2: detectar la cara (descarga opcional) y efectos ———
@@ -168,10 +168,10 @@ export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-c
       url = URL.createObjectURL(f); const im = await loadImg(url); const size = fitSize(im.naturalWidth, im.naturalHeight); if (!size) throw new Error("tamaño");
       if (closed) return;
       const work = doc.createElement("canvas"); work.width = size.w; work.height = size.h; const wctx = work.getContext("2d"); wctx.drawImage(im, 0, 0, size.w, size.h);
-      canvas.width = size.w; canvas.height = size.h; photo = work; items = []; sel = -1; canvas.hidden = false; actions.hidden = false;
+      canvas.width = size.w; canvas.height = size.h; photo = work; items = []; sel = -1; canvas.hidden = false; actions.hidden = false; paso.hidden = false;
       serial++; faces = []; fx = { eyes: false, mouth: false, long: false }; try { base = wctx.getImageData(0, 0, size.w, size.h); } catch { base = null; }
       faceBox.hidden = false; effects.hidden = true; paintEffects(); detectBtn.disabled = false;
-      status.textContent = "Toca una careta para ponerla. Arrastra para moverla; con dos dedos, agrándala o gírala.";
+      status.textContent = "Foto lista. Toca abajo la careta que quieras.";
       redraw();
     } catch { status.textContent = "No se pudo abrir esa foto. Prueba con otra."; }
     finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 30000); }
@@ -196,11 +196,15 @@ export function openCaretas(doc, { onPublish, loadCara = () => import("./gyste-c
   ]);
   function save(file) { const u = URL.createObjectURL(file); const a = el(doc, "a", { href: u, download: file.name }); doc.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); status.textContent = "Foto guardada en tu teléfono."; }
   function close() { closed = true; try { dialog.close(); } catch {} dialog.remove(); }
+  // r239: primero la foto, justo debajo las caretas, y las herramientas solo cuando hay una careta puesta.
+  if (!doc.getElementById("gyste-caretas-css")) doc.head.append(el(doc, "style", { id: "gyste-caretas-css", text: ".gyste-caretas [hidden]{display:none!important}.gyste-caretas .gyste-caretas-canvas{max-height:40dvh}.gyste-caretas-paso{margin:10px 0 0;font-weight:800}.gyste-caretas .gyste-caretas-item{min-width:76px;min-height:60px}.gyste-caretas-tools button{font-weight:800}" }));
+  const paso = el(doc, "p", { class: "gyste-caretas-paso", hidden: true, text: "Toca una careta para ponerla:" });
   dialog.append(
     el(doc, "div", { class: "gyste-caretas-head" }, [el(doc, "h2", { id: "gyste-caretas-t", text: "🎭 Caretas GYSTE" }), el(doc, "button", { type: "button", class: "secondary", "aria-label": "Cerrar", text: "✕", onclick: close })]),
-    el(doc, "p", { class: "muted", text: "Para tus fotos y las de tu familia. Respeta a los demás: no deformes la cara de otra persona sin su permiso." }),
-    el(doc, "label", { class: "gyste-caretas-pick", for: "gyste-caretas-file" }, ["📷 Elegir foto", pick]),
-    canvas, tools, faceBox, shelf(STICKERS.filter(s => !s.joke)), jokes, actions, status);
+    onCamara ? el(doc, "button", { type: "button", class: "primary full", id: "gyste-caretas-camara", text: "🤳 Usar la cámara con filtros", onclick: () => { close(); onCamara(); } }) : "",
+    el(doc, "label", { class: "gyste-caretas-pick", for: "gyste-caretas-file" }, ["📷 O elige una foto guardada", pick]),
+    canvas, status, paso, shelf(STICKERS.filter(s => !s.joke)), tools, faceBox, actions, jokes,
+    el(doc, "p", { class: "muted", text: "Para tus fotos y las de tu familia. Respeta a los demás: no deformes la cara de otra persona sin su permiso." }));
   dialog.addEventListener("close", () => { closed = true; dialog.remove(); });
   doc.body.append(dialog);
   try { dialog.showModal(); } catch { dialog.setAttribute("open", ""); }

@@ -26,6 +26,8 @@ def check(b,w):
  page.set_input_files('#gyste-caretas-file',files=[{"name":"f.png","mimeType":"image/png","buffer":PHOTO}])
  cv=page.locator('.gyste-caretas-canvas');cv.wait_for(state="visible",timeout=5000)
  ok(page.evaluate('[document.querySelector(".gyste-caretas-canvas").width,document.querySelector(".gyste-caretas-canvas").height]')==[400,300],f"{w}px: foto abierta a su tamaño")
+ ok(not page.locator('.gyste-caretas-tools').is_visible(),f"{w}px: [r239] sin careta no salen botones que no hacen nada")
+ vis=page.evaluate('(()=>{const r=document.querySelector("[data-careta=gafas]").getBoundingClientRect();return r.bottom<=innerHeight&&r.top>0})()');ok(vis,f"{w}px: [r239] las caretas se ven sin bajar")
  page.click('[data-careta="gafas"]');page.wait_for_timeout(200)
  bb=cv.bounding_box();cx,cy=bb["x"]+bb["width"]/2,bb["y"]+bb["height"]/2
  before=page.evaluate('document.querySelector(".gyste-caretas-canvas").toDataURL().length')

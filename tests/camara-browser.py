@@ -22,7 +22,7 @@ SIG='(()=>{const c=document.querySelector("#gyste-camara canvas"),d=c.getContext
 def check(b,w):
  ctx,page,errs=setup(b,w)
  page.click('#quick-menu-open');page.click('#quick-menu-dialog [data-gyste-camara]');page.locator('#gyste-camara').wait_for(timeout=5000)
- page.wait_for_function('window.qaT.length>0',timeout=8000);ok(True,f"{w}px: se abre desde el menú y enciende la cámara")
+ page.wait_for_function('window.qaT.length>0',timeout=8000);page.wait_for_function('!document.querySelector("#gyste-camara canvas").classList.contains("espera")',timeout=8000);v=page.evaluate('(()=>{const v=document.querySelector("#gyste-camara video"),r=v.getBoundingClientRect();return v.isConnected&&r.width>200&&r.height>200&&v.readyState>=2})()');ok(v,f"{w}px: [r239] la imagen de la cámara está en la página, no suelta");ok(True,f"{w}px: se abre desde el menú y enciende la cámara")
  ok(page.evaluate('window.qaT.every(t=>t.kind==="video")'),f"{w}px: el micrófono no se pide al abrir")
  page.wait_for_function('document.querySelector("#gyste-camara [role=status]").textContent===""',timeout=90000);page.wait_for_timeout(1500)
  if FACE:ok(page.evaluate(SIG)>2500,f"{w}px: las orejas de perrito aparecen sobre la cara ({page.evaluate(SIG)} píxeles)")
@@ -54,11 +54,18 @@ def check(b,w):
  ok(page.evaluate('document.documentElement.scrollWidth')<=w,f"{w}px: el creador sigue sin desplazamiento horizontal")
  ok(not errs,f"{w}px: sin errores de JavaScript {errs[:2]}");ctx.close()
  ctx,page,errs=setup(b,w,deny=True);page.evaluate('gysteOpenCamara()');page.locator('.gyste-cam-err').wait_for(state="visible",timeout=5000)
- ok("permiso" in page.inner_text('.gyste-cam-err') and page.locator('.gyste-cam-err button').is_visible(),f"{w}px: [romper] sin permiso → explicación y botón para reintentar")
+ ok("permiso" in page.inner_text('.gyste-cam-err') and page.locator('.gyste-cam-err button').first.is_visible(),f"{w}px: [romper] sin permiso → explicación y botón para reintentar")
  page.click('[aria-label="Cerrar la cámara"]');ok(page.locator('#gyste-camara').count()==0 and not errs,f"{w}px: [romper] se cierra sin errores");ctx.close()
+def negra(b,w):
+ # [r239] Lo que vio Jorge en su teléfono: hay permiso, pero la cámara no entrega ni un fotograma (la tiene otra app).
+ ctx,page,errs=setup(b,w);page.evaluate('void(navigator.mediaDevices.getUserMedia=async()=>{window.qaN=(window.qaN||0)+1;const c=document.createElement("canvas");return c.captureStream(0)})')
+ page.evaluate('gysteOpenCamara()');page.locator('.gyste-cam-err').wait_for(state="visible",timeout=20000);t=page.inner_text('.gyste-cam-err')
+ ok("grabadora de pantalla" in t and "Probar otra vez" in t and "Usar la otra cámara" in t and page.evaluate('window.qaN')==3,f"{w}px: [r239] cámara en negro → lo intenta 3 veces y explica por qué")
+ if SH:page.screenshot(path=f"{SH}/cam-negra-{w}.png")
+ page.click('text=Poner caretas a una foto');page.locator('#gyste-caretas').wait_for(timeout=5000);ok(page.locator('#gyste-camara').count()==0 and not errs,f"{w}px: [r239] y ofrece seguir con una foto");ctx.close()
 with sync_playwright() as p:
  a=["--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream"]+([f"--use-file-for-fake-video-capture={FACE}"] if FACE else [])
  b=p.chromium.launch(executable_path=environ.get("GYSTE_CHROMIUM_EXE") or None,args=a)
- for w in (360,390):check(b,w)
+ for w in (360,390):check(b,w);negra(b,w)
  b.close()
 print("FALLOS:",fails);raise SystemExit(1 if fails else 0)
