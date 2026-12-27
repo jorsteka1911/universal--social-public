@@ -26,7 +26,8 @@ export function toItems(rows){
 export const STYLE=`.gyste-guest-view{max-width:760px;margin:0 auto;padding:8px}
 .gyste-guest-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .gyste-guest-gift{border-color:#ffd76a88}
-.gyste-guest-menu{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+/* r255 · Todos los botones a la vista: en una fila que se desliza, «Vídeos GYSTE» quedaba escondido. */
+.gyste-guest-menu{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 8px}
 .gyste-guest-menu button{flex:0 0 auto;border-radius:20px;white-space:nowrap}
 .gyste-guest-lock{text-align:center;border-color:#5de1c388}
 .gyste-guest-dialog{max-width:min(560px,96vw);width:96vw;padding:10px;border-radius:16px;border:1px solid var(--line,#2a4050);background:var(--panel,#0d1f2b);color:var(--txt,#eef)}
@@ -55,11 +56,11 @@ export async function mountGuest(app,{db,onJoin,onLogin,grid,library,shorts=null
  const cortos=el(d,"section","panel");cortos.id="gyste-guest-cortos";
  const bib=el(d,"div");bib.id="gyste-guest-biblioteca";
  const noticias=el(d,"div");noticias.id="gyste-guest-noticias";
+ if(shorts?.mountShortsRail)menu.append(btn("primary","🎬 Vídeos GYSTE",go("gyste-guest-cortos")));
  if(news?.mount)menu.append(btn("secondary","📰 Noticias",go("gyste-guest-noticias")));
  const paginas=el(d,"div");paginas.id="gyste-guest-paginas";const pagina=el(d,"div");pagina.id="gyste-guest-pagina";
  if(pages?.mountRail)menu.append(btn("secondary","✨ Páginas",go("gyste-guest-paginas")));
  menu.append(btn("secondary","💡 Dato del día",go("gyste-guest-dato")),btn("secondary","📸 Fotos y vídeos",go("gyste-guest-fotos")));
- if(shorts?.mountShortsRail)menu.append(btn("secondary","🎬 Vídeos GYSTE",go("gyste-guest-cortos")));
  if(library?.mount)menu.append(btn("secondary","💪 Calistenia",go("gyste-guest-biblioteca","calistenia")),btn("secondary","🌅 Calma",go("gyste-guest-biblioteca","calma")),btn("secondary","🔭 Curiosidades",go("gyste-guest-biblioteca","curiosidades")));
  const nov=el(d,"div");nov.id="gyste-guest-novela";
  wrap.append(bar,nov,menu,noticias,paginas,pagina,dato,head,status,host,more,lock,cortos,bib);app.replaceChildren(wrap);
@@ -69,7 +70,7 @@ export async function mountGuest(app,{db,onJoin,onLogin,grid,library,shorts=null
  // Dato del día: una curiosidad real distinta cada día.
  const cur=library?.library?.curiosidades?.items;
  if(cur?.length&&library.rotate){const x=library.rotate(cur,library.dayIndex?.(now))[0];dato.append(el(d,"small","gyste-bib-label",(library.LABEL||"📝 Escrito con IA · Equipo GYSTE")+" · 💡 Dato del día"),el(d,"h3",null,x.title),el(d,"p",null,x.body));}else dato.remove();
- if(shorts?.mountShortsRail){cortos.append(el(d,"h2",null,"🎬 Vídeos cortos de GYSTE"));const rail=el(d,"div");cortos.append(rail);try{shorts.mountShortsRail(rail,{goReels:()=>onJoin?.()});}catch{cortos.remove();}}else cortos.remove();
+ if(shorts?.mountShortsRail){const rail=el(d,"div");cortos.append(rail);try{shorts.mountShortsRail(rail,{goReels:()=>onJoin?.()});}catch{cortos.remove();}}else cortos.remove();
  if(library?.mount)library.mount(bib,free?{}:{max:SAMPLE_LIBRARY,onLocked:()=>onJoin?.()});
  const dlg=el(d,"dialog","gyste-guest-dialog");dlg.setAttribute("aria-label","Publicación pública");d.body.append(dlg);
  let rows=[],page=0,opened=0;

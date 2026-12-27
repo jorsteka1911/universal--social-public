@@ -18,7 +18,7 @@ test("r225: Inicio starts with the launch bar, people to call, stories and the f
 });
 test("shorts rail sits right after the first member post and loads lazily",()=>{
  assert.match(html,/<div id="feed">\$\{communityCards\[0\]\|\|""\}\$\{contentFirst&&page===0\?'<div id="gyste-shorts-slot"><\/div>(?:<div id="gyste-retos-slot"><\/div>)?':""\}/);
- assert.match(html,/import\("\/gyste-cortos-v01\.mjs\?v=r1(49|5[0-9])"\)/);
+ assert.match(html,/import\("\/gyste-cortos-v01\.mjs\?v=r(1(49|5[0-9])|25[0-9])"\)/);
 });
 test("every short exists in the repository, has a topic, poster and a source credit",()=>{
  assert.ok(shorts.length>=8);

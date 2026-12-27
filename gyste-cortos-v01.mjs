@@ -96,7 +96,7 @@ export function mountShortsRail(host,{goReels=()=>{},viewer=createShortViewer(ho
  if(!host?.isConnected)return null;
  const d=host.ownerDocument;
  const section=el(d,"section","panel gyste-shorts");section.setAttribute("aria-label","Reels y vídeos cortos");
- const head=el(d,"div","section-heading");head.append(el(d,"h2",null,"Reels y vídeos cortos"));
+ const head=el(d,"div","section-heading");head.append(el(d,"h2",null,"🎬 Vídeos GYSTE"));
  const more=el(d,"button","text-link","Ver Reels");more.type="button";more.onclick=()=>goReels();head.append(more);
  const chips=el(d,"div","gyste-short-chips");chips.setAttribute("role","group");chips.setAttribute("aria-label","Elegir tema");
  const rail=el(d,"div","gyste-short-rail");rail.setAttribute("aria-label","Vídeos cortos de GYSTE");
