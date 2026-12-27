@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-27-r245-ciencia">
+<meta name="gyste-build" content="2026-12-27-r246-velocidad">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -4999,6 +4999,13 @@ async function discoverView(epoch,viewKey){
 // r212 · Cuadrícula de 3 columnas por defecto; cada persona puede volver a las notas y se recuerda en este dispositivo.
 function discoverLayout(){try{return localStorage.getItem("gyste-discover-layout")==="cols"?"cols":"grid";}catch{return "grid";}}
 function noteTitleSafe(text){const line=String(text||"").replace(/\s+/g," ").trim();return line.length>70?line.slice(0,69).trimEnd()+"…":line;}
+// r246: lo que está más abajo o en una carpeta cerrada se prepara al acercarse, no al abrir Inicio.
+function gysteNear(el,run){
+ if(!el)return;
+ if(typeof IntersectionObserver!=="function"){run();return;}
+ const io=new IntersectionObserver(es=>{if(!el.isConnected){io.disconnect();return;}if(es.some(e=>e.isIntersecting)){io.disconnect();run();}},{rootMargin:"700px 0px"});
+ io.observe(el);
+}
 async function feedView(requestedPage=null){
 const epoch=++feedViewEpoch,filter=selectedSpaceId?"space":homeFilter,viewKey=JSON.stringify([me?.id,selectedSpaceId,homeFilter,sharedPostId]);
 if(homeFilter==="discover"&&!sharedPostId&&!selectedSpaceId)return discoverView(epoch,viewKey);
@@ -5059,7 +5066,7 @@ ${general&&page===0&&homeFilter==="all"?'<details class="panel gyste-demo-disclo
 ${!contentFirst&&!sharedPostId&&!selectedSpaceId&&homeFilter==="all"?`<section class="panel"><h2>▶ Reels Gyste</h2><button class="primary full" data-tab="reels">Ver Reels de la comunidad</button></section>`:""}${contentFirst?`<details class="home-more"><summary>Más herramientas y espacios</summary><div class="home-links" aria-label="Tu comunidad"><button class="secondary" data-tab="reels">▶ Reels de la comunidad</button><button class="secondary" data-tab="pages">Páginas y noticias</button><button class="secondary" data-tab="spaces">Espacios</button><button class="secondary" data-tab="stories">Historias</button><button class="secondary" data-tab="explore">Personas</button><button class="secondary" data-tab="feedback">Enviar sugerencias</button></div>${extraHTML}</details>`:extraHTML}`);
 bindPostComposer();
  gysteMountNovela(valid);
- gysteMountPages(document.getElementById("gyste-paginas-slot"));
+ {const pages=document.getElementById("gyste-paginas-slot");gysteNear(pages,()=>{if(valid()&&pages.isConnected)gysteMountPages(pages);});}
  void gysteMountPushCard(document.getElementById("gyste-avisos-slot"),me?.id);
  {const news=document.getElementById("gyste-noticias-slot");if(news)void import("/gyste-noticias-v01.mjs?v=r219").then(m=>{if(valid()&&news.isConnected)m.mount(news);}).catch(()=>{});}
  const worldsSlot=document.getElementById("gyste-worlds-inicio");
@@ -5085,17 +5092,17 @@ bindPostComposer();
   if(worldsShortcut.open){openWorlds();return;}
   gysteWorldsView?.dispose();gysteWorldsView=null;worldsSlot.replaceChildren();
  });
- else if(worldsSlot)openWorlds();
+ else if(worldsSlot)gysteNear(worldsSlot,openWorlds);
  const editorialSlot=document.getElementById("gyste-starter-editorial");
  const showcaseSlot=document.getElementById("gyste-creations-showcase");
  const gallerySlot=document.getElementById("gyste-starter-gallery");
- if(editorialSlot||showcaseSlot)void import("/gyste-contenido-inicial-v01.mjs?v=r149").then(m=>{
+ if(editorialSlot||showcaseSlot)gysteNear(showcaseSlot||editorialSlot,()=>void import("/gyste-contenido-inicial-v01.mjs?v=r149").then(m=>{
   if(!valid())return;
   if(gallerySlot?.isConnected)m.mountStarterGallery(gallerySlot);
   if(editorialSlot?.isConnected)m.mountStarterEditorial(editorialSlot);
   const bib=document.getElementById("gyste-biblioteca");if(bib?.isConnected)void import("/gyste-biblioteca-v01.mjs?v=r214").then(b=>{if(valid()&&bib.isConnected)b.mount(bib);}).catch(()=>{});
   if(showcaseSlot?.isConnected)m.mountStarterShowcase(showcaseSlot,{goLearn:()=>goTab("learn")});
- }).catch(()=>{});
+ }).catch(()=>{}));
  const seedSlot=document.getElementById("gyste-inline-seed-slot"),seedDetails=document.getElementById("gyste-example-disclosure");
  if(seedSlot&&seedDetails)seedDetails.addEventListener("toggle",()=>{
   if(!seedDetails.open||seedSlot.dataset.mounted||seedSlot.dataset.loading||!valid())return;
@@ -5121,14 +5128,14 @@ bindPostComposer();
   void shortsModule.then(m=>{if(m&&valid()&&shortsSlot?.isConnected)m.mountShortsRail(shortsSlot,{viewer:viewer(m),noPosters:()=>gysteMaxSaver(),goReels:()=>{if(valid())goTab("reels");}});});
   void gysteLoadAusente(valid);
   const retosSlot=document.getElementById("gyste-retos-slot");
-  void import("/gyste-retos-v01.mjs?v=r160").then(r=>{
+  if(retosSlot)gysteNear(retosSlot,()=>void import("/gyste-retos-v01.mjs?v=r160").then(r=>{
    if(typeof r?.mountChallenges!=="function"||!valid()||!retosSlot?.isConnected)return;
    const uid=me.id;
    r.mountChallenges(retosSlot,{uid,
     makeReel:preset=>{if(valid()&&me?.id===uid&&preset)void gysteOpenReelEditor(preset);},
     openTechnique:()=>void shortsModule.then(m=>{if(m&&valid())viewer(m).open("calistenia-sentadilla");}),
     share:text=>{if(!valid()||me?.id!==uid||!revealPostComposer(true))return false;const input=document.getElementById("posttext");if(input&&!input.value.trim()){input.value=text;input.dispatchEvent(new Event("input",{bubbles:true}));}input?.scrollIntoView({block:"center"});return true;}});
-  },()=>{});
+  },()=>{}));
   void loadHomeStories(valid).then(()=>shortsModule).then(m=>{
    const rail=document.getElementById("home-story-rail"),status=document.getElementById("home-story-status");
    if(!m||!valid()||!rail?.isConnected||rail.children.length>1)return;

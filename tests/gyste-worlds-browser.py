@@ -95,6 +95,7 @@ with sync_playwright() as pw:
   card=panel.get_by_role('button',name='Ver perfil de Perfil sugerido')
   card.wait_for(timeout=8000)
   assert panel.locator('.home-suggestion-card').count()==1
+  page.evaluate("document.getElementById('gyste-worlds-inicio').scrollIntoView()") # r246: se prepara al acercarse
   world=page.locator('#gyste-worlds-inicio')
   assert world.locator('[data-world]').count()==7 and not media_requests
   assert world.evaluate('(el)=>el.scrollWidth <= el.clientWidth+1')
@@ -118,7 +119,7 @@ with sync_playwright() as pw:
   assert world.get_by_role('button',name='✓ Siguiendo aquí').get_attribute('aria-pressed')=='true'
   world.get_by_role('button',name='Cerrar',exact=True).click()
   assert world.locator('iframe').count()==0
-  page.reload()
+  page.reload();page.locator('#gyste-worlds-inicio').wait_for(state='attached',timeout=8000);page.evaluate("document.getElementById('gyste-worlds-inicio').scrollIntoView()")
   world.get_by_role('button',name='Dibujo Academia').click(timeout=8000)
   assert world.get_by_role('button',name='✓ Siguiendo aquí').count()==1
   world.get_by_role('button',name='Abrir comunidad: Dibujo del barrio').click()
