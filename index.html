@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A1929">
-<meta name="gyste-build" content="2026-12-27-r249-musculo">
+<meta name="gyste-build" content="2026-12-27-r250-reels">
 <link rel="manifest" href="/gyste.webmanifest" id="gyste-manifest"><script>/* r208: GYSTE Eclipse se instala como aplicación aparte con su propio manifiesto */if(new URLSearchParams(location.search).get("app")==="eclipse"){document.getElementById("gyste-manifest").href="/eclipse.webmanifest";document.title="GYSTE Eclipse";}</script>
 <link rel="icon" type="image/svg+xml" href="/gyste-icon-192.svg">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2768,6 +2768,7 @@ else following=new Set();
 
 async function renderTab(){
 if(!session)return authView();
+if(tab!=="reels")gysteReelsAuto=true;
 if(tab==="assist")return assistView();
 if(tab==="antiscam")return antiscamView();
 if(tab==="pending")return pendingView();
@@ -2782,7 +2783,7 @@ if(tab==="searchposts")return searchPostsView();
 if(tab==="learn")return learnView();
 if(tab==="series")return seriesView();
 if(tab==="pages")return pagesView();
-if(tab==="reels")return reelsView();
+if(tab==="reels")return reelsView(gysteReelsAuto);
 if(tab==="studio")return creatorStudioView();
 if(tab==="videos")return videosView();
 if(tab==="history")return historyView();
@@ -3695,7 +3696,8 @@ function reelSwipeDirection(dx,dy){return Math.abs(dy)>=65&&Math.abs(dy)>Math.ab
 const REEL_BATCH=30;
 let reelViewEpoch=0,reelVideoKey="",reelFilter="all",reelLimit=REEL_BATCH;
 let reelCommentView=null;
-async function reelsView(){
+let gysteReelsAuto=true;
+async function reelsView(auto=false){
  const epoch=++reelViewEpoch,uid=me?.id,filter=reelFilter,valid=()=>tab==="reels"&&me?.id===uid&&epoch===reelViewEpoch&&reelFilter===filter;
  shell('<section class="panel"><h2>▶ Reels</h2><p role="status">Buscando vídeos…</p></section>');
  try{
@@ -3704,7 +3706,7 @@ async function reelsView(){
  const items=(data||[]).filter(p=>postMediaItems(p).some(m=>m.type?.startsWith("video/")));
  await prepareCards(items,{media:false,html:false});if(!valid())return;
  const entries=items.flatMap(p=>postMediaItems(p).map((m,i)=>({p,m,key:p.id+":"+i})).filter(x=>x.m.type?.startsWith("video/")));
- shell(`<section class="panel reel-panel"><div class="reel-heading"><h2>▶ Reels</h2><button class="primary" id="reelpublish">+ Publicar</button></div><div class="actions"><button class="secondary" data-reel-filter="all" aria-pressed="${filter==="all"}">Todos</button><button class="secondary" data-reel-filter="following" aria-pressed="${filter==="following"}">Siguiendo</button><button class="secondary" data-reel-filter="mine" aria-pressed="${filter==="mine"}">Mis Reels</button></div><details><summary>Elegir un Reel de la lista</summary><label>Ir a un Reel<select class="field" id="reel-picker" ${entries.length?"":"disabled"}>${entries.map((x,i)=>`<option value="${i}">Reel ${i+1} · ${esc(x.p.content?.trim().slice(0,40)||time(x.p.created_at))}${x.p.audience==="only_me"?" · Solo yo":""}</option>`).join("")}</select></label></details><div class="reel-navigation"><button class="secondary" id="reelprev">↑ Anterior</button><span id="reelcount" role="status"></span><button class="secondary" id="reelnext">Siguiente ↓</button></div><div id="reel-gesture" class="reel-gesture">↑ Desliza aquí para cambiar de Reel ↓</div><div id="reelstage"></div><details class="reel-tools"><summary>Más opciones y herramientas</summary><button class="secondary full" data-tab="studio">✨ Crear mi propio Reel</button><button class="secondary full" data-tab="saved">🔖 Mis publicaciones guardadas</button><button class="secondary full" data-tab="videos">Biblioteca de vídeos</button></details>${(data||[]).length===reelLimit?'<button class="secondary full" id="reel-more">Cargar más Reels</button>':""}</section>`);
+ shell(`<section class="panel reel-panel"><div class="reel-heading"><h2>▶ Reels</h2><button class="primary" id="reelpublish">+ Publicar</button></div><div class="actions"><button class="secondary" data-reel-filter="all" aria-pressed="${filter==="all"}">Todos</button><button class="secondary" data-reel-filter="following" aria-pressed="${filter==="following"}">Siguiendo</button><button class="secondary" data-reel-filter="mine" aria-pressed="${filter==="mine"}">Mis Reels</button></div><button class="primary full" id="reel-pasar" ${entries.length?"":"hidden"}>▶ Ver a pantalla completa · desliza para pasar</button><details><summary>Elegir un Reel de la lista</summary><label>Ir a un Reel<select class="field" id="reel-picker" ${entries.length?"":"disabled"}>${entries.map((x,i)=>`<option value="${i}">Reel ${i+1} · ${esc(x.p.content?.trim().slice(0,40)||time(x.p.created_at))}${x.p.audience==="only_me"?" · Solo yo":""}</option>`).join("")}</select></label></details><div class="reel-navigation"><button class="secondary" id="reelprev">↑ Anterior</button><span id="reelcount" role="status"></span><button class="secondary" id="reelnext">Siguiente ↓</button></div><div id="reel-gesture" class="reel-gesture">↑ Desliza aquí para cambiar de Reel ↓</div><div id="reelstage"></div><details class="reel-tools"><summary>Más opciones y herramientas</summary><button class="secondary full" data-tab="studio">✨ Crear mi propio Reel</button><button class="secondary full" data-tab="saved">🔖 Mis publicaciones guardadas</button><button class="secondary full" data-tab="videos">Biblioteca de vídeos</button></details>${(data||[]).length===reelLimit?'<button class="secondary full" id="reel-more">Cargar más Reels</button>':""}</section>`);
  const stage=document.getElementById("reelstage"),count=document.getElementById("reelcount"),prev=document.getElementById("reelprev"),next=document.getElementById("reelnext");let index=Math.max(0,entries.findIndex(x=>x.key===reelVideoKey)),serial=0;const picker=document.getElementById("reel-picker");picker.onchange=()=>{const selected=Number(picker.value);if(Number.isInteger(selected)&&selected>=0&&selected<entries.length&&confirmNavigationDraft()){index=selected;draw();}else picker.value=String(index);};app.querySelectorAll("[data-reel-filter]").forEach(button=>button.onclick=()=>{if(button.dataset.reelFilter!==reelFilter&&confirmNavigationDraft()){reelFilter=button.dataset.reelFilter;reelLimit=REEL_BATCH;reelVideoKey="";reelsView();}});const more=document.getElementById("reel-more");if(more)more.onclick=()=>{if(reelLimit>=900){more.disabled=true;more.textContent="Límite de esta vista alcanzado";return;}if(!confirmNavigationDraft())return;reelLimit=Math.min(900,reelLimit+REEL_BATCH);reelsView();};
  async function draw(resumeAt=0){
  const n=++serial,active=()=>valid()&&n===serial&&stage.isConnected;
@@ -3729,7 +3731,19 @@ async function reelsView(){
  const warm=(y,media)=>{if(!y)return;const use=u=>{if(!u||!media||gysteDataSaver()||!active())return;const pv=document.createElement("video");pv.preload="metadata";pv.muted=true;pv.playsInline=true;pv.setAttribute("aria-hidden","true");pv.style.display="none";pv.src=u;stage.append(pv);};const ready=mediaItemUrl(y.m,y.p);if(ready){use(ready);return;}if(!y.m.path)return;const wb=bucketFor(y.p),wt=wb===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL;db.storage.from(wb).createSignedUrl(y.m.path,wt).then(({data,error})=>{if(!error&&data?.signedUrl){mediaUrlCache.set(wb+":"+y.m.path,{url:data.signedUrl,expiresAt:Date.now()+wt*1000});use(mediaItemUrl(y.m,y.p));}}).catch(()=>{});};
  warm(entries[index+1],true);warm(entries[index-1],false);
  }
- const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();
+ // r250 · Pantalla completa: se pasa de un Reel a otro deslizando el dedo. Usa las mismas acciones de siempre.
+ const reelUrl=async i=>{const y=entries[i];let u=mediaItemUrl(y.m,y.p);if(u||!y.m.path)return u;const b=bucketFor(y.p),ttl=b===PRIVATE_BUCKET?300:MEDIA_SIGNED_URL_TTL,{data:signed,error:failed}=await db.storage.from(b).createSignedUrl(y.m.path,ttl);if(failed||!signed?.signedUrl)return "";mediaUrlCache.set(b+":"+y.m.path,{url:signed.signedUrl,expiresAt:Date.now()+ttl*1000});return mediaItemUrl(y.m,y.p);};
+ const pasar=async(at=index)=>{let m;try{m=await import("/gyste-reels-pasar-v01.mjs?v=r250");}catch{return;}if(!valid()||typeof m?.openReels!=="function"||!entries.length)return;
+  document.getElementById("reelvideo")?.pause();const post=i=>entries[i].p,author=p=>postAuthors[p.user_id]||(p.user_id===uid?me:null);
+  m.openReels(document,entries.map(x=>({key:x.key,text:String(x.p.content||"").trim(),author:author(x.p)?.display_name||author(x.p)?.username||"GYSTE",poster:m.posterFor(x.p.media_url)})),{start:at,getUrl:reelUrl,saver:()=>gysteDataSaver(),
+   alive:()=>valid()&&!document.getElementById("gyste-foreground-call")&&!gysteInCall(),
+   liked:i=>reactionMine.has(post(i).id),likes:i=>Number(reactionTotals.has(post(i).id)?reactionTotals.get(post(i).id):post(i).likes)||0,saved:i=>savedIds.has(post(i).id),
+   onLike:async i=>{const id=post(i).id;await reactPost(id,reactionMine.get(id)||"like",{disabled:false});const now=posts.find(p=>p.id===id);if(now)reactionTotals.set(id,Number(now.likes||0));},
+   onSave:i=>savePost(post(i).id,{disabled:false}),onShare:i=>sharePost(post(i).id),
+   onComments:async i=>{index=i;await draw();if(!valid())return;stage.querySelector("[data-reel-open-comments]")?.click();const box=stage.querySelector(".reel-comments-view");if(box?.open)box.addEventListener("close",()=>{if(valid()&&index===i)void pasar(i);},{once:true});},
+   onChange:i=>{index=i;reelVideoKey=entries[i].key;},onClose:(i,user)=>{if(user&&valid()){index=Math.max(0,i);void draw();}},onMore:more?()=>more.click():null});};
+ const openFull=document.getElementById("reel-pasar");if(openFull)openFull.onclick=()=>pasar(index);
+ const move=d=>{if(valid()&&index+d>=0&&index+d<entries.length&&confirmNavigationDraft()){index+=d;return draw();}};prev.onclick=()=>move(-1);next.onclick=()=>move(1);const gesture=document.getElementById("reel-gesture");let touch=null;gesture.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});gesture.addEventListener("touchcancel",()=>{touch=null;});gesture.addEventListener("touchend",e=>{const start=touch,t=e.changedTouches[0];touch=null;if(start&&t){const d=reelSwipeDirection(t.clientX-start.x,t.clientY-start.y);if(d)move(d);}},{passive:true});document.getElementById("reelpublish").onclick=()=>goReelCompose();await draw();if(auto&&valid()&&entries.length){gysteReelsAuto=false;await pasar(index);}
  }catch(e){if(valid())shell(`<section class="panel"><h2>▶ Reels</h2><p class="error">No se pudieron cargar los vídeos: ${esc(e.message||"Error de conexión")}</p><button class="secondary" data-tab="reels">Reintentar</button></section>`);}
 }
 function bindProfilePhotoTap(root){
