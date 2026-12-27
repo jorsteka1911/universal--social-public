@@ -37,7 +37,7 @@ with sync_playwright() as p:
     # Vista sin cuenta con una base simulada y vacía: las noticias salen también ahí.
     pg=b.new_page(viewport={"width":390,"height":860});pg.route("**/api/noticias",lambda r:r.fulfill(status=200,content_type="application/json",body=json.dumps({"updated":now.isoformat(),"items":items})))
     pg.route("**/*supabase*/**",lambda r:r.abort());pg.goto(base+"/index.html",wait_until="domcontentloaded")
-    pg.evaluate("""async()=>{const [g,news]=await Promise.all([import('/gyste-invitado-v01.mjs?v=r241'),import('/gyste-noticias-v01.mjs?v=r219')]);
+    pg.evaluate("""async()=>{const [g,news]=await Promise.all([import('/gyste-invitado-v01.mjs?v=r255'),import('/gyste-noticias-v01.mjs?v=r219')]);
       const q=new Proxy({},{get:(_,k)=>k==='then'?r=>r({data:[]}):()=>q});document.body.innerHTML='<div id=x></div>';await g.mountGuest(document.getElementById('x'),{db:{from:()=>q},grid:{mountDiscoverGrid(){}},library:null,news});}""")
     pg.wait_for_selector("#gyste-guest-noticias .gyste-news-item");assert pg.locator(".gyste-guest-menu >> text=📰 Noticias").count()==1;print("sin cuenta PASS")
     b.close()
