@@ -101,10 +101,12 @@ with sync_playwright() as pw:
   # Un aviso de llamada cierra el visor.
   page.evaluate("document.body.append(Object.assign(document.createElement('div'),{id:'gyste-foreground-call'}))");view.wait_for(state='detached',timeout=3000)
   page.evaluate("document.getElementById('gyste-foreground-call').remove()")
+  # ☰ enseña publicar y «Mis Reels»; ✕ vuelve a Inicio y al entrar otra vez en Reels se abre solo.
+  page.locator('#reel-pasar').click();view.wait_for();page.locator('#gyste-pasar [data-pasar=menu]').click();view.wait_for(state='detached')
+  page.wait_for_timeout(900);assert view.count()==0 and page.locator('#reelcount').inner_text()=='Reel 2 de 4' and page.locator('#reelpublish').is_visible()
   page.locator('#reel-pasar').click();view.wait_for();page.locator('#gyste-pasar [aria-label="Cerrar los Reels"]').click();view.wait_for(state='detached')
-  page.wait_for_timeout(900);assert view.count()==0 and page.locator('#reelcount').inner_text()=='Reel 2 de 4'
-  # Al volver a entrar en Reels se abre otra vez.
-  page.locator('.mobile-nav [data-tab=feed]').click();page.locator('.mobile-nav [data-tab=reels]').click();view.wait_for(timeout=6000)
+  page.wait_for_function("tab==='feed'")
+  page.locator('.mobile-nav [data-tab=reels]').click();view.wait_for(timeout=6000)
   assert not errs,errs
   print(f"{width}px PASS: se abre solo, desliza arriba y abajo, un solo vídeo suena, comentarios y vuelta, llamada, cerrar y reabrir")
   context.close()

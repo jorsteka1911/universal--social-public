@@ -25,7 +25,7 @@ test("números y nombres de versión",()=>{
  assert.equal(classifyGysteBuild(build,"<script>"),"unknown");
 });
 test("solo avisa cuando la publicada es MÁS nueva (nunca vuelve atrás)",()=>{
- assert.match(html,/if\(gysteBuildNumber\(latest\)>gysteBuildNumber\(GYSTE_BUILD\)\)\{gysteUpdateState\.latest=latest;gysteShowUpdateBanner/);
+ assert.match(html,/if\(gysteBuildNumber\(latest\)>gysteBuildNumber\(GYSTE_BUILD\)\)\{gysteUpdateState\.latest=latest;if\(manual\|\|!await gysteAutoUpdate\(latest\)\)gysteShowUpdateBanner/);
 });
 test("consulta un archivo diminuto, sin caché, sin cookies, y como mucho cada 5 minutos",()=>{
  assert.match(html,/const t0=Date\.now\(\),r=await fetch\("\/version\.json\?t="\+t0,\{cache:"no-store",credentials:"omit"/);
