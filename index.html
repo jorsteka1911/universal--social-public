@@ -432,6 +432,31 @@ header{gap:6px;padding:8px 9px}
 .chat-thread #sendmsg{margin-top:10px}
 .chat-thread #sendmsg .commentform{align-items:center}
 .chat-thread #sendmsgbtn{min-height:44px}
+.chat-thread .chat-extras summary{color:var(--mint);padding:8px;font-size:13px;cursor:pointer}
+/* Conversación en primer plano, ajustada al espacio que deja el teclado. */
+.chat-thread #chatlist{max-height:68dvh;min-height:180px;overflow-y:auto;touch-action:pan-y}
+.chat-thread :is(#chat-refresh-status,#chatstatus,#chatfile-status,#voice-preview):empty{display:none}
+.chat-thread #chat-tail:not([hidden]){display:block;margin:4px auto;padding:7px 14px;color:var(--mint)}
+.chat-thread .chat-safety[open]{max-height:25dvh;overflow:auto}
+.chat-thread .chat-bubble .bodytext{font-size:16px}
+.chat-thread .chat-bubble .chat-time{font-size:12px}
+@media(max-width:760px){
+ body:has(.chat-thread){overflow:hidden}
+ #app .panel.chat-thread{position:fixed;z-index:16;top:var(--chat-top,0px);left:0;right:0;height:var(--chat-height,100dvh);margin:0;border:0;border-radius:0;padding:max(6px,env(safe-area-inset-top)) 8px max(6px,env(safe-area-inset-bottom));display:flex;flex-direction:column;overflow:auto}
+ .chat-thread>*{flex:none}
+ .chat-thread #chatlist{flex:1 0 100px;min-height:100px;max-height:none;border:0;border-radius:10px;padding:6px;overscroll-behavior:contain}
+ .chat-thread .chat-safety,.chat-thread #sendmsg,.chat-thread .commentform,.chat-thread .gyste-attach-bar,.chat-thread .actions{margin:3px 0}
+ .chat-thread #sendmsg{max-height:40%;overflow:auto}
+ .chat-thread #sendmsg .commentform{position:sticky;top:0;background:var(--panel);z-index:1}
+ .chat-thread #msg{min-width:0;font-size:16px}
+ .chat-thread .chat-safety summary{padding:5px 0}
+ .chat-thread #gyste-chat-calls:not([data-videocall-live="1"]){margin:0;padding:4px 6px;max-height:24%;overflow:auto}
+ .chat-thread #gyste-chat-calls:not([data-videocall-live="1"]) p{margin:2px 0;font-size:12px}
+ .chat-thread #gyste-chat-calls:not([data-videocall-live="1"]) p:empty{display:none}
+ .chat-thread :is(#chatstatus,#chat-refresh-status){margin:2px 0;font-size:12px}
+
+ .chat-thread .gyste-attach-action{flex:1}
+}
 .chat-inbox{max-width:650px;margin-inline:auto}
 .chat-inbox .chat-contact{width:100%;display:flex;text-align:left;align-items:center;gap:11px;padding:12px 4px;background:transparent;color:var(--txt);border:0;border-bottom:1px solid var(--line);min-height:66px}
 .chat-contact .chat-contact-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -6829,10 +6854,78 @@ async function notificationView(){
 // No afirma ofrecer cifrado de extremo a extremo ni notificaciones push.
 let chatRefreshTimer=null,chatViewEpoch=0;
 let chatRenderSignature="";
-function gysteChatPollDue(elapsed,light,visible,online){
- return visible&&online&&Number.isFinite(elapsed)&&elapsed>=(light?24000:8000);
+let chatLiveStop=null;
+function stopChatRefresh(){
+ if(chatRefreshTimer){clearInterval(chatRefreshTimer);chatRefreshTimer=null;}
+ chatLiveStop?.();chatLiveStop=null;
 }
-function stopChatRefresh(){if(chatRefreshTimer){clearInterval(chatRefreshTimer);chatRefreshTimer=null;}}
+function watchChatThread(uid,target,list,valid){
+ const thread=list.closest(".chat-thread"),vp=window.visualViewport;
+ let stopped=false,checking=false,lastFull=performance.now(),follow=chatIsAtTail(list);
+ const current=()=>!stopped&&valid()&&session?.user?.id===uid&&list.isConnected&&document.getElementById("chatlist")===list;
+ const visible=()=>current()&&!document.hidden&&navigator.onLine!==false;
+ function sync(){
+  if(!visible())return;
+  lastFull=performance.now();
+  void refreshChatMessages(target,true);
+ }
+ // Solo consultar el último identificador entre reconciliaciones completas.
+ async function probe(){
+  if(!visible()||checking||chatRefreshLocks.has(list))return;
+  if(performance.now()-lastFull>=(gysteDataSaver(uid)?72000:32000)){sync();return;}
+  checking=true;
+  try{
+   const {data,error}=await db.from("gyste_messages").select("id")
+    .eq("sender_id",target).eq("recipient_id",uid)
+    .order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1);
+   if(!visible()||error||!data?.length)return;
+   if(!Array.from(list.querySelectorAll("[data-chat-message-id]")).some(el=>el.dataset.chatMessageId===data[0].id))sync();
+  }catch{/* La conciliación completa conserva los avisos de error. */}
+  finally{checking=false;}
+ }
+ function onPush(event){if(event.data?.type==="GYSTE_CHAT_DIRTY")sync();}
+ function pin(){if(current()&&follow){list.scrollTop=list.scrollHeight;updateChatTailButton(list);}}
+ function resize(){
+  if(!current())return;
+  thread.style.setProperty("--chat-height",(vp?.height||window.innerHeight)+"px");
+  thread.style.setProperty("--chat-top",(vp?.offsetTop||0)+"px");
+  pin();
+ }
+ function track(){
+  if(!current())return;
+  follow=chatIsAtTail(list);
+  if(follow&&list.dataset.waiting){delete list.dataset.waiting;sync();}
+ }
+ const observer=typeof ResizeObserver==="function"?new ResizeObserver(pin):null;
+ observer?.observe(list);
+ list.addEventListener("scroll",track,{passive:true});
+ list.addEventListener("load",pin,true);
+ list.addEventListener("ended",sync,true);
+ list.addEventListener("pause",sync,true);
+ document.addEventListener("visibilitychange",sync);
+ window.addEventListener("online",sync);
+ window.addEventListener("pageshow",sync);
+ window.addEventListener("resize",resize);
+ vp?.addEventListener("resize",resize);
+ vp?.addEventListener("scroll",resize);
+ navigator.serviceWorker?.addEventListener("message",onPush);
+ chatLiveStop=()=>{
+  stopped=true;observer?.disconnect();
+  list.removeEventListener("scroll",track);
+  list.removeEventListener("load",pin,true);
+  list.removeEventListener("ended",sync,true);
+  list.removeEventListener("pause",sync,true);
+  document.removeEventListener("visibilitychange",sync);
+  window.removeEventListener("online",sync);
+  window.removeEventListener("pageshow",sync);
+  window.removeEventListener("resize",resize);
+  vp?.removeEventListener("resize",resize);
+  vp?.removeEventListener("scroll",resize);
+  navigator.serviceWorker?.removeEventListener("message",onPush);
+ };
+ resize();
+ chatRefreshTimer=setInterval(probe,gysteDataSaver(uid)?6000:3000);
+}
 const CHAT_BUCKET="gyste-chat-media";
 let chatFilePreviewUrl=null;
 function clearChatFilePreview(){
@@ -6942,7 +7035,7 @@ function restoreChatPosition(list,position){
 }
 function updateChatTailButton(list){
  const button=document.getElementById("chat-tail");
- if(button)button.hidden=chatIsAtTail(list);
+ if(button){button.hidden=chatIsAtTail(list);button.textContent=list.dataset.waiting?"Mensajes nuevos ↓":"Ir al último mensaje ↓";}
 }
 const chatRefreshLocks=new WeakSet(),chatRefreshQueued=new WeakSet();
 async function refreshChatMessages(target,markRead=false){
@@ -6954,7 +7047,7 @@ async function refreshChatMessages(target,markRead=false){
  try{
  const {data,error}=await db.from("gyste_messages").select("id,sender_id,recipient_id,content,created_at,read_at,media_path,media_type")
  .or(`and(sender_id.eq.${uid},recipient_id.eq.${target}),and(sender_id.eq.${target},recipient_id.eq.${uid})`)
- .order("created_at",{ascending:false}).limit(200);
+ .order("created_at",{ascending:false}).order("id",{ascending:false}).limit(200);
  if(!valid())return;if(error)throw error;
  const ordered=(data||[]).slice().reverse();
  await prepareChatMedia(ordered,valid);
@@ -6975,7 +7068,8 @@ async function refreshChatMessages(target,markRead=false){
    status.textContent="El mensaje no está entre los últimos 200 disponibles. Se abrió la conversación.";
  }
  const unread=ordered.filter(m=>m.recipient_id===uid&&m.sender_id===target&&!m.read_at).map(m=>m.id);
- if(markRead&&unread.length&&valid()&&document.visibilityState!=="hidden"){
+ if(unread.length&&!chatIsAtTail(list)){list.dataset.waiting="1";updateChatTailButton(list);}
+ if(markRead&&unread.length&&valid()&&chatIsAtTail(list)&&document.visibilityState!=="hidden"){
  const {error:readError}=await db.from("gyste_messages").update({read_at:new Date().toISOString()}).eq("recipient_id",uid).eq("sender_id",target).in("id",unread).is("read_at",null);
  if(readError&&valid()&&status)status.textContent="No se pudieron confirmar los avisos de lectura.";else if(!readError&&valid())void refreshUnreadBadges(true);
  }
@@ -7081,7 +7175,7 @@ async function messagesView(page=0){
  if(personError){shell(`<p class="error">No se pudo cargar el perfil: ${esc(personError.message)}</p>`);return;}
  chatPeerProfile=person;
  const canCompose=chatContactAvailable(person);
- shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><p class="muted" role="status" data-call-persistence></p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" tabindex="0" aria-label="Mensajes de la conversación" aria-live="polite" style="max-height:55dvh;min-height:130px;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto"></div><button type="button" class="secondary" id="chat-tail" aria-controls="chatlist" hidden>Ir al último mensaje ↓</button><p id="chat-refresh-status" class="muted" role="status"></p><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></form>`:""}</section>`);
+ shell(`<section class="panel chat-thread"><div class="chat-header"><button type="button" id="back" class="ghost" aria-label="Volver a conversaciones">←</button><button type="button" class="face" id="chat-open-profile" aria-label="Ver perfil" ${person?"":"disabled"}>${avatarContent(person)}</button><div class="chat-person"><h2><button type="button" class="ghost" id="chat-profile-name" ${person?"":"disabled"}>${esc(person?.display_name||"Conversación")} · Ver perfil</button></h2><p class="muted" data-presence-peer="${esc(target)}">Comprobando actividad…</p></div></div>${canCompose?`<section id="gyste-chat-calls" class="panel call-panel" aria-label="Llamadas privadas de prueba"><div class="actions"><button type="button" class="secondary" data-call-audio disabled>📞 Llamar</button><button type="button" class="secondary" data-call-video disabled>📹 Videollamada</button></div><p class="muted" role="status" data-call-status>Preparando llamadas de prueba…</p><p class="muted" role="status" data-call-persistence></p><div class="actions"><button type="button" data-call-accept hidden>Aceptar</button><button type="button" data-call-reject hidden>Rechazar</button><button type="button" data-call-end hidden>Colgar</button><button type="button" data-call-mute hidden>Silenciar</button><button type="button" data-call-cam hidden>Apagar cámara</button><button type="button" data-call-flip hidden>Cámara trasera</button></div><video data-call-remote autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><video data-call-local autoplay muted playsinline hidden style="width:100px"></video><p class="muted" data-call-note role="status"></p><button type="button" class="secondary" data-call-add hidden>＋ Añadir persona</button><div data-call-pick hidden></div><div class="actions"><button type="button" data-call-approve hidden>Permitir incorporación</button><button type="button" data-call-deny hidden>No permitir</button></div><video data-call-extra autoplay playsinline controls hidden style="width:100%;max-height:300px"></video><div class="actions"><button type="button" class="secondary" data-call-diag hidden>Diagnóstico de conexión</button></div><pre class="muted" data-call-diagout hidden style="white-space:pre-wrap;text-align:left"></pre></section>`:'<p class="muted">Llamadas no disponibles para este perfil.</p>'}<details class="chat-safety"><summary>Seguridad y opciones</summary><button type="button" id="block-chat" class="secondary">Bloquear usuario</button><button type="button" class="secondary" id="chat-reload-files">Actualizar conversación y archivos</button>${chatSafetyNotice(person)}</details>${!canCompose?'<p role="status">Este perfil no está disponible. Puedes consultar mensajes anteriores, pero no enviar nuevos.</p>':""}<div id="chatlist" tabindex="0" aria-label="Mensajes de la conversación" aria-live="polite" role="log"></div><button type="button" class="secondary" id="chat-tail" aria-controls="chatlist" hidden>Ir al último mensaje ↓</button><p id="chat-refresh-status" class="muted" role="status"></p><p id="chatstatus" class="error" role="status" aria-live="polite"></p>${canCompose?`<form id="sendmsg"><div class="commentform"><input id="msg" class="field" maxlength="5000" placeholder="Escribe un mensaje…" aria-label="Mensaje" autocomplete="off"><button type="submit" id="sendmsgbtn" class="primary">Enviar</button></div><details class="chat-extras"><summary>＋ Foto, vídeo, audio o grabación</summary><div class="gyste-attach-bar" role="group" aria-label="Adjuntar al chat"><button type="button" class="gyste-attach-action" id="chat-pick-visual" aria-controls="chatfile">${gysteIcon("photos")}<span>Foto o vídeo</span></button><button type="button" class="gyste-attach-action" id="chat-pick-audio" aria-controls="chatfile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10v4m4-7v10m5-13v16m5-12v8m4-6v4"/></svg><span>Audio</span></button></div><input id="chatfile" class="gyste-native-picker" type="file" hidden aria-label="Adjuntar al chat" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/webm,audio/webm,audio/mp4,audio/ogg,audio/mpeg,audio/wav"><p class="muted" id="chatfile-status" aria-live="polite"></p><label id="chat-light-photo-option" hidden><input type="checkbox" id="chat-light-photo" ${gysteDataSaver()?"checked":""}> Enviar foto ligera (reduce tamaño y puede reducir calidad)</label><p class="muted">Android e iPhone: JPG y PNG recomendados. HEIC/HEIF se convierten a JPG si el navegador puede abrirlos. Para vídeos, usa MP4 con H.264. En conexión Ligera se intentan optimizar los vídeos cortos compatibles; si no es posible, se conserva el original.</p><div id="chatfile-preview" hidden></div><button type="submit" class="primary full" id="send-chat-file" hidden>Enviar archivo seleccionado</button><div class="actions"><button type="button" class="secondary" id="voice-record">🎙 Grabar voz</button><button type="button" class="secondary" id="voice-cancel" hidden>Cancelar audio</button></div><div id="voice-preview" aria-live="polite"></div><p class="muted">Los participantes pueden conservar o copiar los archivos que reciben.</p></details></form>`:""}</section>`);
  void presenceTick();
  document.getElementById("chat-open-profile").onclick=()=>openMemberProfile(requestedChat);
  document.getElementById("chat-profile-name").onclick=()=>openMemberProfile(requestedChat);
@@ -7133,17 +7227,8 @@ async function messagesView(page=0){
  chatList.addEventListener("scroll",()=>{if(valid())updateChatTailButton(chatList);},{passive:true});
  tail.onclick=()=>{if(!valid())return;chatList.focus({preventScroll:true});chatList.scrollTop=chatList.scrollHeight;updateChatTailButton(chatList);};
  reload.onclick=async()=>{if(!valid()||reload.disabled)return;reload.disabled=true;chatMediaCache.clear();chatRenderSignature="";try{await refreshChatMessages(target,true);}finally{if(reload.isConnected)reload.disabled=false;}};
+ watchChatThread(uid,target,chatList,valid);
  await refreshChatMessages(target,true);
- if(valid()&&chatList?.isConnected&&document.getElementById("chatlist")===chatList){
- let lastPoll=performance.now();
- chatRefreshTimer=setInterval(()=>{
-  if(!valid()||!chatList.isConnected)return;
-  const now=performance.now();
-  if(!gysteChatPollDue(now-lastPoll,gysteDataSaver(uid),document.visibilityState!=="hidden",navigator.onLine!==false))return;
-  if(chatRefreshLocks.has(chatList))return;
-  lastPoll=now;void refreshChatMessages(target,true);
- },8000);
- }
 }
 function resetVoiceUI(){
  const b=document.getElementById("voice-record"),cancel=document.getElementById("voice-cancel"),preview=document.getElementById("voice-preview");
@@ -7232,7 +7317,7 @@ async function sendMessage(e){
  if(!committed)throw Error("Mensaje no confirmado");
  }catch(error){if(me?.id===uid)committed=await checkSentMessage(uid,target,draft.id,draft.path,fileType||null);if(!committed)throw error;}
  }
- if(committed){chatPendingSends.delete(form);if(active()){input.value="";fileInput.value="";clearVoiceDraft();resetVoiceUI();const fs=document.getElementById("chatfile-status");if(fs)fs.textContent="";const fileSend=document.getElementById("send-chat-file");if(fileSend)fileSend.hidden=true;const lightOption=document.getElementById("chat-light-photo-option");if(lightOption)lightOption.hidden=true;clearChatFilePreview();if(status){status.dataset.success="true";status.textContent=file?"Archivo enviado y registrado.":"Mensaje enviado y registrado.";}try{await refreshChatMessages(target,true);}catch{}}}
+ if(committed){chatPendingSends.delete(form);if(active()){form.querySelector(".chat-extras").open=false;input.value="";fileInput.value="";clearVoiceDraft();resetVoiceUI();const fs=document.getElementById("chatfile-status");if(fs)fs.textContent="";const fileSend=document.getElementById("send-chat-file");if(fileSend)fileSend.hidden=true;const lightOption=document.getElementById("chat-light-photo-option");if(lightOption)lightOption.hidden=true;clearChatFilePreview();if(status){status.dataset.success="true";status.textContent=file?"Archivo enviado y registrado.":"Mensaje enviado y registrado.";}try{await refreshChatMessages(target,true);}catch{}}}
  }catch(error){
  if(active())gysteFault("mensajes",error);
  if(active()&&status){status.removeAttribute("data-success");status.textContent=error?.code==="42501"?"No se pudo enviar. Comprueba los permisos de mensajes del destinatario. Conservamos tu borrador.":fileType.startsWith("video/")?"No se confirmó el vídeo. No se reenviará automáticamente. Conserva el original y comprueba la conversación antes de reintentar.":"No se pudo completar la etapa de "+stage+". Si se guardó la copia, estará en Archivos pendientes. Si no aparece, conserva esta pantalla y vuelve a pulsar Enviar.";}
