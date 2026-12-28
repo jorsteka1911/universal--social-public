@@ -391,7 +391,7 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
   } });
   root.append(el(doc, "section", { class: "gp-card" }, inviteOpen ? [
     el(doc, "h3", { text: memberIds.length < 2 ? "Invita a tu familia" : "Invita a alguien más" }),
-    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo abra podrá unirse." + (Number.isFinite(expires) ? " Válido hasta el " + new Date(expires).toLocaleDateString("es", { day: "numeric", month: "long" }) + "." : "") }),
+    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo tenga y se registre podrá entrar y ver todo lo que ya habéis compartido, también si alguien lo reenvía." + (Number.isFinite(expires) ? " Válido hasta el " + new Date(expires).toLocaleDateString("es", { day: "numeric", month: "long" }) + "." : "") }),
     el(doc, "code", { class: "gp-link", text: link }),
     el(doc, "div", { class: "gp-row two" }, [wa, el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Compartir o copiar", onclick: () => share(doc, text, link, say) })]),
     inviteStatus] : [
