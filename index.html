@@ -1213,7 +1213,7 @@ async function gysteBajaBanner(){void gysteModBanner();const uid=me?.id,slot=doc
 function gysteFecha(){return gysteFechaMod||(gysteFechaMod=import("/gyste-fecha-nacimiento-v01.mjs?v=r182").then(m=>typeof m?.askOnce==="function"?m:null,()=>{gysteFechaMod=null;return null;}));}let gysteFechaMod=null;
 // r183 · El Patio: grupo familiar con un solo enlace (gyste-patio-v01.mjs). Solo se descarga cuando hace falta.
 let gystePatioMod=null;
-function gystePatio(){return gystePatioMod||(gystePatioMod=import("/gyste-patio-v01.mjs?v=r234").then(m=>typeof m?.render==="function"?m:null,()=>{gystePatioMod=null;return null;}));}
+function gystePatio(){return gystePatioMod||(gystePatioMod=import("/gyste-patio-v01.mjs?v=r259").then(m=>typeof m?.render==="function"?m:null,()=>{gystePatioMod=null;return null;}));}
 (function gystePatioCapture(){try{const u=new URL(location.href);if(!u.searchParams.has("familia"))return;const c=String(u.searchParams.get("familia")||"").trim().toLowerCase();u.searchParams.delete("familia");history.replaceState(null,"",u.href);if(/^[a-z2-9]{10}$/.test(c))localStorage.setItem("gyste-familia-pendiente-v1",JSON.stringify({code:c,at:Date.now()}));}catch{}})();
 function gystePatioPending(){try{const v=JSON.parse(localStorage.getItem("gyste-familia-pendiente-v1")||"null");return v&&/^[a-z2-9]{10}$/.test(v.code)&&Date.now()-Number(v.at)<14*864e5?v.code:null;}catch{return null;}}
 // r228 · Deportes en vivo (gyste-deportes-v01.mjs). Solo se descarga al abrirlo o al tocar un vídeo.

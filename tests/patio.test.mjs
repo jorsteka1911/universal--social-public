@@ -61,7 +61,7 @@ test("index.html: ruta, menú, acceso rápido, invitación y versión", () => {
   assert.match(html, /if\(tab==="patio"\)return patioView\(\);/);
   assert.match(html, /data-tab="patio"><span aria-hidden="true">🏡<\/span><span>El Patio · familia/);
   assert.match(html, /class="shortcut" data-tab="patio"/);
-  assert.match(html, /gyste-patio-v01\.mjs\?v=r234/);
+  assert.match(html, /gyste-patio-v01\.mjs\?v=r259/);
   assert.match(html, /id="gyste-patio-invite"/);
   assert.match(html, /m\?\.offerJoin\(\{db,code,active/);
   assert.match(html, /name="gyste-build" content="2026-12-[0-9]{2}-r[0-9]{3}-[a-z0-9-]+"/);

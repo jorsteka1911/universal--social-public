@@ -100,7 +100,7 @@ for (const w of [360, 390]) {
   await page.click("summary:has-text('Ajustes')"); await page.click("text=Apagar las invitaciones");
   await page.waitForSelector("text=Invitaciones cerradas");
   ok(await page.locator(".gp-link").count() === 0, w + "px: [C9] con invitaciones apagadas no se muestra el enlace");
-  await page.click("text=Crear un enlace nuevo (30 días)");
+  await page.click("text=Crear un enlace nuevo (7 días)");
   await page.waitForSelector(".gp-link");
   ok(true, w + "px: [C9] crear enlace nuevo vuelve a abrir las invitaciones");
   await page.click("summary:has-text('Ajustes')");
