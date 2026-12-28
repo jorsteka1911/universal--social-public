@@ -3,16 +3,20 @@ const src=fs.readFileSync('index.html','utf8'),sw=fs.readFileSync('sw.js','utf8'
 for(const m of src.matchAll(/<script>([\s\S]*?)<\/script>/g))new Function(m[1]);
 new Function(sw);
 const slice=(a,b)=>{let x=src.indexOf(a),y=src.indexOf(b,x);assert(x>=0&&y>x);return src.slice(x,y)};
+let focusCount=0,paint,chatButton;
+const panel=Object.assign(new EventTarget(),{dataset:{},append(b){chatButton=b},querySelector(){return {hidden:false,click(){panel.dataset.callMini='1'}}}});
+const thread={querySelector(q){return q==='#msg'?{focus(){focusCount++}}:panel},style:{setProperty:(a,b)=>styles[a]=b}};
+class MutationObserver{constructor(f){paint=f}observe(){}disconnect(){}}
 const win=new EventTarget(),doc=new EventTarget(),worker=new EventTarget(),list=new EventTarget(),button={},styles={};
 win.visualViewport=Object.assign(new EventTarget(),{height:640,offsetTop:0});
 let tick,delay,calls=0,reads=0,rows=[],nodes=[],valid=true,light=false,err;
 const db={from(table){
  assert.equal(table,'gyste_messages');let mode;
  return {select(fields){mode=fields==='id'?'probe':'full';return this},eq(){return this},or(){return this},order(){return this},update(){return this},in(){return this},is(){reads++;return {}},limit(n){calls++;if(mode==='probe'){assert.equal(n,1);return {data:rows.slice(0,1)}}return {data:rows.slice()}}}}};
-Object.assign(list,{dataset:{},isConnected:true,clientHeight:250,scrollTop:0,scrollHeight:250,clientTop:0,closest:()=>({style:{setProperty:(a,b)=>styles[a]=b}}),getBoundingClientRect:()=>({top:0}),querySelector:q=>q.startsWith('[data-')?nodes[0]:null,querySelectorAll:q=>q==='[data-chat-message-id]'?nodes:[]});
+Object.assign(list,{dataset:{},isConnected:true,clientHeight:250,scrollTop:0,scrollHeight:250,clientTop:0,closest:()=>thread,getBoundingClientRect:()=>({top:0}),querySelector:q=>q.startsWith('[data-')?nodes[0]:null,querySelectorAll:q=>q==='[data-chat-message-id]'?nodes:[]});
 Object.defineProperty(list,'innerHTML',{set(ids){nodes=ids.map(id=>({dataset:{chatMessageId:id},getBoundingClientRect:()=>({top:0,bottom:40})}));list.scrollHeight=nodes.length*300}});
-doc.getElementById=id=>({chatlist:list,'chat-tail':button})[id];doc.visibilityState='visible';
-const ctx={window:win,document:doc,navigator:{serviceWorker:worker,onLine:true},performance,db,session:{user:{id:'me'}},me:{id:'me'},tab:'messages',chatUser:'peer',gysteDataSaver:()=>light,setInterval:(cb,d)=>{tick=cb;delay=d;return 1},clearInterval:()=>tick=null,chatMediaCache:new Map(),prepareChatMedia:async()=>{},chatMarkup:r=>r.map(m=>m.id),bindMediaActions(){},bindMemberProfiles(){},noticeChatJump:null,refreshUnreadBadges(){},gysteFault:(_,e)=>err=e};
+doc.createElement=()=>({setAttribute(){},remove(){}});doc.getElementById=id=>({'gyste-chat-calls':panel,chatlist:list,'chat-tail':button})[id];doc.visibilityState='visible';
+const ctx={MutationObserver,window:win,document:doc,navigator:{serviceWorker:worker,onLine:true},performance,db,session:{user:{id:'me'}},me:{id:'me'},tab:'messages',chatUser:'peer',gysteDataSaver:()=>light,setInterval:(cb,d)=>{tick=cb;delay=d;return 1},clearInterval:()=>tick=null,chatMediaCache:new Map(),prepareChatMedia:async()=>{},chatMarkup:r=>r.map(m=>m.id),bindMediaActions(){},bindMemberProfiles(){},noticeChatJump:null,refreshUnreadBadges(){},gysteFault:(_,e)=>err=e};
 vm.runInNewContext(slice('let chatRefreshTimer=', 'const CHAT_BUCKET=')+slice('const CHAT_TAIL_MARGIN','function chatContactAvailable'),ctx);
 const start=()=>ctx.watchChatThread('me','peer',list,()=>valid);
 const settle=async()=>{await new Promise(r=>setImmediate(r));if(err)throw err};
@@ -28,8 +32,15 @@ list.scrollTop=650;list.dispatchEvent(new Event('scroll'));await settle();assert
 win.visualViewport.height=350;win.visualViewport.dispatchEvent(new Event('resize'));assert.equal(styles['--chat-height'],'350px');
 doc.hidden=true;n=calls;push();await tick();assert.equal(calls,n);doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));await settle();assert.equal(calls,n+1);
 ctx.navigator.onLine=false;n=calls;await tick();push();assert.equal(calls,n);ctx.navigator.onLine=true;win.dispatchEvent(new Event('online'));await settle();assert.equal(calls,n+1);
+panel.dataset.videocallLive='1';paint();n=reads;add('video');push();await settle();paint();
+assert.equal(reads,n);assert.match(chatButton.textContent,/Mensajes nuevos/);
+chatButton.onclick({stopPropagation(){}});paint();await settle();
+assert.equal(focusCount,1);assert.equal(panel.dataset.callMini,'1');assert.equal(reads,n+1);
+panel.dataset.videocallLive='0';delete panel.dataset.callMini;paint();
+add('audio');push();await settle();assert.equal(nodes.at(-1).dataset.chatMessageId,'audio');
+add('hangup');panel.dispatchEvent(new Event('gyste-call-end'));await settle();assert.equal(nodes.at(-1).dataset.chatMessageId,'hangup');
 valid=false;n=calls;push();await tick();assert.equal(calls,n);ctx.stopChatRefresh();valid=true;push();assert.equal(calls,n);assert.equal(tick,null);
 light=true;start();assert.equal(delay,6000);ctx.stopChatRefresh();
 assert(sw.includes('client.postMessage({type:"GYSTE_CHAT_DIRTY"})'));
-console.log('PASS: push, polling, tail, unread, keyboard, visibility, offline, switch, cleanup, saver');
+console.log('PASS: push, polling, tail, unread, keyboard, visibility, offline, switch, cleanup, saver, video, audio, hangup');
 })().catch(e=>{console.error(e);process.exitCode=1});
