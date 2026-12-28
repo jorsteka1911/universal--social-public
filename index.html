@@ -432,6 +432,31 @@ header{gap:6px;padding:8px 9px}
 .chat-thread #sendmsg{margin-top:10px}
 .chat-thread #sendmsg .commentform{align-items:center}
 .chat-thread #sendmsgbtn{min-height:44px}
+
+/* El acceso a mensajes solo se muestra dentro del hilo del interlocutor. */
+.call-write{display:none}
+.chat-thread .call-panel[data-videocall-live="1"]:not([data-call-mini="1"]):has([data-call-minimize]:not([hidden]))>.call-write{
+ display:block!important;position:absolute;left:10px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:5;
+ min-height:44px;background:#102e3bf2;color:var(--mint);border:1px solid currentColor;border-radius:22px;padding:8px 14px
+}
+.chat-thread #gyste-chat-calls[data-call-busy="1"]:not([data-videocall-live="1"])>.actions:first-child{display:none}
+.chat-thread #gyste-chat-calls[data-call-busy="1"]:not([data-videocall-live="1"])>.actions:has([data-call-end]){
+ position:sticky;top:0;z-index:2;background:var(--panel);order:-1
+}
+.chat-thread #gyste-chat-calls[data-call-busy="1"]:not([data-videocall-live="1"]){display:flex;flex-direction:column}
+.chat-thread #gyste-chat-calls[data-call-busy="1"]:not([data-videocall-live="1"])>*{flex:none}
+.chat-thread #gyste-chat-calls[data-videocall-live="0"] video[controls]{height:48px}
+@media(min-width:761px){
+ .chat-thread #gyste-chat-calls:not([data-videocall-live="1"]){max-height:22dvh;overflow:auto}
+ .chat-thread #chatlist{max-height:45dvh}
+ .chat-thread #sendmsg{position:sticky;bottom:0;background:var(--panel)}
+}
+@media(max-width:760px){
+ .chat-thread:has(#msg:focus) .chat-safety:not([open]){display:none}
+ .chat-thread #gyste-chat-calls[data-call-mini="1"]{width:96px;height:128px;left:calc(100vw - 106px);top:calc(var(--chat-top,0px) + 6px)}
+ .chat-thread #gyste-chat-calls[data-call-busy="1"][data-videocall-live="0"]{min-height:62px}
+}
+
 .chat-thread .chat-extras summary{color:var(--mint);padding:8px;font-size:13px;cursor:pointer}
 /* Conversación en primer plano, ajustada al espacio que deja el teclado. */
 .chat-thread #chatlist{max-height:68dvh;min-height:180px;overflow-y:auto;touch-action:pan-y}
@@ -6854,6 +6879,49 @@ async function notificationView(){
 // No afirma ofrecer cifrado de extremo a extremo ni notificaciones push.
 let chatRefreshTimer=null,chatViewEpoch=0;
 let chatRenderSignature="";
+function gysteChatCovered(panel){
+ return panel?.dataset.videocallLive==="1"&&panel.dataset.callMini!=="1";
+}
+function gysteCallChatUI(thread,list,current,sync){
+ const panel=thread.querySelector("#gyste-chat-calls");
+ if(!panel)return ()=>{};
+ const button=document.createElement("button");
+ button.type="button";button.className="call-write";
+ button.setAttribute("aria-controls","chatlist");
+ button.textContent="Abrir chat";
+ panel.append(button);
+ let covered=gysteChatCovered(panel);
+ function reveal(){
+  if(!current())return;
+  if(list.dataset.waiting||chatIsAtTail(list))list.scrollTop=list.scrollHeight;
+  updateChatTailButton(list);
+  sync();
+ }
+ button.onclick=event=>{
+  event.stopPropagation();
+  if(!current()||!gysteChatCovered(panel))return;
+  const mini=panel.querySelector("[data-call-minimize]");
+  if(!mini||mini.hidden)return;
+  mini.click();
+  if(!gysteChatCovered(panel)){
+   list.scrollTop=list.scrollHeight;
+   thread.querySelector("#msg")?.focus({preventScroll:true});
+  }
+ };
+ function paint(){
+  if(!current())return;
+  const now=gysteChatCovered(panel);
+  if(covered&&!now)reveal();
+  covered=now;
+  button.textContent=list.dataset.waiting?"Mensajes nuevos ↓":"Abrir chat";
+ }
+ const observer=new MutationObserver(paint);
+ observer.observe(panel,{attributes:true,attributeFilter:["data-call-mini","data-videocall-live"]});
+ observer.observe(list,{attributes:true,attributeFilter:["data-waiting"]});
+ function ended(){if(!covered)reveal();}
+ panel.addEventListener("gyste-call-end",ended);
+ return ()=>{observer.disconnect();panel.removeEventListener("gyste-call-end",ended);button.remove();};
+}
 let chatLiveStop=null;
 function stopChatRefresh(){
  if(chatRefreshTimer){clearInterval(chatRefreshTimer);chatRefreshTimer=null;}
@@ -6894,8 +6962,9 @@ function watchChatThread(uid,target,list,valid){
  function track(){
   if(!current())return;
   follow=chatIsAtTail(list);
-  if(follow&&list.dataset.waiting){delete list.dataset.waiting;sync();}
+  if(follow&&list.dataset.waiting&&!gysteChatCovered(document.getElementById("gyste-chat-calls"))){delete list.dataset.waiting;sync();}
  }
+ const detachCall=gysteCallChatUI(thread,list,current,sync);
  const observer=typeof ResizeObserver==="function"?new ResizeObserver(pin):null;
  observer?.observe(list);
  list.addEventListener("scroll",track,{passive:true});
@@ -6910,7 +6979,7 @@ function watchChatThread(uid,target,list,valid){
  vp?.addEventListener("scroll",resize);
  navigator.serviceWorker?.addEventListener("message",onPush);
  chatLiveStop=()=>{
-  stopped=true;observer?.disconnect();
+  stopped=true;detachCall();observer?.disconnect();
   list.removeEventListener("scroll",track);
   list.removeEventListener("load",pin,true);
   list.removeEventListener("ended",sync,true);
@@ -7068,8 +7137,10 @@ async function refreshChatMessages(target,markRead=false){
    status.textContent="El mensaje no está entre los últimos 200 disponibles. Se abrió la conversación.";
  }
  const unread=ordered.filter(m=>m.recipient_id===uid&&m.sender_id===target&&!m.read_at).map(m=>m.id);
- if(unread.length&&!chatIsAtTail(list)){list.dataset.waiting="1";updateChatTailButton(list);}
- if(markRead&&unread.length&&valid()&&chatIsAtTail(list)&&document.visibilityState!=="hidden"){
+ const covered=gysteChatCovered(document.getElementById("gyste-chat-calls"));
+ if(unread.length&&(covered||!chatIsAtTail(list))){list.dataset.waiting="1";updateChatTailButton(list);}
+ if(markRead&&unread.length&&valid()&&!covered&&chatIsAtTail(list)&&document.visibilityState!=="hidden"){
+ delete list.dataset.waiting;
  const {error:readError}=await db.from("gyste_messages").update({read_at:new Date().toISOString()}).eq("recipient_id",uid).eq("sender_id",target).in("id",unread).is("read_at",null);
  if(readError&&valid()&&status)status.textContent="No se pudieron confirmar los avisos de lectura.";else if(!readError&&valid())void refreshUnreadBadges(true);
  }
