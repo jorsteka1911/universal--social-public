@@ -66,9 +66,11 @@ export function errorText(error) {
   if (raw.includes("GYSTE_FAMILIA_NO_PERMITIDO")) return "Esa persona no puede recibir el Patio ahora.";
   if (raw.includes("GYSTE_FAMILIA_NO_DISPONIBLE")) return "No puedes unirte a este Patio.";
   if (raw.includes("GYSTE_FAMILIA_LLENA")) return "Este Patio ya tiene 30 personas, que es el máximo.";
+  if (raw.includes("GYSTE_FAMILIA_LIMITE_PERSONA")) return "Esa persona ya está en 10 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_LIMITE") && raw.includes("esa persona")) return "Esa persona ya tiene 3 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_LIMITE")) return raw.includes("3 grupos") ? "Puedes crear como máximo 3 Patios." : "Ya estás en 10 Patios, que es el máximo.";
   if (raw.includes("GYSTE_FAMILIA_NOMBRE")) return "Escribe un nombre de 1 a 40 letras.";
+  if (raw.includes("GYSTE_FAMILIA_SIN_SOLICITUD")) return "Esa solicitud ya no está pendiente.";
   if (raw.includes("GYSTE_FAMILIA_DUENO")) return "Primero traspasa el Patio a otra persona de la familia.";
   if (raw.includes("GYSTE_FAMILIA_SOLO_DUENO")) return "Solo quien creó el Patio puede hacer esto.";
   if (raw.includes("GYSTE_SIN_SESION")) return "Entra en tu cuenta para continuar.";
@@ -193,7 +195,7 @@ export async function inviteBanner({ db, code, host }) {
     if (error || !data?.name) return;
     host.replaceChildren(el(doc, "div", { class: "gp-banner", role: "status" }, [
       el(doc, "strong", { text: `${data.emoji || "🏡"} ${data.owner} te invita a «${data.name}»` }),
-      el(doc, "div", { text: "Entra o crea tu cuenta y te unirás a tu familia con un toque." })]));
+      el(doc, "div", { text: data.approval ? "Entra o crea tu cuenta y pide entrar. Quien lleva el Patio tendrá que aprobarte." : "Entra o crea tu cuenta y te unirás a tu familia con un toque." })]));
   } catch {}
 }
 
@@ -208,9 +210,10 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
     preview = data;
   } catch { return; }
   if (!active()) return;
-  if (preview.joined) { clearPending(storage); return; }
+  if (preview.joined || preview.requested) { clearPending(storage); return; }
+  const approval = preview.approval === true;   // r259: el enlace solo permite pedir la entrada
   const status = el(doc, "p", { class: "gp-status", role: "status" });
-  const yes = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Unirme a la familia" });
+  const yes = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: approval ? "Pedir entrar" : "Unirme a la familia" });
   const no = el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Ahora no" });
   const n = Number(preview.members) || 1;
   const follow = el(doc, "input", { type: "checkbox", id: "gp-join-follow" });
@@ -221,20 +224,25 @@ export async function offerJoin({ db, code, active = () => true, onJoined = () =
       el(doc, "h2", { id: "gp-join-title", text: `${preview.owner} te invita a «${preview.name}»` }),
       el(doc, "p", { text: n === 1 ? "Ya hay 1 persona esperándote." : `Ya son ${n} personas esperándote.` })]),
     el(doc, "div", { class: "gp-in" }, [
-      el(doc, "p", { class: "gp-muted", text: "Verás lo que la familia comparta en El Patio y ellos verán lo que tú compartas allí. Puedes salir cuando quieras." }),
+      el(doc, "p", { class: "gp-muted", text: (approval ? `${preview.owner} tiene que aprobarte antes de que veas nada. Verá tu nombre y tu foto de perfil. Si te acepta, verás` : "Verás") + " lo que la familia comparta en El Patio y ellos verán lo que tú compartas allí. Puedes salir cuando quieras." }),
       followLabel, yes, no, status])]);
   doc.body.append(dialog);
   const close = () => { try { dialog.close(); } catch {} dialog.remove(); };
   no.onclick = () => { clearPending(storage); close(); };
   dialog.addEventListener("cancel", () => clearPending(storage));
   yes.onclick = async () => {
-    yes.disabled = no.disabled = true; status.className = "gp-status"; status.textContent = "Uniéndote…";
+    yes.disabled = no.disabled = true; status.className = "gp-status"; status.textContent = approval ? "Enviando tu solicitud…" : "Uniéndote…";
     try {
       const { data, error } = await db.rpc("gyste_family_join", { p_code: code, p_follow: follow.checked });
       if (error) throw error;
       // v4: los fallos esperados llegan como respuesta {ok:false, error} (así el intento queda contado).
       if (data && data.ok === false) throw new Error(String(data.error || "GYSTE_FAMILIA_ERROR"));
-      clearPending(storage); close(); celebrate(doc);
+      clearPending(storage);
+      if (data?.pending) {
+        status.textContent = `Solicitud enviada. Cuando ${preview.owner} la apruebe, verás el Patio en esta sección.`;
+        yes.hidden = true; no.disabled = false; no.textContent = "Entendido"; return;
+      }
+      close(); celebrate(doc);
       if (data?.id) { try { storage?.setItem(SELECTED_KEY + "last", data.id); } catch {} }
       onJoined(data?.id || null);
     } catch (e) {
@@ -351,6 +359,44 @@ function createCard(doc, { db, onCreated, first = false }) {
     followLabel, go, status]);
 }
 
+async function requestsCard(doc, slot, { db, group, live, rerender }) {
+  const q = await db.from("gyste_family_requests").select("user_id,requested_at").eq("group_id", group.id).eq("status", "pending").order("requested_at", { ascending: true });
+  if (!live()) return;
+  if (q.error) {
+    if (!missingBackend(q.error)) slot.append(el(doc, "p", { class: "gp-status err", role: "status", text: "No se pudieron cargar las solicitudes. Vuelve a abrir El Patio." }));
+    return;
+  }
+  const ids = (q.data || []).map(x => x.user_id);
+  if (!ids.length) return;
+  const names = new Map();
+  const p = await db.from("gyste_profiles").select("user_id,display_name,username").in("user_id", ids);
+  if (!live()) return;
+  for (const x of p.data || []) names.set(x.user_id, x);
+  const status = el(doc, "p", { class: "gp-status", role: "status" });
+  const rows = ids.map(id => {
+    const prof = names.get(id), name = prof?.display_name || "Alguien";
+    const decide = async (ok, ev) => {
+      if (!ok && !globalThis.confirm?.(`¿Rechazar a ${name}? No podrá volver a pedirlo.`)) return;
+      const both = [...ev.currentTarget.parentElement.children]; both.forEach(b => { b.disabled = true; });
+      status.className = "gp-status"; status.textContent = ok ? "Aprobando…" : "Rechazando…";
+      try {
+        const { error } = await db.rpc("gyste_family_decide", { p_group: group.id, p_user: id, p_accept: ok });
+        if (error) throw error;
+        if (live()) rerender();
+      } catch (e) { status.className = "gp-status err"; status.textContent = errorText(e); both.forEach(b => { b.disabled = false; }); }
+    };
+    return el(doc, "div", {}, [
+      el(doc, "strong", { text: name }), prof?.username ? el(doc, "span", { class: "gp-muted", text: " @" + prof.username }) : null,
+      el(doc, "div", { class: "gp-row two" }, [
+        el(doc, "button", { type: "button", class: "gp-btn gp-main", "aria-label": "Aprobar a " + name, text: "Aprobar", onclick: ev => decide(true, ev) }),
+        el(doc, "button", { type: "button", class: "gp-btn gp-soft", "aria-label": "Rechazar a " + name, text: "Rechazar", onclick: ev => decide(false, ev) })])]);
+  });
+  slot.append(el(doc, "section", { class: "gp-card" }, [
+    el(doc, "h3", { text: ids.length === 1 ? "1 persona pide entrar" : `${ids.length} personas piden entrar` }),
+    el(doc, "p", { class: "gp-muted", text: "Aprueba solo a quien conozcas. Un nombre se puede inventar: si dudas, llámale antes. Al aprobarla verá también lo que ya habéis compartido." }),
+    ...rows, status]));
+}
+
 async function groupView(doc, root, { db, me, media, group, live, openPost, openProfile, openChat, origin, rerender, storage }) {
   const uid = me.id, owner = group.owner_id === uid;
   const members = await db.from("gyste_family_members").select("user_id,role,joined_at,follow_family").eq("group_id", group.id).order("joined_at", { ascending: true });
@@ -384,20 +430,27 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
   wa.style.display = "grid"; wa.style.placeItems = "center"; wa.style.textDecoration = "none"; wa.style.boxSizing = "border-box";
   const expires = Date.parse(group.invite_expires_at || "");
   const inviteOpen = group.invites_open !== false && !(Number.isFinite(expires) && expires <= Date.now());
-  const newLink = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Crear un enlace nuevo (30 días)", onclick: async ev => {
+  const newLink = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Crear un enlace nuevo (7 días)", onclick: async ev => {
     ev.currentTarget.disabled = true;
     const { error } = await db.rpc("gyste_family_new_code", { p_group: group.id });
     if (error) { ev.currentTarget.disabled = false; inviteStatus.className = "gp-status err"; say(errorText(error)); } else if (live()) rerender();
   } });
   root.append(el(doc, "section", { class: "gp-card" }, inviteOpen ? [
     el(doc, "h3", { text: memberIds.length < 2 ? "Invita a tu familia" : "Invita a alguien más" }),
-    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo abra podrá unirse." + (Number.isFinite(expires) ? " Válido hasta el " + new Date(expires).toLocaleDateString("es", { day: "numeric", month: "long" }) + "." : "") }),
+    el(doc, "p", { class: "gp-muted", text: "Comparte este enlace solo con tu familia. Quien lo abra podrá pedir entrar, y " + (owner ? "tú decidirás." : "la persona responsable decidirá.") + " Antes de esa aprobación no se ve nada de lo compartido." + (Number.isFinite(expires) ? " Válido hasta el " + new Date(expires).toLocaleDateString("es", { day: "numeric", month: "long" }) + "." : "") }),
     el(doc, "code", { class: "gp-link", text: link }),
     el(doc, "div", { class: "gp-row two" }, [wa, el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Compartir o copiar", onclick: () => share(doc, text, link, say) })]),
     inviteStatus] : [
     el(doc, "h3", { text: "Invitaciones cerradas" }),
     el(doc, "p", { class: "gp-muted", text: owner ? "Nadie nuevo puede entrar con el enlace anterior. Crea uno nuevo cuando quieras invitar." : "Ahora mismo no se puede invitar. Pídeselo a la persona responsable del Patio." }),
     owner ? newLink : null, inviteStatus]));
+
+  // r259 · Solicitudes: solo las ve la persona responsable. Si la base aún no las tiene, no se muestra nada.
+  if (owner) {
+    const slot = el(doc, "div"); root.append(slot);
+    await requestsCard(doc, slot, { db, group, live, rerender });
+    if (!live()) return;
+  }
 
   // Escribir solo para el Patio
   const others = memberIds.filter(id => id !== uid);
