@@ -248,6 +248,13 @@ self.addEventListener("push",event=>{event.waitUntil((async()=>{
  if(!active||active.uid!==p.uid||active.deviceId!==p.deviceId)return;
  const detailed=active.preview===true;
  const dest=resolveDestination(p);
+ // El aviso solo invalida la vista. No reenviar texto, identificadores ni credenciales.
+ if(dest.type==="chat"){
+  try{
+   const windows=await self.clients.matchAll({type:"window"});
+   for(const client of windows)if(client.visibilityState==="visible")client.postMessage({type:"GYSTE_CHAT_DIRTY"});
+  }catch{/* La consulta periódica sigue disponible. */}
+ }
  const tokens=(p.receiptTokens&&typeof p.receiptTokens==="object")?p.receiptTokens:null;
  const data={uid:p.uid,deviceId:p.deviceId,noticeId:typeof p.noticeId==="string"?p.noticeId:"",dest,openedToken:tokens&&typeof tokens.opened==="string"?tokens.opened:""};
  if(dest.type==="call"){
