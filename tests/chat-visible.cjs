@@ -1,0 +1,35 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync('index.html','utf8'),sw=fs.readFileSync('sw.js','utf8');
+for(const m of src.matchAll(/<script>([\s\S]*?)<\/script>/g))new Function(m[1]);
+new Function(sw);
+const slice=(a,b)=>{let x=src.indexOf(a),y=src.indexOf(b,x);assert(x>=0&&y>x);return src.slice(x,y)};
+const win=new EventTarget(),doc=new EventTarget(),worker=new EventTarget(),list=new EventTarget(),button={},styles={};
+win.visualViewport=Object.assign(new EventTarget(),{height:640,offsetTop:0});
+let tick,delay,calls=0,reads=0,rows=[],nodes=[],valid=true,light=false,err;
+const db={from(table){
+ assert.equal(table,'gyste_messages');let mode;
+ return {select(fields){mode=fields==='id'?'probe':'full';return this},eq(){return this},or(){return this},order(){return this},update(){return this},in(){return this},is(){reads++;return {}},limit(n){calls++;if(mode==='probe'){assert.equal(n,1);return {data:rows.slice(0,1)}}return {data:rows.slice()}}}}};
+Object.assign(list,{dataset:{},isConnected:true,clientHeight:250,scrollTop:0,scrollHeight:250,clientTop:0,closest:()=>({style:{setProperty:(a,b)=>styles[a]=b}}),getBoundingClientRect:()=>({top:0}),querySelector:q=>q.startsWith('[data-')?nodes[0]:null,querySelectorAll:q=>q==='[data-chat-message-id]'?nodes:[]});
+Object.defineProperty(list,'innerHTML',{set(ids){nodes=ids.map(id=>({dataset:{chatMessageId:id},getBoundingClientRect:()=>({top:0,bottom:40})}));list.scrollHeight=nodes.length*300}});
+doc.getElementById=id=>({chatlist:list,'chat-tail':button})[id];doc.visibilityState='visible';
+const ctx={window:win,document:doc,navigator:{serviceWorker:worker,onLine:true},performance,db,session:{user:{id:'me'}},me:{id:'me'},tab:'messages',chatUser:'peer',gysteDataSaver:()=>light,setInterval:(cb,d)=>{tick=cb;delay=d;return 1},clearInterval:()=>tick=null,chatMediaCache:new Map(),prepareChatMedia:async()=>{},chatMarkup:r=>r.map(m=>m.id),bindMediaActions(){},bindMemberProfiles(){},noticeChatJump:null,refreshUnreadBadges(){},gysteFault:(_,e)=>err=e};
+vm.runInNewContext(slice('let chatRefreshTimer=', 'const CHAT_BUCKET=')+slice('const CHAT_TAIL_MARGIN','function chatContactAvailable'),ctx);
+const start=()=>ctx.watchChatThread('me','peer',list,()=>valid);
+const settle=async()=>{await new Promise(r=>setImmediate(r));if(err)throw err};
+const push=()=>worker.dispatchEvent(Object.assign(new Event('message'),{data:{type:'GYSTE_CHAT_DIRTY'}}));
+const add=id=>rows.unshift({id,recipient_id:'me',sender_id:'peer'});
+(async()=>{
+start();assert.equal(delay,3000);assert.equal(styles['--chat-height'],'640px');
+add('a');push();await settle();assert.equal(nodes[0].dataset.chatMessageId,'a');assert.equal(reads,1);
+add('b');await tick();await settle();assert.equal(nodes.length,2);assert.equal(list.scrollTop,list.scrollHeight);
+let n=calls;await tick();assert.equal(calls,n+1);
+list.scrollTop=0;list.dispatchEvent(new Event('scroll'));n=reads;add('c');push();await settle();assert.equal(reads,n);assert.equal(list.scrollTop,0);assert.match(button.textContent,/Mensajes nuevos/);
+list.scrollTop=650;list.dispatchEvent(new Event('scroll'));await settle();assert.equal(reads,n+1);
+win.visualViewport.height=350;win.visualViewport.dispatchEvent(new Event('resize'));assert.equal(styles['--chat-height'],'350px');
+doc.hidden=true;n=calls;push();await tick();assert.equal(calls,n);doc.hidden=false;doc.dispatchEvent(new Event('visibilitychange'));await settle();assert.equal(calls,n+1);
+ctx.navigator.onLine=false;n=calls;await tick();push();assert.equal(calls,n);ctx.navigator.onLine=true;win.dispatchEvent(new Event('online'));await settle();assert.equal(calls,n+1);
+valid=false;n=calls;push();await tick();assert.equal(calls,n);ctx.stopChatRefresh();valid=true;push();assert.equal(calls,n);assert.equal(tick,null);
+light=true;start();assert.equal(delay,6000);ctx.stopChatRefresh();
+assert(sw.includes('client.postMessage({type:"GYSTE_CHAT_DIRTY"})'));
+console.log('PASS: push, polling, tail, unread, keyboard, visibility, offline, switch, cleanup, saver');
+})().catch(e=>{console.error(e);process.exitCode=1});
