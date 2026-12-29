@@ -351,6 +351,34 @@ function createCard(doc, { db, onCreated, first = false }) {
     followLabel, go, status]);
 }
 
+// El primer recuerdo vive solo en la memoria de esta página. No se envía al unirse alguien.
+const primerosRecuerdos = new Map();
+function primerRecuerdo(doc, uid, patio, solo, box, status) {
+  const key = JSON.stringify([uid, patio]);
+  if (!solo && !primerosRecuerdos.has(key)) return null;
+  const note = el(doc, "p", { class: "gp-muted", text: solo
+    ? "¿Qué sonido te recuerda a casa? Prepara un recuerdo de texto mientras llega tu familia."
+    : "Revisa el borrador y quién está en el Patio antes de compartirlo." });
+  const remove = el(doc, "button", { type: "button", class: "gp-btn gp-soft", text: "Borrar borrador" });
+  const sync = () => {
+    if (box.value.trim()) primerosRecuerdos.set(key, box.value);
+    else primerosRecuerdos.delete(key);
+    remove.hidden = !box.value;
+  };
+  box.value = primerosRecuerdos.get(key) || "";
+  box.addEventListener("input", sync);
+  remove.addEventListener("click", () => {
+    if (box.disabled) return;
+    box.value = "";
+    sync();
+    status.textContent = "Borrador borrado.";
+    box.focus();
+  });
+  sync();
+  return { note, remove, clear: () => primerosRecuerdos.delete(key),
+    hint: el(doc, "p", { class: "gp-muted", text: "El texto se conserva al cambiar de sección. Se pierde si recargas o cierras la página. Solo se envía cuando pulses Compartir." }) };
+}
+
 async function groupView(doc, root, { db, me, media, group, live, openPost, openProfile, openChat, origin, rerender, storage }) {
   const uid = me.id, owner = group.owner_id === uid;
   const members = await db.from("gyste_family_members").select("user_id,role,joined_at,follow_family").eq("group_id", group.id).order("joined_at", { ascending: true });
@@ -401,8 +429,9 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
 
   // Escribir solo para el Patio
   const others = memberIds.filter(id => id !== uid);
-  const box = el(doc, "textarea", { class: "gp-field", maxlength: String(MAX_TEXT), placeholder: others.length ? "Cuéntale algo a tu familia…" : "Cuando se una tu familia, podrás escribirles aquí.", "aria-label": "Mensaje para El Patio", disabled: !others.length });
+  const box = el(doc, "textarea", { class: "gp-field", maxlength: String(MAX_TEXT), placeholder: others.length ? "Cuéntale algo a tu familia…" : "En mi casa se oía…", "aria-label": "Mensaje para El Patio" });
   const postStatus = el(doc, "p", { class: "gp-status", role: "status" });
+  const first = primerRecuerdo(doc, uid, group.id, !others.length, box, postStatus);
   const send = el(doc, "button", { type: "button", class: "gp-btn gp-main", text: "Compartir solo con El Patio", disabled: !others.length });
   // Fotos y vídeos elegidos. El borrador se conserva si falla la conexión: al repetir no se sube dos veces.
   let files = [], draft = null, thumbs = [];
@@ -423,12 +452,13 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
     postStatus.className = "gp-status"; postStatus.textContent = ""; choose(list);
   });
   send.onclick = async () => {
+    if (!others.length || send.disabled) return;
     const content = box.value.trim();
     if (!content && !files.length) { postStatus.className = "gp-status err"; postStatus.textContent = media ? "Escribe algo o elige una foto antes de compartir." : "Escribe algo antes de compartir."; box.focus(); return; }
     send.disabled = true; postStatus.className = "gp-status"; postStatus.textContent = "Compartiendo…";
     const id = draft?.id || globalThis.crypto?.randomUUID?.();
     if (!id) { postStatus.className = "gp-status err"; postStatus.textContent = "Tu navegador es muy antiguo para esto."; send.disabled = false; return; }
-    const locked = [box, pick, clear].filter(Boolean); locked.forEach(x => { x.disabled = true; });
+    const locked = [box, pick, clear, first?.remove].filter(Boolean); locked.forEach(x => { x.disabled = true; });
     const tell = t => { if (postStatus.isConnected) postStatus.textContent = t; };
     try {
       const row = { id, content, user_id: uid, audience: "selected", media_url: null, media_type: null, media_path: null };
@@ -455,14 +485,17 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
         if (error && !(draft && await media.confirm(id))) { if (draft && error.code) draft.uncertain = false; throw error; }
       }
       draft = null; if (media) choose([]);
+      first?.clear();
+      if (first) first.remove.hidden = true;
       box.value = ""; postStatus.textContent = "Compartido solo con tu familia ❤️"; if (live()) setTimeout(() => live() && rerender(), 900);
     } catch (e) { postStatus.className = "gp-status err"; postStatus.textContent = e?.gysteText || errorText(e); send.disabled = false; }
     finally { locked.forEach(x => { x.disabled = false; }); }
   };
   root.append(el(doc, "section", { class: "gp-card" }, [
-    el(doc, "h3", { text: "Para tu familia" }),
-    el(doc, "p", { class: "gp-muted", text: media ? "Lo que compartas aquí solo lo verán las personas de este Patio." : "Lo que escribas aquí solo lo verán las personas de este Patio." }), box,
-    media ? el(doc, "div", { class: "gp-pick" }, [previews, pick, clear, input]) : null, send, postStatus]));
+    el(doc, "h3", { text: others.length ? "Para tu familia" : "Tu primer recuerdo" }), first?.note,
+    el(doc, "p", { class: "gp-muted", text: media ? "Lo que compartas aquí solo lo verán las personas de este Patio." : "Lo que escribas aquí solo lo verán las personas de este Patio." }), box, first?.hint, first?.remove,
+    media && others.length ? el(doc, "div", { class: "gp-pick" }, [previews, pick, clear, input]) : null,
+    others.length ? send : el(doc, "p", { class: "gp-muted", text: "Cuando alguien se una, vuelve a abrir El Patio para compartir." }), postStatus]));
 
   // Secretos: conversación privada entre dos personas del Patio (usa los mensajes privados de GYSTE).
   if (others.length) {
@@ -550,7 +583,7 @@ async function groupView(doc, root, { db, me, media, group, live, openPost, open
         if (!globalThis.confirm?.(owner ? "¿Cerrar este Patio? Solo estás tú dentro." : "¿Salir de este Patio? Los seguimientos que ya tengas se mantienen.")) return;
         ev.currentTarget.disabled = true;
         const { error } = await db.rpc("gyste_family_leave", { p_group: group.id });
-        if (error) { ev.currentTarget.disabled = false; fail(error); } else { try { storage?.removeItem(SELECTED_KEY + uid); } catch {} if (live()) rerender(); }
+        if (error) { ev.currentTarget.disabled = false; fail(error); } else { first?.clear(); try { storage?.removeItem(SELECTED_KEY + uid); } catch {} if (live()) rerender(); }
       } })
     : el(doc, "p", { class: "gp-muted", text: "Eres la persona responsable: para salir, primero traspasa el Patio." }),
     settingsStatus);
