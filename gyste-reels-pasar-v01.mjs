@@ -31,11 +31,11 @@ export const nearest=(top,height,count)=>Math.max(0,Math.min(count-1,Math.round(
 const el=(d,t,c,x)=>{const e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
 const btn=(d,c,x,label)=>{const b=el(d,"button",c,x);b.type="button";if(label)b.setAttribute("aria-label",label);return b;};
 // items: [{key,text,author,url?,poster?}] · getUrl(i): Promise<url> · act: acciones que ya existen en GYSTE.
-export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()=>false,alive=()=>true,liked=()=>false,likes=()=>null,saved=()=>false,onLike,onSave,onShare,onComments,onChange=()=>{},onClose=()=>{},onMenu,onMore}={}){
+export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()=>false,alive=()=>true,liked=()=>false,likes=()=>null,saved=()=>false,onLike,onSave,onShare,onComments,onChange=()=>{},onSeen=()=>{},onClose=()=>{},onMenu,onMore}={}){
  if(!items?.length)return null;
  d.getElementById("gyste-pasar")?.gysteClose?.();
  if(!d.getElementById("gyste-pasar-style")){const s=el(d,"style",null,STYLE);s.id="gyste-pasar-style";d.head.append(s);}
- const w=d.defaultView,back=d.activeElement;let index=-1,sound=true,closed=false,timer=0,watcher=null,serial=0,errorAt=-1;
+ const w=d.defaultView,back=d.activeElement;let index=-1,sound=true,closed=false,timer=0,watcher=null,serial=0,errorAt=-1,seen=null;
  const root=el(d,"div","gyste-pasar");root.id="gyste-pasar";root.setAttribute("role","dialog");root.setAttribute("aria-modal","true");root.setAttribute("aria-label","Reels a pantalla completa");
  const top=el(d,"div","gyste-pasar-arriba"),mute=btn(d,"","🔊","Quitar el sonido"),x=btn(d,"","✕","Cerrar los Reels");top.append(mute);if(onMenu){const m=btn(d,"","☰","Publicar, mis Reels y más opciones");m.dataset.pasar="menu";m.onclick=()=>{const i=Math.max(0,Math.min(index,slides.length-1));close(false);onMenu(i);};top.append(m);}top.append(x);
  const list=el(d,"div","gyste-pasar-lista");list.tabIndex=0;list.setAttribute("aria-label","Desliza hacia arriba para ver el siguiente Reel");
@@ -50,7 +50,8 @@ export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()
   add("save","🔖","Guardar",onSave);add("share","↗","Compartir",onShare);
   const pie=el(d,"div","gyste-pasar-pie"),p=el(d,"p",null,it.text||"");pie.append(el(d,"b",null,it.author||"GYSTE"),p);p.onclick=e=>{e.stopPropagation();p.classList.toggle("todo");};
   const barra=el(d,"i","gyste-pasar-barra");
-  v.ontimeupdate=()=>{if(v.duration>0)barra.style.width=(v.currentTime/v.duration*100)+"%";};
+  v.ontimeupdate=()=>{if(!(v.duration>0))return;const f=v.currentTime/v.duration;barra.style.width=(f*100)+"%";
+   if(seen?.i===i){if(seen.start===0&&f>0)seen.start=w.performance.now();if(seen.last>.8&&f<.2){seen.loops++;seen.comp=1;}seen.last=f;seen.comp=Math.max(seen.comp,f);}};
   v.onplaying=()=>{centro.hidden=true;};
   v.onerror=()=>{if(!v.getAttribute("src")||i!==index)return;errorAt=i;centro.textContent="↻ Reintentar";centro.hidden=false;};
   const toggle=()=>{if(errorAt===i||!v.getAttribute("src")){errorAt=-1;centro.textContent="▶";unload(i);load(i,true);return;}if(v.paused)play(i);else{v.pause();centro.textContent="▶";centro.hidden=false;}};
@@ -74,8 +75,10 @@ export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()
    if(!run&&Math.abs(i-index)>1)return;
    o.v.preload=run?"auto":"metadata";if(!o.v.getAttribute("src"))o.v.src=u;}
   if(run)await play(i);}
+ // r261 · Cuánto se vio el Reel que se deja atrás. Solo cuenta desde que empieza a verse; quien llama decide qué hacer con ello.
+ function report(){const q=seen;seen=null;if(q&&q.start>0)try{onSeen(q.i,{ms:w.performance.now()-q.start,comp:q.comp,loops:q.loops});}catch{}}
  function settle(){if(closed)return;const i=nearest(list.scrollTop,list.clientHeight,slides.length+1);if(i===index)return;
-  if(slides[index])slides[index].v.pause();index=i;serial++;errorAt=-1;
+  report();if(slides[index])slides[index].v.pause();index=i;serial++;errorAt=-1;seen=slides[i]?{i,start:0,comp:0,loops:0,last:0}:null;
   slides.forEach((o,k)=>{if(Math.abs(k-i)>1||(saver()&&k!==i))unload(k);});
   if(!slides[i])return;pista?.remove();if(i>start)pista=null;
   slides[i].centro.hidden=true;slides[i].centro.textContent="▶";paint(i);onChange(i);
@@ -90,7 +93,7 @@ export function openReels(d,items,{start=0,getUrl=async i=>items[i].url,saver=()
  const hide=()=>{if(d.visibilityState==="hidden")slides[index]?.v.pause();else if(slides[index]&&slides[index].centro.hidden)play(index);};
  // Una llamada entrante, cambiar de sección o cerrar sesión cierran el visor.
  const guard=w.setInterval(()=>{if(!alive())close(false);},700);
- function close(user=true){if(closed)return;closed=true;w.clearInterval(guard);w.clearTimeout(timer);w.removeEventListener("resize",resize);d.removeEventListener("visibilitychange",hide);
+ function close(user=true){if(closed)return;closed=true;report();w.clearInterval(guard);w.clearTimeout(timer);w.removeEventListener("resize",resize);d.removeEventListener("visibilitychange",hide);
   slides.forEach((o,i)=>unload(i));d.documentElement.style.overflow=prevOverflow;root.remove();try{watcher?.destroy();}catch{}if(user){try{back?.focus?.({preventScroll:true});}catch{}}onClose(Math.min(index,slides.length-1),user);}
  root.gysteClose=()=>close(false);x.onclick=()=>close();root.addEventListener("keydown",keys);
  const prevOverflow=d.documentElement.style.overflow;d.documentElement.style.overflow="hidden";

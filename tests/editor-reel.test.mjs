@@ -63,7 +63,7 @@ test("index.html: botones en Inicio y Estudio, y publica con el flujo de reels e
  assert.match(html,/id="studio-reel-editor"/);
  assert.match(html,/import\("\/gyste-editor-reel-v01\.mjs\?v=r[1-9][0-9]{2}"\)/);
  assert.match(html,/preset,onDone:async\(file,caption\)=>\{if\(me\?\.id!==uid\)return;await goReelCompose\(file,caption\);\}/);
- assert.match(html,/name="gyste-build" content="2026-12-[0-9]{2}-r[1-9][0-9]{2}/);
+ assert.match(html,/name="gyste-build" content="20[0-9]{2}-[0-9]{2}-[0-9]{2}-r[1-9][0-9]{2}/);
 });
 test("r160 · tarjeta del reto: datos extraños se limpian",()=>{
  assert.equal(cleanBadge(null),null);assert.equal(cleanBadge({title:"  "}),null);
