@@ -67,6 +67,7 @@ with sync_playwright() as pw:
    elif url=='https://reels-fixture.test/':r.fulfill(body=html.read_bytes(),content_type='text/html')
    elif '/gyste-ia-vistas-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-ia-vistas-v01.mjs').read_bytes(),content_type='application/javascript')
    elif '/gyste-reel-rail-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-reel-rail-v01.mjs').read_bytes(),content_type='application/javascript')
+   elif '/gyste-atencion-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-atencion-v01.mjs').read_bytes(),content_type='application/javascript')
    elif '/gyste-reels-pasar-v01.mjs' in url:r.fulfill(body=(Path(__file__).resolve().parents[1]/'gyste-reels-pasar-v01.mjs').read_bytes(),content_type='application/javascript')
    else:r.fulfill(body='',content_type='application/javascript')
   page.route('**/*',route)
@@ -87,6 +88,8 @@ with sync_playwright() as pw:
    cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});page.wait_for_timeout(1100)
   swipe(560,160);s=state();assert s['at']==1 and s['play']==[False,True,False,False] and s['src'][3] is False,s
   swipe(560,160);s=state();assert s['at']==2 and s['play'][2] and not s['src'][0],s
+  # r261: se anotó en el teléfono lo visto de los dos Reels que se dejaron atrás.
+  mem=page.evaluate("JSON.parse(localStorage.getItem('gyste-atencion-v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')||'null')");assert mem and len(mem['p'])==2 and all(0<x['c']<1 for x in mem['p'].values()),mem
   swipe(200,600);s=state();assert s['at']==1 and s['play']==[False,True,False,False],s
   if environ.get('GYSTE_SHOTS'):page.screenshot(path=environ['GYSTE_SHOTS']+f'/pasar-{width}.png')
   keys=page.evaluate("[...document.querySelectorAll('#gyste-pasar section')[1].querySelectorAll('[data-pasar]')].map(b=>b.dataset.pasar)")
